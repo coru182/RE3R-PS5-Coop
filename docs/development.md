@@ -42,3 +42,8 @@ The payload never reads code from an encrypted game: it first checks the install
 - **Camera 2** is a new object with `via.Camera` and `via.render.RenderOutput`. Player 1 uses output 1 and the left half; player 2 uses output 2 and the right half. The game treats the camera on output 1 as the main one, so player 1 has to keep it. `ToneMapping` and `LDRPostProcess` are copied from the main camera and followed as the game changes them. The other effects in the image list can be copied too. `MotionBlur` and `DepthOfField` are left out: the picture burned out while they were included. The game spreads its interface over outputs 1 and 2, so it is moved to output 1 while the screen is split.
 - **Ray tracing** must be off. Two `ExperimentalRayTrace` components update the same skinned meshes from separate jobs, and the game crashes.
 - **Second controller:** `InputSystem.assignInputUnit` and `InputUnit.changeDevice` are skipped for its device.
+
+### Player 2's weapon
+
+- Every character has a table (`WeaponEquippedPositionUserData`) that says where each weapon sits in the hand. A weapon missing from it is created and equipped, but never attached. `coop3.lua` only picks from the character's own table and logs it.
+- `Equipment.requestFire()` starts a shot and `Gun.executeFire()` makes it. The direction normally comes from player 1's camera, so while player 2's gun fires it is switched to fire from the muzzle towards the point player 2's camera looks at, and restored right after.

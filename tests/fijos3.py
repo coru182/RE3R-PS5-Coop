@@ -1,4 +1,4 @@
-# Uso: fijos3.py listado.txt (salida de host/lista.c)
+# Uso: fijos3.py listado.txt [armas] (salida de host/lista.c). Con armas: el jugador 2 ya tiene un arma y aprieta L2 y R2
 import re
 T={};M={}
 for l in open(__import__('sys').argv[1]):
@@ -36,4 +36,12 @@ for c,x in (('SurvivorManager','offline.SurvivorManager'),('InputSystem','offlin
     k=f'offline.RopewaySingletonBehaviorRoot`1<{x}>::get_Instance()'; L.append(o(k,x))
 L.append(v('via.hid.GamePadDevice::get_Button()',8))
 L.append(v('hikako.raytracing.RayTracingManager::get_IsRayTracingOn()',0))
+if __import__('sys').argv[2:]==['armas']:
+    S='offline.survivor.SurvivorCondition::'; W='offline.WeaponEquippedPositionUserData'; Q='offline.EquipmentDefine.WeaponType'
+    L[-2]=v('via.hid.GamePadDevice::get_Button()',2560)
+    L[-1:-1]=[o('offline.EquipmentManager::get_EquippedPositionUserData()',W),o(W+'::getPlayerParam(offline.PlayerDefine.PlayerType)',W+'.PlayerParam'),
+     o(S+'get_Equipment()','offline.survivor.Equipment'),o('offline.survivor.Equipment::getWeapon('+Q+')','offline.implement.Gun'),v(S+'get_EquipWeaponType()',21),
+     v([k for k in M if k.endswith('::get_IsEquipWeapon()') and 'NpcCondition' in k or k==S+'get_IsEquipWeapon()'][0],1),o(S+'get_LookAt()',N+'NpcLookAt')]
+    L[-1:-1]=[v(k,1) for k in M if k in ('offline.RopewayBehaviorRoot::get_isStarted()',S+'get_isStarted()',N+'NpcCondition::get_isStarted()','offline.RopewayBehaviorSuperRoot::get_isStarted()')]
+    for c in ('EquipmentManager','EnemyManager'): L[-1:-1]=[o(f'offline.RopewaySingletonBehaviorRoot`1<offline.{c}>::get_Instance()','offline.'+c)]
 print(','.join(L))

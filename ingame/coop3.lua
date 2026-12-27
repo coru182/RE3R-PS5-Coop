@@ -231,37 +231,150 @@ local function insist()                         -- despues: si el juego no llego
     if C.did ~= C.act then C.ord:set_field(PRE, C.act) end
 end
 local prev = 0
-local gun = { t = 0 }
-local function weapon()                         -- la misma arma que el jugador 1; si no tiene ninguna, la pistola
-    local ty = C.p1:call("get_MainWeaponType")
-    log.info("arma del jugador 1: " .. tostring(ty) .. ", del jugador 2: " .. tostring(C.p2:call("get_EquipWeaponType")))
-    if not gun.ty and C.p2:call("get_IsEquipWeapon") == true then gun.ty, gun.ok = 0, true return end    -- ya vino armado
-    if not ty or ty <= 0 then ty = 1 end
-    C.p2:call("addWeapon", ty, 0)
-    gun = { ty = ty, t = 0 }
+local gun = { t = 0, list = nil, k = 0, shots = 0 }
+local WT = sdk.find_type_definition(N .. "EquipmentDefine")
+-- Cada personaje tiene su tabla de armas: en que parte de la mano va cada una. Un arma que no esta en la tabla se crea
+-- igual, pero queda lejos de la mano. Por eso se elige solo entre las del personaje.
+local PLAYER = { [0] = 0, [2] = 2000, [4] = 2900, [5] = 2910, [6] = 4000, [7] = 5000, [13] = 8010 }
+local RANK = { [2] = 1, [0] = 2, [1] = 3, [3] = 4 }     -- rifle, pistola, escopeta, magnum
+local function arsenal()
+    local em = single("EquipmentManager")
+    local pp = em:call("get_EquippedPositionUserData"):call("getPlayerParam", PLAYER[C.type2] or 0)
+    if not pp then log.info("sin tabla de armas para el personaje " .. tostring(C.type2)) return {} end
+    local exists, seen, all, out = {}, {}, {}, {}
+    each(em:call("get_PrefabInfoList"), function(i) exists[i:get_field("<Type>k__BackingField")] = true end)
+    local male = (C.type2 == 2 or C.type2 == 4 or C.type2 == 5) and 4 or 1
+    each(pp:get_field("Param"), function(costume)
+        each(costume:get_field("Param"), function(e)
+            local w = e:get_field("WeaponType")
+            if w and w > 0 and not seen[w] then
+                seen[w] = true
+                local cat = WT:get_method("getCategory"):call(nil, w)
+                local mov = em:call("getCharacterMotionPrefabInfo", w, male) ~= nil
+                all[#all + 1] = string.format("%d(tipo %s%s%s)", w, tostring(cat), exists[w] and "" or ", sin modelo", mov and "" or ", sin movimientos")
+                if exists[w] and RANK[cat] then out[#out + 1] = { w = w, r = RANK[cat] + (mov and 0 or 10) + w / 1000 } end
+            end
+        end)
+    end)
+    table.sort(out, function(a, b) return a.r < b.r end)
+    for k = 1, #all, 12 do log.info("armas del personaje: " .. table.concat(all, " ", k, math.min(#all, k + 11))) end
+    return out
+end
+local function weapon()                         -- pide la siguiente arma de la lista; flecha arriba vuelve a llamar
+    if not gun.list then
+        gun.list = try("armas", arsenal) or {}
+        if #gun.list == 0 then gun.list = { { w = 21 }, { w = 1 } } end
+        log.info("armas para probar: " .. #gun.list)
+    end
+    gun.k = gun.k % #gun.list + 1
+    gun.ty, gun.ok, gun.t, gun.set, gun.told, gun.arm = gun.list[gun.k].w, false, 0, 0, 0, nil
+    log.info("pido el arma " .. gun.ty .. "; el jugador 2 tiene la " .. tostring(C.p2:call("get_EquipWeaponType")))
+    C.p2:call("addWeapon", gun.ty, 0)
+end
+local function look()                           -- para el informe: como quedo el arma en la mano
+    local a = gun.arm
+    local go = a:call("get_GameObject")
+    local p, q = go:call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
+    log.info(string.format("arma %d: estado %s, dibuja %s/%s, a %.2f m del personaje, lugar en la mano %s, unida %s", gun.ty, tostring(a:call("get_Status")), tostring(go:call("get_DrawSelf")),
+        tostring(go:call("get_Draw")), sqrt((p.x - q.x) ^ 2 + (p.y - q.y - 1.1) ^ 2 + (p.z - q.z) ^ 2), tostring(a:call("get_OverwriteAttachSetting") ~= nil), tostring(a:get_field("<AttachJoint>k__BackingField") ~= nil)))
 end
 local function weapon_step()                    -- el arma tarda en cargarse: se le pone en la mano cuando ya existe
-    if not gun.ty or gun.ok then return end
+    if not gun.ty then return end
     gun.t = gun.t + 1
-    if C.p2:call("get_EquipWeaponType") == gun.ty and C.p2:call("get_IsEquipWeapon") == true then
-        gun.ok = true
-        log.info("@El jugador 2 tiene un arma. L2 apunta, R2 dispara.")
+    if gun.ok then
+        if gun.told < 3 and gun.t % 8 == 0 then gun.told = gun.told + 1 look() end
         return
     end
     local eq = C.p2:call("get_Equipment")
-    if gun.t % 4 == 1 and eq and eq:call("getWeapon(offline.EquipmentDefine.WeaponType)", gun.ty) then C.p2:call("setEquip", gun.ty, 0) gun.set = (gun.set or 0) + 1 end
-    if gun.t > 60 then
-        log.info(string.format("el arma %d no quedo puesta: veces %d, en la mano %s", gun.ty, gun.set or 0, tostring(C.p2:call("get_EquipWeaponType"))))
-        gun.ty = nil
+    local arm = eq and eq:call("getWeapon(offline.EquipmentDefine.WeaponType)", gun.ty)
+    if arm and C.p2:call("get_EquipWeaponType") == gun.ty and C.p2:call("get_IsEquipWeapon") == true then
+        gun.ok, gun.t, gun.arm, gun.arm_addr = true, 0, arm:add_ref(), addr(arm)
+        gun.cat = WT:get_method("getCategory"):call(nil, gun.ty)
+        log.info("@El jugador 2 tiene un arma. L2 apunta, R2 dispara, flecha arriba cambia de arma.")
+        return
+    end
+    if gun.t % 4 == 1 and arm then C.p2:call("setEquip", gun.ty, 0) gun.set = gun.set + 1 end
+    if gun.t > 24 then
+        log.info(string.format("el arma %d no quedo puesta: existe %s, veces %d, en la mano %s", gun.ty, tostring(arm ~= nil), gun.set, tostring(C.p2:call("get_EquipWeaponType"))))
+        gun.ty, gun.fails = nil, (gun.fails or 0) + 1
+        if gun.fails < #gun.list then weapon() end
     end
 end
-local function shot()                           -- para el informe: que dice el juego cuando se pide disparar
-    local eq = C.p2:call("get_Equipment")
-    local ty = C.p2:call("get_EquipWeaponType")
-    if not eq or not ty or ty <= 0 then log.info("dispara sin arma") return end
-    log.info(string.format("dispara: arma %d, puede disparar %s, ataque permitido %s, vacia %s, balas %s", ty, tostring(eq:call("get_EnableFire")),
-        tostring(eq:call("enableAttack(offline.EquipmentDefine.WeaponType)", ty)), tostring(eq:call("checkEmpty(offline.EquipmentDefine.WeaponType)", ty)),
-        tostring(eq:call("getBulletNumber(offline.EquipmentDefine.WeaponType)", ty))))
+-- Hacia donde sale el tiro: el juego usa la camara del jugador 1. Mientras dispara el arma del jugador 2 se le pide que
+-- tire desde el cano hacia el punto que mira su propia camara, y al terminar todo queda como estaba.
+local function target()
+    local v = C.view2
+    if not v then return end
+    local far = 25
+    each(single("EnemyManager"):call("get_ActiveEnemyList"), function(e)
+        if e:call("get_IsLive") ~= true then return end
+        local p = e:call("get_GameObject"):call("get_Transform"):call("get_Position")
+        local x, y, z = p.x - v.x, p.y + 1.1 - v.y, p.z - v.z
+        local d = x * v.fx + z * v.fz + y * v.fy
+        local side = sqrt((x - v.fx * d) ^ 2 + (z - v.fz * d) ^ 2)
+        if d > 1 and d < far and side < 0.8 then far = d end
+    end)
+    return Vector3f.new(v.x + v.fx * far, v.y + v.fy * far, v.z + v.fz * far), far
+end
+sdk.hook(sdk.find_type_definition(N .. "implement.Gun"):get_method("executeFire"), function(args)
+    local st = thread.get_hook_storage()
+    st.par = nil
+    if not gun.arm or sdk.to_int64(args[2]) ~= gun.arm_addr then return end
+    gun.shots = gun.shots + 1
+    try("punteria", function()
+        local to, far = target()
+        local par = gun.arm:call("get_FireBulletParam")
+        local w = C.p2:call("get_LookAt")
+        w = w and w:get_field("WorkList")
+        w = w and w:call("get_Count") > 0 and w:call("get_Item", 0)
+        if gun.shots <= 6 then log.info(string.format("tiro %d: arma %d, tipo de tiro %s, punto a %s m, mira propia %s", gun.shots, gun.ty, tostring(par and par:get_field("_FireBulletType")), tostring(far), tostring(w and true))) end
+        if not to or not par or not w then return end
+        w:call("set_FixedLookAtPosition", to)
+        gun.arm:set_field("UseFireTargetPosition", true)
+        st.old = par:get_field("_FireBulletType")
+        st.par = par
+        par:set_field("_FireBulletType", 1)
+    end)
+end, function(ret)
+    local st = thread.get_hook_storage()
+    if st.par then st.par:set_field("_FireBulletType", st.old) st.par = nil end
+    return ret
+end)
+-- El personaje dispara cuando su animacion lo pide. Si con la orden sola no sale ningun tiro, se lo pide al arma.
+local function trigger(b, down)
+    if not gun.ok or not C.p2 then return end
+    local on = b & B.L2 ~= 0 and b & B.R2 ~= 0
+    if not on then gun.since = nil return end
+    if not gun.since then
+        gun.since, gun.base, gun.from = C.n, gun.shots, C.n
+        if (C.nr or 0) < 10 then
+            C.nr = (C.nr or 0) + 1
+            local eq = C.p2:call("get_Equipment")
+            log.info(string.format("dispara: arma %d, puede disparar %s, apunta %s, atrapado %s", gun.ty, tostring(eq:call("get_EnableFire")), tostring(C.p2:call("get_IsHold")), tostring(C.p2:call("get_IsJack"))))
+        end
+    end
+    if gun.shots > gun.base and not gun.mine then
+        if not gun.natural then gun.natural = true log.info("dispara con su propia animacion") end
+        return
+    end
+    if gun.natural or C.p2:call("get_IsJack") == true then return end
+    local wait = gun.mine and 0 or 20
+    local gap = gun.cat == 2 and 7 or 18
+    if C.n - gun.since >= wait and C.n - (gun.asked or 0) >= gap and (gun.cat == 2 or gun.since ~= gun.used) then
+        if not gun.mine then gun.mine = true log.info("con la orden sola no dispara: se lo pido al arma") end
+        gun.asked, gun.used = C.n, gun.since
+        C.p2:call("get_Equipment"):call("requestFire")
+    end
+end
+local jack
+local function grabbed()                        -- para el informe: cuando lo agarra un zombi y cuanto dura
+    local j = C.p2:call("get_IsJack") == true
+    if j ~= jack then
+        jack = j
+        C.nj = (C.nj or 0) + 1
+        local hp = C.p2:call("get_HitPointController")
+        if C.nj < 20 then log.info(string.format("jugador 2 %s, de un enemigo %s, vida %s", j and "atrapado" or "libre", tostring(C.p2:call("get_IsJackFromEnemy")), tostring(hp and hp:call("get_CurrentHitPoint")))) end
+    end
 end
 local cam = {}
 local held = 0
@@ -316,11 +429,12 @@ local function control()
     C.act = (hold and b & B.R2 ~= 0) and ATTACK or (b & B.SQUARE ~= 0 and RELOAD or 0)
     if down & B.UP ~= 0 or (not C.armed and C.n % 15 == 0 and C.p2:call("get_isStarted") == true) then C.armed = true try("arma", weapon) end
     if C.n % 15 == 0 then try("poner arma", weapon_step) end
-    if hold and down & B.R2 ~= 0 and (C.nr or 0) < 10 then C.nr = (C.nr or 0) + 1 try("disparo", shot) end
+    try("disparo", trigger, b, down)
+    if C.n % 10 == 0 then try("atrapado", grabbed) end
     if down & B.DOWN ~= 0 then try("traer", function() C.p2:call("setPosition", (side_of_p1())) last = nil end) end
     -- si el juego no lo mueve con esas ordenes, se lo mueve a mano para poder seguir probando
     local p = C.tr2:call("get_Position")
-    if m > 0.5 and not hold then
+    if m > 0.5 and not hold and not jack then
         if not last then last = { x = p.x, z = p.z, t = 0 } end
         last.t = last.t + dt
         if not manual and last.t > 1.2 then
@@ -603,7 +717,8 @@ local function aim_camera()
     local dx, dy, dz = rx * side - fx * C.dist, -fy * C.dist, rz * side - fz * C.dist
     local k = free_part(p.x, p.y + 1.5, p.z, dx, dy, dz)
     wall.k = k < wall.k and k or wall.k + (k - wall.k) * 0.12    -- se acerca de golpe y se aleja despacio
-    cam.tr:call("set_Position", Vector3f.new(p.x + dx * wall.k, p.y + 1.5 + dy * wall.k, p.z + dz * wall.k))
+    C.view2 = { x = p.x + dx * wall.k, y = p.y + 1.5 + dy * wall.k, z = p.z + dz * wall.k, fx = fx, fy = fy, fz = fz }
+    cam.tr:call("set_Position", Vector3f.new(C.view2.x, C.view2.y, C.view2.z))
     local zx, zy, zz = fx * C.sign, fy * C.sign, fz * C.sign
     local a, b = math.atan(zx, zz) / 2, -math.asin(max(-1, min(1, zy))) / 2
     cam.tr:call("set_Rotation", Quaternion.new(cos(a) * cos(b), cos(a) * sin(b), sin(a) * cos(b), -sin(a) * sin(b)))
@@ -630,7 +745,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
             C.p2, C.ctrl, C.ord, C.tr2, C.ord_addr = nil, nil, nil, nil, nil
             spawn = { stage = "elegir", t = 0 }
             C.warned, C.armed = nil, nil
-            gun = { t = 0 }
+            gun = { t = 0, k = 0, shots = 0 }
         end
         if ready == 12 then __partida() __dibujo.play = true end
     end
@@ -652,7 +767,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     try("camara 2", aim_camera)
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 6. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 7. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))
@@ -661,5 +776,6 @@ re.on_frame(function()
     imgui.push_font_size(26)
     draw.text("J1", 24, 24, 0xFFFFFFFF)
     draw.text("J2  " .. (NAMES[C.type2] or "") .. "  imagen " .. MODES[C.mode][1] .. (C.pad and "" or "  (falta el segundo control)"), 984, 24, 0xFF60FF60)
+    if C.hold and not C.menu then draw.text("+", 1432, 524, 0xFFFFFFFF) end
     imgui.pop_font_size()
 end)

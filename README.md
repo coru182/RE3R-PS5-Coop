@@ -12,13 +12,13 @@ The co-op is written from scratch for this game: player 2 is one of the game's o
 | Area | State |
 |---|---|
 | Lua inside the game, function hooks, on-screen text | Works on console |
-| Second controller detected and kept apart from player 1 | Detected on console, separation not confirmed |
+| Second controller detected and kept apart from player 1 | Works on console |
 | Splitting the screen | Works on console, with ray tracing turned off |
 | Player 2's half of the picture | Works on console with the lighting, fog, shadows, reflections and bloom of the main camera |
 | Player 2's character | Appears on console, reacts only to the second controller, enters the game's own jog and aim states |
 | Menus, labels and HUD | The screen goes back to a single view while a menu is open, and splits again after |
-| Camera and walls | Written, not working on console yet |
-| Player 2's weapons, damage, items and doors | Weapons are a first draft, the rest is not started |
+| Camera and walls | Works on console |
+| Player 2's weapons, damage, items and doors | The weapon is equipped but was not in the character's hand; it is now picked from that character's own weapon table, not confirmed on console. The rest is not started |
 
 ## Requirements
 
