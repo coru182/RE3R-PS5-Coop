@@ -231,13 +231,37 @@ local function insist()                         -- despues: si el juego no llego
     if C.did ~= C.act then C.ord:set_field(PRE, C.act) end
 end
 local prev = 0
-local function weapon()
+local gun = { t = 0 }
+local function weapon()                         -- la misma arma que el jugador 1; si no tiene ninguna, la pistola
     local ty = C.p1:call("get_MainWeaponType")
-    log.info("arma del jugador 1: " .. tostring(ty))
-    if not ty or ty <= 0 then return end
+    log.info("arma del jugador 1: " .. tostring(ty) .. ", del jugador 2: " .. tostring(C.p2:call("get_EquipWeaponType")))
+    if not gun.ty and C.p2:call("get_IsEquipWeapon") == true then gun.ty, gun.ok = 0, true return end    -- ya vino armado
+    if not ty or ty <= 0 then ty = 1 end
     C.p2:call("addWeapon", ty, 0)
-    C.p2:call("setEquip", ty, 0)
-    log.info("@Le di un arma al jugador 2. L2 apunta, R2 dispara.")
+    gun = { ty = ty, t = 0 }
+end
+local function weapon_step()                    -- el arma tarda en cargarse: se le pone en la mano cuando ya existe
+    if not gun.ty or gun.ok then return end
+    gun.t = gun.t + 1
+    if C.p2:call("get_EquipWeaponType") == gun.ty and C.p2:call("get_IsEquipWeapon") == true then
+        gun.ok = true
+        log.info("@El jugador 2 tiene un arma. L2 apunta, R2 dispara.")
+        return
+    end
+    local eq = C.p2:call("get_Equipment")
+    if gun.t % 4 == 1 and eq and eq:call("getWeapon(offline.EquipmentDefine.WeaponType)", gun.ty) then C.p2:call("setEquip", gun.ty, 0) gun.set = (gun.set or 0) + 1 end
+    if gun.t > 60 then
+        log.info(string.format("el arma %d no quedo puesta: veces %d, en la mano %s", gun.ty, gun.set or 0, tostring(C.p2:call("get_EquipWeaponType"))))
+        gun.ty = nil
+    end
+end
+local function shot()                           -- para el informe: que dice el juego cuando se pide disparar
+    local eq = C.p2:call("get_Equipment")
+    local ty = C.p2:call("get_EquipWeaponType")
+    if not eq or not ty or ty <= 0 then log.info("dispara sin arma") return end
+    log.info(string.format("dispara: arma %d, puede disparar %s, ataque permitido %s, vacia %s, balas %s", ty, tostring(eq:call("get_EnableFire")),
+        tostring(eq:call("enableAttack(offline.EquipmentDefine.WeaponType)", ty)), tostring(eq:call("checkEmpty(offline.EquipmentDefine.WeaponType)", ty)),
+        tostring(eq:call("getBulletNumber(offline.EquipmentDefine.WeaponType)", ty))))
 end
 local cam = {}
 local held = 0
@@ -290,7 +314,9 @@ local function control()
         C.order = hold and HOLD or IDLE
     end
     C.act = (hold and b & B.R2 ~= 0) and ATTACK or (b & B.SQUARE ~= 0 and RELOAD or 0)
-    if down & B.UP ~= 0 then try("arma", weapon) end
+    if down & B.UP ~= 0 or (not C.armed and C.n % 15 == 0 and C.p2:call("get_isStarted") == true) then C.armed = true try("arma", weapon) end
+    if C.n % 15 == 0 then try("poner arma", weapon_step) end
+    if hold and down & B.R2 ~= 0 and (C.nr or 0) < 10 then C.nr = (C.nr or 0) + 1 try("disparo", shot) end
     if down & B.DOWN ~= 0 then try("traer", function() C.p2:call("setPosition", (side_of_p1())) last = nil end) end
     -- si el juego no lo mueve con esas ordenes, se lo mueve a mano para poder seguir probando
     local p = C.tr2:call("get_Position")
@@ -388,15 +414,11 @@ local function main_camera()
     if not go then return nil end
     return go, c, comp(go, "via.render.RenderOutput")
 end
--- Con los tonos y el color de la camara principal la mitad del jugador 2 se ve bien. Alguno de los otros efectos copiados la
--- quema (blanca sin tonos, negra con tonos): se prueban de a uno, con izquierda y derecha en su cruceta.
+-- Probado en consola: estos efectos copiados de la camara principal se ven bien. Quedan afuera MotionBlur y DepthOfField, los
+-- unicos que estaban cuando la mitad salia negra o blanca. Izquierda y derecha en la cruceta del jugador 2 cambian de imagen.
 local MODES = {
-    { "tonos y color", {} },
-    { "con sombras y piel", { "SSAOControl", "SSSSSControl", "SubsurfaceSettings", "FXAA" } },
-    { "con niebla", { "Fog" } },
-    { "con reflejos y haces de luz", { "SSRControl", "LightShaftFilterControl" } },
-    { "con brillo suave", { "SoftBloom" } },
-    { "con brillo FFT", { "FFTBloom" } },
+    { "completa", { "SSAOControl", "SSSSSControl", "SubsurfaceSettings", "FXAA", "Fog", "SSRControl", "LightShaftFilterControl", "SoftBloom", "FFTBloom" } },
+    { "simple", {} },
 }
 C.mode, C.modes = 1, #MODES
 local function numbers(tag, c, ro)
@@ -535,8 +557,11 @@ local function free_part(x, y, z, dx, dy, dz)   -- que parte del brazo de la cam
     if wall.off then return 1 end
     local ok, e = pcall(function()
         if not wall.filter then
-            local f = sdk.find_type_definition(N .. "TerrainAvoidanceLink"):get_method("getFilterInfo"):call(nil, 0)
+            local h = single("camera.CameraSystem"):get_field("AsyncCastHandleTerrain")    -- el filtro de escenario de la camara del jugador 1
+            local f = h and h:get_field("_FilterInfo")
             wall.filter = f and f:add_ref()
+            if f then log.info(string.format("filtro de paredes: capa %s, mascara %x", tostring(f:call("get_Layer")), f:call("get_MaskBits")))
+            elseif C.n > (wall.told or 600) then wall.told = math.huge log.info("sin filtro de paredes") end
         end
         local w = wall.filter and C.p2 and C.p2:call("get_WallHitChecker")
         if not w then return 1 end
@@ -604,7 +629,8 @@ re.on_pre_application_entry("UpdateBehavior", function()
             log.info("el jugador 2 ya no esta")
             C.p2, C.ctrl, C.ord, C.tr2, C.ord_addr = nil, nil, nil, nil, nil
             spawn = { stage = "elegir", t = 0 }
-            C.warned = nil
+            C.warned, C.armed = nil, nil
+            gun = { t = 0 }
         end
         if ready == 12 then __partida() __dibujo.play = true end
     end
@@ -626,7 +652,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     try("camara 2", aim_camera)
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 5. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 6. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))
@@ -634,6 +660,6 @@ re.on_frame(function()
     if not cam.on then return end
     imgui.push_font_size(26)
     draw.text("J1", 24, 24, 0xFFFFFFFF)
-    draw.text("J2  " .. (NAMES[C.type2] or "") .. "  imagen " .. C.mode .. " de " .. C.modes .. (C.pad and "" or "  (falta el segundo control)"), 984, 24, 0xFF60FF60)
+    draw.text("J2  " .. (NAMES[C.type2] or "") .. "  imagen " .. MODES[C.mode][1] .. (C.pad and "" or "  (falta el segundo control)"), 984, 24, 0xFF60FF60)
     imgui.pop_font_size()
 end)
