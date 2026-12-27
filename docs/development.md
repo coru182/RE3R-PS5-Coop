@@ -39,6 +39,6 @@ The payload never reads code from an encrypted game: it first checks the install
 
 - **Player 2** is an NPC prefab from `SurvivorManager.PrefabInfoList`. After it is created it needs `set_SurvivorType` and `SurvivorManager.onChangeNpc`, as the game itself does.
 - **Orders:** the character's behaviour tree is turned off, and hooks after `SurvivorActionOrderer.updatePetientOrder` and `updatePrecedeOrder` write the order that matches the controller.
-- **Camera 2** is a new object with `via.Camera` and `via.render.RenderOutput`. Player 1 uses output 2 and the left half; player 2 uses output 1 and the right half.
+- **Camera 2** is a new object with `via.Camera` and `via.render.RenderOutput`. Player 1 uses output 1 and the left half; player 2 uses output 2 and the right half. The game treats the camera on output 1 as the main one, so player 1 has to keep it.
 - **Ray tracing** must be off. Two `ExperimentalRayTrace` components update the same skinned meshes from separate jobs, and the game crashes.
 - **Second controller:** `InputSystem.assignInputUnit` and `InputUnit.changeDevice` are skipped for its device.

@@ -202,6 +202,7 @@ local function after(field, get)
     return function(args)
         local st = thread.get_hook_storage()
         st.mine = C.p2 ~= nil and sdk.to_int64(args[2]) == C.ord_addr
+        C.any = (C.any or 0) + 1
     end, function(ret)
         if thread.get_hook_storage().mine and C.ord then
             ran = ran + 1
@@ -218,6 +219,17 @@ do
     sdk.hook(ORD:get_method("updatePrecedeOrder"), a, b)
 end
 
+local function think()                          -- antes del cuadro: lo que habria pedido su inteligencia
+    if not C.ord then return end
+    C.ord:set_field("ThinkPetientBits", C.order)
+    C.ord:set_field("ThinkPrecedeBits", C.act)
+end
+local function insist()                         -- despues: si el juego no llego a decidir la orden, queda la nuestra
+    if not C.ord then return end
+    C.had, C.did = C.ord:get_field(PET), C.ord:get_field(PRE)
+    if C.had ~= C.order then C.ord:set_field(PET, C.order) end
+    if C.did ~= C.act then C.ord:set_field(PRE, C.act) end
+end
 local prev = 0
 local function weapon()
     local ty = C.p1:call("get_MainWeaponType")
@@ -279,21 +291,27 @@ local function control()
     end
     C.act = (hold and b & B.R2 ~= 0) and ATTACK or (b & B.SQUARE ~= 0 and RELOAD or 0)
     if down & B.UP ~= 0 then try("arma", weapon) end
-    if down & B.DOWN ~= 0 then try("traer", function() C.p2:call("setPosition", (side_of_p1())) end) end
+    if down & B.DOWN ~= 0 then try("traer", function() C.p2:call("setPosition", (side_of_p1())) last = nil end) end
     -- si el juego no lo mueve con esas ordenes, se lo mueve a mano para poder seguir probando
     local p = C.tr2:call("get_Position")
-    if last and m > 0 and not hold then
-        if (p.x - last.x) ^ 2 + (p.z - last.z) ^ 2 < 0.0001 * dt then stuck = stuck + dt else stuck = 0 C.moved = true end
-        if stuck > 2 and not C.moved and not manual then manual = true log.info("no se mueve con las ordenes: lo muevo a mano") end
+    if m > 0.5 and not hold then
+        if not last then last = { x = p.x, z = p.z, t = 0 } end
+        last.t = last.t + dt
+        if not manual and last.t > 1.2 then
+            local d = sqrt((p.x - last.x) ^ 2 + (p.z - last.z) ^ 2)
+            if (C.nd or 0) < 12 then C.nd = (C.nd or 0) + 1 log.info(string.format("en %.1f s con la palanca se movio %.2f m", last.t, d)) end
+            stuck = d < 0.15 and stuck + 1 or 0
+            if stuck >= 2 then manual = true log.info("no se mueve con las ordenes: lo muevo a mano") end
+            last = nil
+        end
         if manual and C.dir then C.p2:call("setPosition", Vector3f.new(p.x + C.dir.x * 2.5 * dt, p.y, p.z + C.dir.z * 2.5 * dt)) end
-    else stuck = 0 end
-    last = { x = p.x, y = p.y, z = p.z }
+    else last = nil end
     if C.n % 150 == 0 and (m > 0 or b ~= 0) and (C.nt or 0) < 80 then
         C.nt = (C.nt or 0) + 1
         try("estado", function()
             local q = C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position")
-            log.info(string.format("J2 %.2f %.2f %.2f, orden %d/%d, camina %s, trota %s, apunta %s, hook %d; J1 %.2f %.2f %.2f; controles frenados %d", p.x, p.y, p.z, C.order, C.act,
-                tostring(C.p2:call("get_IsWalk")), tostring(C.p2:call("get_IsJog")), tostring(C.p2:call("get_IsHold")), ran, q.x, q.y, q.z, blocked))
+            log.info(string.format("J2 %.2f %.2f %.2f, orden %d/%d, camina %s, trota %s, apunta %s, hook %d de %d, antes %s/%s, activo %s; J1 %.2f %.2f %.2f; controles frenados %d", p.x, p.y, p.z, C.order, C.act,
+                tostring(C.p2:call("get_IsWalk")), tostring(C.p2:call("get_IsJog")), tostring(C.p2:call("get_IsHold")), ran, C.any or 0, tostring(C.had), tostring(C.did), tostring(C.ord:call("get_Enabled")), q.x, q.y, q.z, blocked))
         end)
     end
 end
@@ -344,17 +362,21 @@ local function main_camera()
     local v = native("get_MainView")
     local c = v and v:call("get_PrimaryCamera")
     local go = c and c:call("get_GameObject")
-    if not go or (cam.go and addr(go) == addr(cam.go)) then return nil end
+    if cam.go and (not go or addr(go) == addr(cam.go)) then
+        if cam.mgo and cam.mgo:call("get_Valid") == true then return cam.mgo, cam.mcam, cam.mro end
+        return nil
+    end
+    if not go then return nil end
     return go, c, comp(go, "via.render.RenderOutput")
 end
 -- La mitad del jugador 2 salia negra con todos los efectos copiados: se prueban de a poco, con izquierda y derecha en su cruceta.
 local MODES = {
     { "camara sola", {} },
-    { "con tonos", { ToneMapping = true } },
-    { "con tonos y color", { ToneMapping = true, LDRPostProcess = true } },
-    { "sin tonos ni color", nil, { ToneMapping = true, LDRPostProcess = true } },
+    { "tonos", { ToneMapping = true } },
+    { "tonos y color", { ToneMapping = true, LDRPostProcess = true } },
+    { "todo menos color", nil, { LDRPostProcess = true } },
+    { "todo menos tonos", nil, { ToneMapping = true } },
     { "todo", nil, {} },
-    { "sola, pegada a la camara 1", {} },
 }
 C.mode, C.modes = 1, #MODES
 local function numbers(tag, c, ro)
@@ -378,7 +400,7 @@ local function build(mgo, mcam)
     log.info(string.format("camara 2: ajustes %d, fallas %d", copy(mcam, c)))
     local ro = go:call("createComponent(System.Type)", sdk.typeof("via.render.RenderOutput"))
     cam.ro = ro:add_ref()
-    ro:call("set_RenderOutputID", 1)
+    ro:call("set_RenderOutputID", 2)            -- la 1 es la camara principal para el juego: tiene que seguir siendo la del jugador 1
     ro:call("set_Region", rect(0.5, 0, 1, 1))
     local all = mgo:call("get_Components")
     for _, x in ipairs(all and all:get_elements() or {}) do
@@ -411,24 +433,16 @@ local function rays_off()                       -- true cuando el trazado de ray
     end
     return not on and (rays.n == 0 or C.n - rays.t > 45)
 end
-local moved = {}                                -- interfaces que salian en la mitad del jugador 2
-local function interfaces(on)
-    if not on then
-        for _, g in pairs(moved) do pcall(g.call, g, "set_RenderOutputID", 1) end
-        moved = {}
-        return
-    end
+local function outputs()                        -- para el informe: por que salida va cada interfaz (31 = las dos mitades)
     local sc = native("get_CurrentScene")
-    local all = sc and sc:call("findComponents(System.Type)", sdk.typeof("via.gui.GUI"))
+    local all, k, some = sc and sc:call("findComponents(System.Type)", sdk.typeof("via.gui.GUI")), {}, {}
     for _, g in ipairs(all and all:get_elements() or {}) do
-        if g:call("get_RenderOutputID") == 1 then
-            local go = g:call("get_GameObject")
-            if go and not tostring(go:call("get_Name")):find("re3coop", 1, true) then
-                g:call("set_RenderOutputID", 2)
-                moved[addr(g)] = g:add_ref()
-            end
-        end
+        local id, go = g:call("get_RenderOutputID"), g:call("get_GameObject")
+        k[id] = (k[id] or 0) + 1
+        if id ~= 1 and go and #some < 30 then some[#some + 1] = tostring(go:call("get_Name")) .. "=" .. tostring(id) end
     end
+    for id, n in pairs(k) do log.info("interfaces en la salida " .. tostring(id) .. ": " .. n) end
+    log.info("interfaces fuera de la salida 1: " .. table.concat(some, " "))
 end
 local function split(on)
     if on and not (cam.go and cam.mode ~= C.mode) then
@@ -447,23 +461,18 @@ local function split(on)
                 return
             end
         end
-        if mro:call("get_RenderOutputID") ~= 2 then
-            cam.mro = mro:add_ref()
-            mro:call("set_RenderOutputID", 2)
-        end
+        if not cam.mro then cam.mgo, cam.mcam, cam.mro = mgo:add_ref(), mcam:add_ref(), mro:add_ref() end
+        if mro:call("get_RenderOutputID") ~= 1 then mro:call("set_RenderOutputID", 1) end
         if mro:call("get_Region"):get_field("r") > 0.6 then mro:call("set_Region", rect(0, 0, 0.5, 1)) end
         cam.c:call("set_NearClipPlane", mcam:call("get_NearClipPlane")) cam.c:call("set_FarClipPlane", mcam:call("get_FarClipPlane"))
         cam.fov = mcam:call("get_FOV")
         if not cam.on then cam.on = true cam.go:call("set_DrawSelf", true) log.info("pantalla dividida, imagen " .. C.mode .. ": " .. MODES[C.mode][1]) cam.show = C.n + 40 end
-        if cam.show and C.n > cam.show then cam.show = nil numbers("camara 1", mcam, mro) numbers("camara 2", cam.c, cam.ro) end
-        if C.n % 60 == 0 or not cam.gui then cam.gui = true interfaces(true) end
+        if cam.show and C.n > cam.show then cam.show = nil try("salidas", outputs) numbers("camara 1", mcam, mro) numbers("camara 2", cam.c, cam.ro) end
     elseif cam.on then
-        cam.on, cam.gui = false, false
+        cam.on = false
         local _, _, mro = main_camera()
-        mro = mro or cam.mro
         if mro then mro:call("set_Region", rect(0, 0, 1, 1)) mro:call("set_RenderOutputID", 31) end
         if cam.go:call("get_Valid") == true then cam.ro:call("set_Region", rect(0, 0, 0, 0)) cam.go:call("set_DrawSelf", false) end
-        interfaces(false)
         log.info("pantalla completa")
         if cam.go:call("get_Valid") == true then sdk.find_type_definition("via.GameObject"):get_method("destroy"):call(nil, cam.go) end
         cam = {}
@@ -483,14 +492,6 @@ local function aim_camera()
     if not C.yaw then
         local d = single("camera.CameraSystem"):call("get_CameraDirection")
         C.yaw, C.pitch = math.atan(d.x, d.z), -0.12
-    end
-    if C.mode == 6 then
-        local go = main_camera()
-        if not go then return end
-        local t = go:call("get_Transform")
-        cam.tr:call("set_Position", t:call("get_Position"))
-        cam.tr:call("set_Rotation", t:call("get_Rotation"))
-        return
     end
     local p = C.tr2:call("get_Position")
     local want = C.hold and 1.05 or 2.1
@@ -530,15 +531,17 @@ re.on_pre_application_entry("UpdateBehavior", function()
         if (C.n % 15 == 0 or spawn.stage == "esperar") and not try("escena", busy) then try("personaje", spawn_step) end
         if C.p2 and C.n % 240 == 0 and (C.nh or 0) < 6 then C.nh = (C.nh or 0) + 1 try("salud", health) end
         try("control", control)
+        try("pensar", think)
         try("imagen", pick_image)
     end
 end)
+re.on_application_entry("UpdateBehavior", function() try("orden", insist) end)
 re.on_application_entry("LateUpdateBehavior", function()
     if C.n % 5 == 0 then try("pantalla", split, ready >= 16 and C.p1 ~= nil and C.tr2 ~= nil and not try("escena", busy)) end
     try("camara 2", aim_camera)
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 3. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 4. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))

@@ -14,8 +14,8 @@ The co-op is written from scratch for this game: player 2 is one of the game's o
 | Lua inside the game, function hooks, on-screen text | Works on console |
 | Second controller detected and kept apart from player 1 | Detected on console, separation not confirmed |
 | Splitting the screen | Works on console, with ray tracing turned off |
-| Player 2's half of the picture | Black on console, being investigated |
-| Player 2's character | Created on console, but did not respond. A fix is written and not yet tested |
+| Player 2's half of the picture | Visible on console, but too bright: copying the image effects of the main camera turned it black, and the one responsible is being narrowed down |
+| Player 2's character | Appears on console and reacts to the second controller. Walking with the game's own animations is not confirmed |
 | Player 2's weapons, damage, items and doors | Weapons are a first draft, the rest is not started |
 
 ## Requirements
