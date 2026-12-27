@@ -242,7 +242,7 @@ end
 local cam = {}
 local held = 0
 local function pick_image()                     -- izquierda y derecha del segundo control cambian la prueba de imagen
-    if not cam.on or cam.show or not C.pad then return end
+    if not cam.on or cam.show or C.menu or not C.pad then return end
     local b = C.pad:call("get_Button") or 0
     local down = b & ~held
     held = b
@@ -253,7 +253,7 @@ local last, stuck, manual = nil, 0, false
 local function control()
     if not C.p2 then return end
     local b, lx, ly, rx, ry = 0, 0, 0, 0, 0
-    if C.pad then
+    if C.pad and not C.menu then
         b = C.pad:call("get_Button") or 0
         local l, r = C.pad:call("get_AxisL"), C.pad:call("get_AxisR")
         lx, ly, rx, ry = l.x, l.y, r.x, r.y
@@ -326,33 +326,52 @@ local function plain(t)
     local p = t:get_parent_type()
     return p ~= nil and p:get_full_name() == "System.Enum"
 end
-local function copy(from, to)                   -- pasa los ajustes comunes de un componente a otro del mismo tipo
-    local td, k, bad = from:get_type_definition(), 0, 0
+local PAIRS = {}
+local function settings(td)                     -- los ajustes de un tipo: get_X con set_X y getX con setX, buscados una sola vez
+    local key = td:get_full_name()
+    if PAIRS[key] then return PAIRS[key] end
+    local out = {}
     while td and td:get_full_name() ~= "via.Component" do
         local get = {}
         for _, m in ipairs(td:get_methods()) do
             local n = m:get_name()
-            if n:sub(1, 4) == "get_" and m:get_num_params() == 0 then get[n:sub(5)] = m end
+            if n:sub(1, 3) == "get" and m:get_num_params() == 0 then get[n:sub(4)] = m end
         end
         for _, m in ipairs(td:get_methods()) do
             local n = m:get_name()
-            local g = n:sub(1, 4) == "set_" and m:get_num_params() == 1 and get[n:sub(5)]
-            if g and plain(m:get_param_types()[1]) then
-                local ok = pcall(function()
-                    local v = g:call(from)
-                    if v ~= nil then m:call(to, v) k = k + 1 end
-                end)
-                if not ok then bad = bad + 1 end
+            local g = n:sub(1, 3) == "set" and m:get_num_params() == 1 and get[n:sub(4)]
+            local t = g and m:get_param_types()[1]
+            if t and plain(t) then
+                local tn = t:get_full_name()
+                out[#out + 1] = { g, m, not tn:find("^via%.vec") and tn ~= "via.Color" and not tn:find("ResourceHolder$") }
             end
         end
         td = td:get_parent_type()
     end
+    PAIRS[key] = out
+    return out
+end
+local function copy(from, to)                   -- pasa los ajustes comunes de un componente a otro del mismo tipo
+    local k, bad = 0, 0
+    for _, a in ipairs(settings(from:get_type_definition())) do
+        local ok = pcall(function()
+            local v = a[1]:call(from)
+            if v ~= nil then a[2]:call(to, v) k = k + 1 end
+        end)
+        if not ok then bad = bad + 1 end
+    end
     return k, bad
 end
+local function follow(from, to)                 -- el juego cambia la exposicion segun el lugar: solo se pasa lo que cambio
+    for _, a in ipairs(settings(from:get_type_definition())) do
+        if a[3] then
+            local v = a[1]:call(from)
+            if v ~= nil and v ~= a[1]:call(to) then a[2]:call(to, v) end
+        end
+    end
+end
 -- El trazado de rayos no admite dos camaras: cada ExperimentalRayTrace actualiza en su propio hilo la piel de los mismos
--- personajes, sin turnos, y el juego se cae. La niebla volumetrica y los destellos quedan afuera por prudencia.
-local SKIP = { ExperimentalRayTrace = true, VolumetricFog = true, VolumetricFogControl = true, FakeLensflare = true,
-     RenderOutput = true, CaptureToTexture = true, CapturePlane = true, RenderTargetHandles = true, StereoCelestialSphereView = true }
+-- personajes, sin turnos, y el juego se cae. Por eso solo se copia lo que esta en la lista de imagenes.
 local function rect(l, t, r, b)
     local v = ValueType.new(sdk.find_type_definition("via.Rect"))
     v:set_field("l", l + 0.0) v:set_field("t", t + 0.0) v:set_field("r", r + 0.0) v:set_field("b", b + 0.0)
@@ -369,14 +388,15 @@ local function main_camera()
     if not go then return nil end
     return go, c, comp(go, "via.render.RenderOutput")
 end
--- La mitad del jugador 2 salia negra con todos los efectos copiados: se prueban de a poco, con izquierda y derecha en su cruceta.
+-- Con los tonos y el color de la camara principal la mitad del jugador 2 se ve bien. Alguno de los otros efectos copiados la
+-- quema (blanca sin tonos, negra con tonos): se prueban de a uno, con izquierda y derecha en su cruceta.
 local MODES = {
-    { "camara sola", {} },
-    { "tonos", { ToneMapping = true } },
-    { "tonos y color", { ToneMapping = true, LDRPostProcess = true } },
-    { "todo menos color", nil, { LDRPostProcess = true } },
-    { "todo menos tonos", nil, { ToneMapping = true } },
-    { "todo", nil, {} },
+    { "tonos y color", {} },
+    { "con sombras y piel", { "SSAOControl", "SSSSSControl", "SubsurfaceSettings", "FXAA" } },
+    { "con niebla", { "Fog" } },
+    { "con reflejos y haces de luz", { "SSRControl", "LightShaftFilterControl" } },
+    { "con brillo suave", { "SoftBloom" } },
+    { "con brillo FFT", { "FFTBloom" } },
 }
 C.mode, C.modes = 1, #MODES
 local function numbers(tag, c, ro)
@@ -391,7 +411,8 @@ local function numbers(tag, c, ro)
     end)
 end
 local function build(mgo, mcam)
-    local mode = MODES[C.mode]
+    local want = { ToneMapping = true, LDRPostProcess = true }
+    for _, n in ipairs(MODES[C.mode][2]) do want[n] = true end
     local go = sdk.find_type_definition("via.GameObject"):get_method("create(System.String, via.Folder)"):call(nil, "re3coop_camara2", mgo:call("get_Folder"))
     cam.go = go:add_ref()
     cam.tr = go:call("get_Transform"):add_ref()
@@ -406,10 +427,11 @@ local function build(mgo, mcam)
     for _, x in ipairs(all and all:get_elements() or {}) do
         local n = x:get_type_definition():get_full_name()
         local s = n:match("^via%.render%.(%w+)$")
-        if s and not SKIP[s] and (mode[2] and mode[2][s] or mode[3] and not mode[3][s]) then
+        if s and want[s] then
             try("camara " .. s, function()
                 local y = go:call("createComponent(System.Type)", sdk.typeof(n))
                 if y then log.info(string.format("camara 2: %s, ajustes %d, fallas %d", s, copy(x, y))) end
+                if y and s == "ToneMapping" then cam.tone = { x:add_ref(), y:add_ref() } end
             end)
         end
     end
@@ -433,22 +455,38 @@ local function rays_off()                       -- true cuando el trazado de ray
     end
     return not on and (rays.n == 0 or C.n - rays.t > 45)
 end
-local function outputs()                        -- para el informe: por que salida va cada interfaz (31 = las dos mitades)
+local function interfaces()                     -- el juego reparte su interfaz entre las salidas 1 y 2: con la pantalla dividida va toda al jugador 1
     local sc = native("get_CurrentScene")
-    local all, k, some = sc and sc:call("findComponents(System.Type)", sdk.typeof("via.gui.GUI")), {}, {}
+    local all, k = sc and sc:call("findComponents(System.Type)", sdk.typeof("via.gui.GUI")), 0
     for _, g in ipairs(all and all:get_elements() or {}) do
-        local id, go = g:call("get_RenderOutputID"), g:call("get_GameObject")
-        k[id] = (k[id] or 0) + 1
-        if id ~= 1 and go and #some < 30 then some[#some + 1] = tostring(go:call("get_Name")) .. "=" .. tostring(id) end
+        if g:call("get_RenderOutputID") == 2 then
+            local go = g:call("get_GameObject")
+            if go and not tostring(go:call("get_Name")):find("^re3coop") then g:call("set_RenderOutputID", 1) k = k + 1 end
+        end
     end
-    for id, n in pairs(k) do log.info("interfaces en la salida " .. tostring(id) .. ": " .. n) end
-    log.info("interfaces fuera de la salida 1: " .. table.concat(some, " "))
+    if k > 0 and (C.ni or 0) < 10 then C.ni = (C.ni or 0) + 1 log.info("interfaces pasadas a la mitad del jugador 1: " .. k) end
 end
-local function split(on)
+local function whole(mro)                       -- la camara principal vuelve a ocupar toda la pantalla
+    mro:call("set_Region", rect(0, 0, 1, 1))
+    mro:call("set_RenderOutputID", C.id0 or 31)
+end
+local function split(on, menu)
+    if on and menu and cam.go and cam.mode == C.mode then    -- con un menu abierto se ve solo el menu; la camara 2 espera
+        if not cam.on then return end
+        local _, _, mro = main_camera()
+        if not mro or cam.go:call("get_Valid") ~= true then return end
+        cam.on, C.view = false, nil
+        whole(mro)
+        cam.ro:call("set_Region", rect(0, 0, 0, 0))
+        cam.go:call("set_DrawSelf", false)
+        log.info("menu abierto: pantalla completa")
+        return
+    end
+    if menu and not cam.go then return end
     if on and not (cam.go and cam.mode ~= C.mode) then
         local mgo, mcam, mro = main_camera()
         if not mro then return end
-        if cam.go and cam.go:call("get_Valid") ~= true then cam = {} log.info("la camara 2 se fue con la escena") end
+        if cam.go and cam.go:call("get_Valid") ~= true then cam, C.view = {}, nil log.info("la camara 2 se fue con la escena") end
         if cam.fail or not cam.go and (C.n < (C.wait or 0) or not rays_off()) then return end
         if not cam.go then
             cam.mode = C.mode
@@ -462,22 +500,59 @@ local function split(on)
             end
         end
         if not cam.mro then cam.mgo, cam.mcam, cam.mro = mgo:add_ref(), mcam:add_ref(), mro:add_ref() end
-        if mro:call("get_RenderOutputID") ~= 1 then mro:call("set_RenderOutputID", 1) end
+        local id = mro:call("get_RenderOutputID")
+        if id ~= 1 then
+            if not C.id0 then C.id0 = id log.info("salida original de la camara principal: " .. tostring(id)) end
+            mro:call("set_RenderOutputID", 1)
+        end
         if mro:call("get_Region"):get_field("r") > 0.6 then mro:call("set_Region", rect(0, 0, 0.5, 1)) end
         cam.c:call("set_NearClipPlane", mcam:call("get_NearClipPlane")) cam.c:call("set_FarClipPlane", mcam:call("get_FarClipPlane"))
         cam.fov = mcam:call("get_FOV")
-        if not cam.on then cam.on = true cam.go:call("set_DrawSelf", true) log.info("pantalla dividida, imagen " .. C.mode .. ": " .. MODES[C.mode][1]) cam.show = C.n + 40 end
-        if cam.show and C.n > cam.show then cam.show = nil try("salidas", outputs) numbers("camara 1", mcam, mro) numbers("camara 2", cam.c, cam.ro) end
-    elseif cam.on then
-        cam.on = false
+        if not cam.on or C.n % 60 == 0 then try("interfaces", interfaces) end
+        if cam.tone and C.n % 10 == 0 then try("tonos", follow, cam.tone[1], cam.tone[2]) end
+        if not cam.on then
+            cam.on, C.view = true, 0.5
+            cam.ro:call("set_Region", rect(0.5, 0, 1, 1))
+            cam.go:call("set_DrawSelf", true)
+            log.info("pantalla dividida, imagen " .. C.mode .. ": " .. MODES[C.mode][1])
+            cam.show = C.n + 40
+        end
+        if cam.show and C.n > cam.show then cam.show = nil numbers("camara 1", mcam, mro) numbers("camara 2", cam.c, cam.ro) end
+    elseif cam.go then
+        cam.on, C.view = false, nil
         local _, _, mro = main_camera()
-        if mro then mro:call("set_Region", rect(0, 0, 1, 1)) mro:call("set_RenderOutputID", 31) end
+        if mro then whole(mro) end
         if cam.go:call("get_Valid") == true then cam.ro:call("set_Region", rect(0, 0, 0, 0)) cam.go:call("set_DrawSelf", false) end
         log.info("pantalla completa")
         if cam.go:call("get_Valid") == true then sdk.find_type_definition("via.GameObject"):get_method("destroy"):call(nil, cam.go) end
         cam = {}
         C.wait = C.n + 30
     end
+end
+-- Si hay una pared entre el personaje y su camara, la camara se acerca. Usa el mismo rayo con el que el personaje mira las paredes.
+local wall = { k = 1 }
+local function free_part(x, y, z, dx, dy, dz)   -- que parte del brazo de la camara esta libre, de 0 a 1
+    if wall.off then return 1 end
+    local ok, e = pcall(function()
+        if not wall.filter then
+            local f = sdk.find_type_definition(N .. "TerrainAvoidanceLink"):get_method("getFilterInfo"):call(nil, 0)
+            wall.filter = f and f:add_ref()
+        end
+        local w = wall.filter and C.p2 and C.p2:call("get_WallHitChecker")
+        if not w then return 1 end
+        local l = sqrt(dx * dx + dy * dy + dz * dz)
+        local m = (l + 0.2) / l
+        local h = w:call("castRay(via.vec3, via.vec3, via.physics.FilterInfo)", Vector3f.new(x, y, z), Vector3f.new(x + dx * m, y + dy * m, z + dz * m), wall.filter)
+        if not h then return 1 end
+        local q = h:get_field("Position")
+        local d = sqrt((q.x - x) ^ 2 + (q.y - y) ^ 2 + (q.z - z) ^ 2)
+        if (wall.n or 0) < 8 and C.n > (wall.t or 0) then wall.n, wall.t = (wall.n or 0) + 1, C.n + 120 log.info(string.format("pared a %.2f m de %.2f", d, l)) end
+        return max(0.15, min(1, (d - 0.2) / l))
+    end)
+    if ok then return e end
+    wall.off = true
+    log.info("camara sin control de paredes: " .. tostring(e))
+    return 1
 end
 local function aim_camera()
     if not cam.on or not C.tr2 then return end
@@ -500,7 +575,10 @@ local function aim_camera()
     local fx, fy, fz = sin(C.yaw) * cp, sin(C.pitch), cos(C.yaw) * cp
     local rx, rz = -cos(C.yaw), sin(C.yaw)
     local side = 0.42
-    cam.tr:call("set_Position", Vector3f.new(p.x + rx * side - fx * C.dist, p.y + 1.5 - fy * C.dist, p.z + rz * side - fz * C.dist))
+    local dx, dy, dz = rx * side - fx * C.dist, -fy * C.dist, rz * side - fz * C.dist
+    local k = free_part(p.x, p.y + 1.5, p.z, dx, dy, dz)
+    wall.k = k < wall.k and k or wall.k + (k - wall.k) * 0.12    -- se acerca de golpe y se aleja despacio
+    cam.tr:call("set_Position", Vector3f.new(p.x + dx * wall.k, p.y + 1.5 + dy * wall.k, p.z + dz * wall.k))
     local zx, zy, zz = fx * C.sign, fy * C.sign, fz * C.sign
     local a, b = math.atan(zx, zz) / 2, -math.asin(max(-1, min(1, zy))) / 2
     cam.tr:call("set_Rotation", Quaternion.new(cos(a) * cos(b), cos(a) * sin(b), sin(a) * cos(b), -sin(a) * sin(b)))
@@ -511,6 +589,10 @@ end
 local ready = 0
 local function busy()                           -- escenas y momentos en que la pantalla tiene que ser una sola
     return C.p1:call("get_IsEvent") == true
+end
+local function menu_open()                      -- inventario, mapa o pausa del jugador 1
+    local g = single("gui.GUIMaster")
+    return g ~= nil and (g:call("get_IsOpenInventory") == true or g:call("get_IsOpenPause") == true or g:call("get_IsOpenMap") == true)
 end
 re.on_pre_application_entry("UpdateBehavior", function()
     C.n = C.n + 1
@@ -537,11 +619,14 @@ re.on_pre_application_entry("UpdateBehavior", function()
 end)
 re.on_application_entry("UpdateBehavior", function() try("orden", insist) end)
 re.on_application_entry("LateUpdateBehavior", function()
-    if C.n % 5 == 0 then try("pantalla", split, ready >= 16 and C.p1 ~= nil and C.tr2 ~= nil and not try("escena", busy)) end
+    if C.n % 5 == 0 then
+        C.menu = ready > 0 and try("menu", menu_open) or false
+        try("pantalla", split, ready >= 16 and C.p1 ~= nil and C.tr2 ~= nil and not try("escena", busy), C.menu)
+    end
     try("camara 2", aim_camera)
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 4. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 5. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))

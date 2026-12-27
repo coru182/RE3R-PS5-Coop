@@ -318,8 +318,14 @@ local function flush(list)
 end
 local function layers()
     local out, r, b = main_out()
+    local half = __coop and __coop.view                  -- lo que ocupa el jugador 1, cuando el coop dividio la pantalla
+    if half and not UI.told then
+        UI.told = true
+        log.info(string.format("[dibujo] pantalla dividida en %.2f; camara principal: salida %s, zona %s %s", half, tostring(out), tostring(r), tostring(b)))
+    end
+    if half then out, r, b = 1, half, 1 end
     if not out then return false end
-    local split = out == 1 and (r < 0.9 or b < 0.9)
+    local split = half ~= nil
     local want = split and { { 1, 0, 0, r, b }, r < 0.9 and { 2, r, 0, 1, 1 } or { 2, 0, b, 1, 1 } } or { { UI.full or 31, 0, 0, 1, 1 } }
     for i = 1, 2 do
         local w, h = want[i], hosts[i]
