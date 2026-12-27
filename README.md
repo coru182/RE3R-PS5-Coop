@@ -1,0 +1,57 @@
+# RE3R PS5 Co-op
+
+Local split-screen co-op for the Resident Evil 3 remake (2020), running natively on PS5. One console, two controllers.
+
+> [!WARNING]
+> **Work in progress, not playable yet.** The payload changes the memory of the running game and can crash the game or hang the console. Use a save you can afford to lose.
+
+The co-op is written from scratch for this game: player 2 is one of the game's own companion characters, driven by the second controller. It runs on a small PS5 runtime that embeds Lua and provides part of the [REFramework](https://github.com/praydog/REFramework) scripting API, shared with [RE2R-PS5-COOP](https://github.com/coru182/RE2R-PS5-COOP).
+
+## Status
+
+| Area | State |
+|---|---|
+| Lua inside the game, function hooks, on-screen text | Works on console |
+| Second controller detected and kept apart from player 1 | Detected on console, separation not confirmed |
+| Splitting the screen | Works on console, with ray tracing turned off |
+| Player 2's half of the picture | Black on console, being investigated |
+| Player 2's character | Created on console, but did not respond. A fix is written and not yet tested |
+| Player 2's weapons, damage, items and doors | Weapons are a first draft, the rest is not started |
+
+## Requirements
+
+- A PS5 that can already run ELF payloads. Tested on a PS5 Pro with firmware 14.23.
+- Resident Evil 3, PS5 version, `PPSA03952`, in the one supported build: 87677 types in its type database. The payload compares the installed `eboot.bin` with that build and exits without touching the game if it differs.
+- Two controllers.
+
+No game files are included, and none are modified: closing the game removes everything. Ray tracing is switched off through the game's own option, so turn it back on in the options menu if you want it.
+
+## Building
+
+Needs clang 18, lld, `llvm-objdump-18` and [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) (commit `dfcd88c` or newer for firmware 14.23).
+
+```sh
+make re3coop.elf PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
+nc -w 3 <console-ip> 9021 < re3coop.elf
+```
+
+Send it from the main menu, then load a save. The log is written to `/data/re3core/re3coop.txt`. See [docs/development.md](docs/development.md) for the tests and the diagnostic tools.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `core/` | Type database reader and the REFramework-compatible Lua API |
+| `ingame/` | Code that runs inside the game. `coop3.lua` is the co-op itself |
+| `payload/` | PS5 programs: the loader (`lua3.c`) and two diagnostic tools |
+| `host/` | Runs a Lua script against the type database on a PC |
+| `tests/` | Tests and simulated game |
+| `third_party/lua/` | Lua 5.4.7 |
+
+Source comments and on-screen messages are in Spanish for now.
+
+## License
+
+[GPL-3.0](LICENSE). Third-party components keep their own licenses, listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Unofficial fan project, not affiliated with or endorsed by Capcom or Sony Interactive Entertainment. Resident Evil is a trademark of Capcom. Use at your own risk.

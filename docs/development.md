@@ -1,0 +1,44 @@
+# Development notes
+
+## Payloads
+
+| Payload | Source | Purpose |
+|---|---|---|
+| `re3viva.elf` | `payload/viva3.c` | Read-only. Checks the build and saves its type database to `/data/re3core/tdb_viva.bin` |
+| `re3hook.elf` | `payload/prueba3.c` | Hooks one harmless function for a few seconds and restores it |
+| `re3coop.elf` | `payload/lua3.c` | The co-op. Stays active until the game is closed |
+
+## Tests
+
+`make test3` needs only GCC, Make and Python 3.
+
+The other tests use your own copy of the game and are not run by CI:
+
+```sh
+export EBOOT=/path/to/eboot.bin          # decrypted, supported build
+make test-hook3
+
+export VIVA=/path/to/tdb_viva.bin        # saved by re3viva.elf
+export ENVOLTORIOS=/path/to/envoltorios.bin
+export FIJOS=$(python3 tests/fijos3.py listing.txt)
+make re3coop_pc ESPERA=18 && make test-coop3
+```
+
+- `listing.txt` is the list of types and methods printed by `host/lista.c`.
+- `envoltorios.bin` holds the 6090 invocation wrapper pointers found at executable+0x6ca0010, relocated to base 0.
+- `test-coop3` loads the same core binary that goes to the console into a simulated game. It cannot show what the real game draws or how a character reacts.
+- `tests/test_robo3.py` compares relocated function starts with capstone's disassembly.
+
+## Addresses
+
+Fixed addresses live in `payload/juego3.h`, `ingame/game.c` and `ingame/hook.c`. There is almost no free space next to the game's code, so hooks jump through a pointer (`FF 25`). The pointers sit in the zeroed tail of the data segment and the relocated function starts in the runtime's own memory. Sixteen nearby slots serve functions that cannot be moved far.
+
+The payload never reads code from an encrypted game: it first checks the installed file, and stops if it is not the supported build.
+
+## Co-op design
+
+- **Player 2** is an NPC prefab from `SurvivorManager.PrefabInfoList`. After it is created it needs `set_SurvivorType` and `SurvivorManager.onChangeNpc`, as the game itself does.
+- **Orders:** the character's behaviour tree is turned off, and hooks after `SurvivorActionOrderer.updatePetientOrder` and `updatePrecedeOrder` write the order that matches the controller.
+- **Camera 2** is a new object with `via.Camera` and `via.render.RenderOutput`. Player 1 uses output 2 and the left half; player 2 uses output 1 and the right half.
+- **Ray tracing** must be off. Two `ExperimentalRayTrace` components update the same skinned meshes from separate jobs, and the game crashes.
+- **Second controller:** `InputSystem.assignInputUnit` and `InputUnit.changeDevice` are skipped for its device.

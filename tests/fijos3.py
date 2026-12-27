@@ -1,0 +1,39 @@
+# Uso: fijos3.py listado.txt (salida de host/lista.c)
+import re
+T={};M={}
+for l in open(__import__('sys').argv[1]):
+    if l[0]=='T':
+        a=l.split(' ',3); T.setdefault(l[2:].split(' ',1)[1].split(' : ')[0],int(a[1]))
+    elif l[0]=='M' and l[2:5] in('via','off','Sys','hik'):
+        m=re.match(r'M ([^(]+\([^#]*?\)) -> .*?#(\d+)',l)
+        if m: M.setdefault(m[1],int(m[2]))
+t=lambda n:T[n]
+o=lambda m,ty:f'{M[m]}:o{t(ty)}'
+v=lambda m,n:f'{M[m]}:v{n}'
+GO='via.GameObject::'
+for l in open(__import__('sys').argv[1]):
+    m=re.match(r'M System.Activator::CreateInstance\(System.Type\) -> .*?#(\d+)',l)
+    if m: ci=m[1]
+L=[f"{ci}:n{t('via.gui.Text')}",o('via.SceneManager::get_CurrentScene()','via.Scene'),o('via.SceneManager::get_MainView()','via.SceneView'),o('via.SceneView::get_PrimaryCamera()','via.Camera'),
+ o('via.Component::get_GameObject()','via.GameObject'),f"{M[GO+'create(System.String, via.Folder)']}:d0",f"{M[GO+'get_Components()']}:a{t('via.render.ToneMapping')}",
+ o(GO+'createComponent(System.Type)','via.gui.GUI'),f"{M[GO+'getComponent(System.Type)']}:c0",v(GO+'get_Valid()',1),
+ o('via.gui.GUI::get_Asset()','via.gui.GUIResourceHolder'),v('via.gui.GUI::get_Ready()',1),o('via.gui.GUI::get_View()','via.gui.View'),
+ f"{M['via.gui.TransformObject::addChild(via.gui.PlayObject)']}:h0",f"{M['via.gui.PlayObject::set_Priority(System.UInt16)']}:p0",
+ f"{M['via.Scene::findComponents(System.Type)']}:a{t('via.gui.GUI')}"]
+L5='System.Collections.Generic.List`1<offline.SurvivorPrefabInfo>'
+N='offline.survivor.npc.'
+CD='via.hid.GamePad.WrappedArrayContainer_ConnectingDevices'
+L+=[o('offline.SurvivorManager::get_PrefabInfoList()',L5),v(L5+'::get_Count()',1),o(L5+'::get_Item(System.Int32)','offline.SurvivorPrefabInfo'),
+ v('offline.SurvivorPrefabInfo::get_RoleType()',2),v('offline.PrefabInfo::get_Status()',3),o('offline.SurvivorPrefabInfo::get_GameObject()','via.GameObject'),
+ o('offline.SurvivorManager::getInstantiateFolder(offline.SurvivorDefine.RoleType)','via.Folder'),
+ v('offline.SurvivorPrefabInfo::get_SurvivorType()',13),o(N+'NpcCondition::get_NpcController()',N+'NpcController'),o(N+'NpcCondition::get_NpcActionOrderer()',N+'NpcActionOrderer'),
+ o(N+'NpcCondition::get_Think()',N+'NpcCommonThink'),o(N+'NpcBaseThink::get_BehaviorTree()','via.behaviortree.BehaviorTree'),
+ o('via.hid.GamePad::get_ConnectingDevices()',CD),v(CD+'::get_Count()',2),o(CD+'::get_Item(System.Int32)','via.hid.GamePadDevice'),
+ v('via.hid.NativeDeviceBase::get_DeviceKind()',1),v('via.hid.NativeDeviceBase::get_DeviceKindDetails()',8),v('via.hid.NativeDeviceBase::get_UniqueId()',29),
+ f"{M['via.hid.GamePadDevice::get_AxisL()']}:w0",f"{M['via.hid.GamePadDevice::get_AxisR()']}:w0",
+ f"{M['offline.camera.CameraSystem::get_CameraDirection()']}:w0",o('offline.InputSystem::get_ActiveUserDevice()','via.hid.GamePadDevice')]
+for c,x in (('SurvivorManager','offline.SurvivorManager'),('InputSystem','offline.InputSystem'),('RayTracingManager','hikako.raytracing.RayTracingManager'),('camera.CameraSystem','offline.camera.CameraSystem')):
+    k=f'offline.RopewaySingletonBehaviorRoot`1<{x}>::get_Instance()'; L.append(o(k,x))
+L.append(v('via.hid.GamePadDevice::get_Button()',8))
+L.append(v('hikako.raytracing.RayTracingManager::get_IsRayTracingOn()',0))
+print(','.join(L))

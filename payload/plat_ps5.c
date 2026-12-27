@@ -1,0 +1,237 @@
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "viva.h"
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+#include <sys/sysctl.h>
+#include <sys/user.h>
+#include <unistd.h>
+#include <ps5/kernel.h>
+#include <ps5/mdbg.h>
+
+/* En 14.23 el identificador empieza en 0x10 (visto en consola). */
+typedef struct { uint32_t app_id, u1[2], app_type; char title_id[10]; char u2[0x40]; } AppInfo;
+_Static_assert(offsetof(AppInfo, title_id) == 0x10, "AppInfo");
+int sceKernelGetAppInfo(pid_t pid, AppInfo *info);
+typedef struct { char head[45]; char message[3075]; } Note;
+int sceKernelSendNotificationRequest(int dev, Note *n, size_t size, int block);
+/* Estan en el SDK pero no en su cabecera publica. */
+extern unsigned long KERNEL_ADDRESS_DMAP_BASE;
+int kernel_proc_getpaddr(int pid, unsigned long vaddr, unsigned long *paddr, unsigned long *plen);
+
+static void *query(int what, int arg, size_t *n) {
+    int mib[4] = {CTL_KERN, KERN_PROC, what, arg};
+    for (int t = 0; t < 4; t++) {
+        size_t sz = 0;
+        if (sysctl(mib, 4, NULL, &sz, NULL, 0)) return NULL;
+        sz += sz / 4 + 65536;                             /* la lista puede crecer entre las dos consultas */
+        void *b = malloc(sz);
+        if (!b) return NULL;
+        if (!sysctl(mib, 4, b, &sz, NULL, 0)) { *n = sz; return b; }
+        free(b);
+    }
+    return NULL;
+}
+
+int plat_games(Proc *out, int max) {
+    static const int kinds[] = {KERN_PROC_PROC, KERN_PROC_ALL};
+    int n = 0;
+    for (size_t q = 0; q < 2 && !n; q++) {
+        size_t sz = 0;
+        int total = 0;
+        char *b = query(kinds[q], 0, &sz);
+        if (!b) { say("no pude listar procesos (error %d)", errno); continue; }
+        for (char *p = b; p + offsetof(struct kinfo_proc, ki_comm) + COMMLEN < b + sz; ) {
+            struct kinfo_proc *k = (struct kinfo_proc *)p;
+            if (k->ki_structsize <= 0) break;
+            p += k->ki_structsize;
+            total++;
+            AppInfo a;
+            memset(&a, 0, sizeof a);
+            int e = sceKernelGetAppInfo(k->ki_pid, &a);
+            if (e) memset(&a, 0, sizeof a);
+            a.title_id[9] = 0;
+            for (char *c = a.title_id; *c; c++) if (*c < 33 || *c > 126) { *c = 0; break; }
+            /* Los programas del sistema llevan NPXS. Todo lo demas se revisa; la TDB dice si es el juego. */
+            bool app = a.title_id[0] && strncmp(a.title_id, "NPXS", 4), boot = strcasestr(k->ki_comm, "eboot") != NULL;
+            bool dup = false;
+            for (int i = 0; i < n; i++) dup |= out[i].pid == k->ki_pid;
+            if ((!app && !boot) || dup || n == max) continue;
+            say("  proceso %d '%.19s' id '%s' (%x)", k->ki_pid, k->ki_comm, a.title_id, e);
+            out[n].pid = k->ki_pid;
+            snprintf(out[n].title, sizeof out[n].title, "%s", a.title_id[0] ? a.title_id : "sin id");
+            n++;
+        }
+        say("procesos revisados: %d (%zu bytes)", total, sz);
+        free(b);
+    }
+    return n;
+}
+
+uint64_t plat_mapbase(int pid) { return (uint64_t)kernel_dynlib_mapbase_addr(pid, 0); }
+
+int plat_regions(int pid, Region *out, int max) {
+    size_t sz = 0;
+    int n = 0;
+    char *b = query(KERN_PROC_VMMAP, pid, &sz);
+    if (!b) return -1;
+    for (char *p = b; p + offsetof(struct kinfo_vmentry, kve_path) <= b + sz && n < max; ) {
+        struct kinfo_vmentry *v = (struct kinfo_vmentry *)p;
+        if (v->kve_structsize <= 0) break;
+        p += v->kve_structsize;
+        out[n++] = (Region){v->kve_start, v->kve_end, v->kve_protection};
+    }
+    free(b);
+    return n;
+}
+
+/* mdbg puede devolver exito sin haber leido: se marca el final y se comprueba que haya cambiado. */
+static bool by_mdbg(int pid, uint64_t addr, uint8_t *b, size_t n) {
+    size_t k = n < 16 ? n : 16;
+    for (int t = 0; t < 2; t++) {
+        uint8_t mark = t ? 0x5A : 0xA5;
+        memset(b + n - k, mark, k);
+        if (mdbg_copyout(pid, (intptr_t)addr, b, n)) return false;
+        for (size_t i = n - k; i < n; i++) if (b[i] != mark) return true;
+    }
+    return false;
+}
+/* Segundo camino: ubicar la pagina en memoria fisica y leerla desde el kernel. */
+static bool by_kernel(int pid, uint64_t addr, uint8_t *b, size_t n) {
+    for (size_t i = 0; i < n; ) {
+        unsigned long pa, len;
+        if (kernel_proc_getpaddr(pid, addr + i, &pa, &len)) return false;
+        size_t k = 4096 - ((addr + i) & 4095);
+        if (k > n - i) k = n - i;
+        if (k > len) k = len;
+        if (kernel_copyout((intptr_t)(KERNEL_ADDRESS_DMAP_BASE + pa), b + i, k)) return false;
+        i += k;
+    }
+    return true;
+}
+static int way;                                           /* 0 sin decidir, 1 mdbg, 2 kernel */
+bool plat_read(int pid, uint64_t addr, void *buf, size_t n) {
+    if (way != 2 && by_mdbg(pid, addr, buf, n)) { way = 1; return true; }
+    if (way == 1) return false;                           /* mdbg anda: la direccion no es valida */
+    if (!by_kernel(pid, addr, buf, n)) return false;
+    way = 2;
+    return true;
+}
+/* Como mdbg_copyin del SDK, pero comprobando cuantos bytes se escribieron de verdad. */
+#ifndef SYS_mdbg_call
+#define SYS_mdbg_call 573
+#endif
+long __crt_syscall(long n, ...);
+static int mdbg_put(int pid, uint64_t addr, const void *buf, size_t n) {
+    struct { uint64_t type, cmd; } cmd = {1, 0x13};
+    struct { int pid; uint64_t src, dst, len; } a = {pid, addr, (uint64_t)(uintptr_t)buf, n};
+    struct { int status; uint64_t len; } r = {0, 0};
+    uint8_t caps[16], all[16];
+    int me = getpid(), err = 0;
+    uint64_t auth = kernel_get_ucred_authid(me);
+    memset(all, 0xff, sizeof all);
+    if (!auth || kernel_get_ucred_caps(me, caps)) return -100;
+    if (kernel_set_ucred_authid(me, 0x4800000000000006ul) || kernel_set_ucred_caps(me, all)) err = -101;
+    while (!err && a.len) {
+        r.status = 0; r.len = 0;
+        errno = 0;
+        long k = __crt_syscall(SYS_mdbg_call, &cmd, &a, &r);
+        if (k == -1 || !r.len || r.len > a.len) {
+            say("    mdbg: llamada %ld, errno %d, estado %d, escritos %llu", k, errno, r.status, (unsigned long long)r.len);
+            err = k == -1 ? -102 : r.status ? r.status : -103;
+            break;
+        }
+        a.src += r.len; a.dst += r.len; a.len -= r.len;
+    }
+    if (kernel_set_ucred_authid(me, auth) || kernel_set_ucred_caps(me, caps)) say("  aviso: no pude devolver los permisos del payload");
+    return err;
+}
+/* No cruza de pagina: el que llama solo escribe tramos cortos y alineados. */
+static int phys_put(int pid, uint64_t addr, const void *buf, size_t n) {
+    unsigned long pa, len;
+    if ((addr & 4095) + n > 4096) return -110;
+    if (kernel_proc_getpaddr(pid, addr, &pa, &len) || len < n) return -111;
+    return kernel_copyin(buf, (intptr_t)(KERNEL_ADDRESS_DMAP_BASE + pa), n) ? -112 : 0;
+}
+int plat_write(int how, int pid, uint64_t addr, const void *buf, size_t n) {
+    if (how == 3) return phys_put(pid, addr, buf, n);
+    if (how == 1) return mdbg_put(pid, addr, buf, n);
+    int old = plat_protection(pid, addr);
+    if (old < 0) return -120;
+    if (kernel_set_vmem_protection(pid, (intptr_t)addr, n, old | 3)) return -121;
+    int e = mdbg_put(pid, addr, buf, n);
+    if (kernel_set_vmem_protection(pid, (intptr_t)addr, n, old)) say("  aviso: no pude devolver los permisos de la zona");
+    return e;
+}
+uint64_t plat_sym(int pid, const char *name) {
+    static const char *const lib[] = {"libkernel.sprx", "libkernel_sys.sprx", "libkernel_web.sprx", "libSceLibcInternal.sprx", "libc.prx", "libc.sprx"};
+    static uint32_t handle[6];
+    static int have[6], who;
+    if (who != pid) {
+        who = pid;
+        for (int i = 0; i < 6; i++) {
+            have[i] = !kernel_dynlib_handle(pid, lib[i], &handle[i]);
+            if (have[i]) say("  biblioteca %s: 0x%x", lib[i], handle[i]);
+        }
+    }
+    for (int i = 0; i < 6; i++) {
+        uint64_t a = have[i] ? (uint64_t)kernel_dynlib_dlsym(pid, handle[i], name) : 0;
+        if (a) return a;
+    }
+    return 0;
+}
+int plat_exec(int pid, uint64_t addr, size_t n) {
+    if (kernel_set_vmem_protection(pid, (intptr_t)addr, n, 7)) return -1;
+    int p = plat_protection(pid, addr), q = plat_protection(pid, addr + n - 1);
+    say("  permisos de la memoria nueva: %d y %d", p, q);
+    return p == 7 && q == 7 ? 0 : -2;
+}
+bool plat_peek(int pid, uint64_t addr, void *buf, size_t n) { return by_kernel(pid, addr, buf, n); }
+/* Ubica la pagina una sola vez y la copia de a 4 KB: buscarla es lo que mas tarda. */
+size_t plat_peek_run(int pid, uint64_t addr, void *buf, size_t n) {
+    unsigned long pa, len;
+    size_t i = 0;
+    if ((addr & 4095) || kernel_proc_getpaddr(pid, addr, &pa, &len)) return 0;
+    if (n > len) n = len;
+    if (n > 65536) n = 65536;
+    for (; i < n; i += 4096)
+        if (kernel_copyout((intptr_t)(KERNEL_ADDRESS_DMAP_BASE + pa + i), (uint8_t *)buf + i, n - i < 4096 ? n - i : 4096)) break;
+    return i < n ? i : n;
+}
+const char *plat_reader(void) { return way == 1 ? "mdbg" : way == 2 ? "kernel" : "ninguna"; }
+int plat_protection(int pid, uint64_t addr) { return kernel_get_vmem_protection(pid, (intptr_t)addr, 1); }
+/* Lo que ve el juego como /app0 esta en /mnt/sandbox/<titulo>_NNN/app0. */
+long long plat_exe_file(const char *title, void *head, size_t n) {
+    DIR *d = opendir("/mnt/sandbox");
+    long long size = -1;
+    if (!d) { say("  no pude abrir /mnt/sandbox (error %d)", errno); return -1; }
+    for (struct dirent *e; size < 0 && (e = readdir(d)); ) {
+        char p[512]; struct stat st;
+        if (strncmp(e->d_name, title, strlen(title))) continue;
+        snprintf(p, sizeof p, "/mnt/sandbox/%s/app0/eboot.bin", e->d_name);
+        int f = open(p, O_RDONLY);
+        if (f < 0) { say("  no pude abrir %s (error %d)", p, errno); continue; }
+        if (!fstat(f, &st) && read(f, head, n) == (ssize_t)n) { size = st.st_size; say("  archivo instalado: %s, %lld bytes", p, size); }
+        else say("  no pude leer %s (error %d)", p, errno);
+        close(f);
+    }
+    closedir(d);
+    return size;
+}
+uint64_t plat_authid(int pid) { return kernel_get_ucred_authid(pid); }
+uint32_t plat_firmware(void) { return kernel_get_fw_version(); }
+void plat_notify(const char *m) {
+    static Note n;
+    memset(&n, 0, sizeof n);
+    snprintf(n.message, sizeof n.message, "%s", m);
+    sceKernelSendNotificationRequest(0, &n, sizeof n, 0);
+}
+#ifndef DIR_CONSOLA
+#define DIR_CONSOLA "/data/re3core"
+#endif
+const char *plat_dir(void) { return DIR_CONSOLA; }
