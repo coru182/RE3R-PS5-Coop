@@ -1,4 +1,4 @@
-/* Datos del RE3 analizado (PPSA03952, TDB 70, eboot.bin descifrado de C:\RE MODs\RE3). */
+/* Datos del RE3 analizado (PPSA03952, TDB 70, eboot.bin descifrado). */
 #ifndef JUEGO3_H
 #define JUEGO3_H
 #include <string.h>
