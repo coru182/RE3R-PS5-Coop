@@ -43,5 +43,13 @@ if __import__('sys').argv[2:]==['armas']:
      o(S+'get_Equipment()','offline.survivor.Equipment'),o('offline.survivor.Equipment::getWeapon('+Q+')','offline.implement.Gun'),v(S+'get_EquipWeaponType()',21),
      v([k for k in M if k.endswith('::get_IsEquipWeapon()') and 'NpcCondition' in k or k==S+'get_IsEquipWeapon()'][0],1),o(S+'get_LookAt()',N+'NpcLookAt')]
     L[-1:-1]=[v(k,1) for k in M if k in ('offline.RopewayBehaviorRoot::get_isStarted()',S+'get_isStarted()',N+'NpcCondition::get_isStarted()','offline.RopewayBehaviorSuperRoot::get_isStarted()')]
+    U='offline.survivor.SurvivorUserVariablesUpdater'; V='offline.survivor.player.uservar.Accessor_Pl_'; J='offline.ExtraJoint'; A='offline.implement.userdata.ImplementUserData.AttachSetting'
+    L[-1:-1]=[o(S+'get_UserVariablesUpdater()',U),o(U+'::get_ActionVariablesHub()',V+'action'),o(U+'::get_CommonVariablesHub()',V+'common'),
+     o(S+'get_Motion()','via.motion.Motion'),v('via.motion.Motion::getLayerCount()',2),o('via.motion.Motion::getLayer(System.UInt32)','via.motion.TreeLayer'),
+     o('via.motion.TreeLayer::get_HighestWeightMotionNode()','via.motion.MotionNodeCtrl'),o(S+'get_TargetBankController()','offline.survivor.motion.SurvivorTargetBankController'),
+     o('offline.implement.Arm::get_AttachSetting()',A),o(A+'::get_Equiped()',J+'.Parameter'),o(A+'::get_Unigue0Equiped()',J+'.Parameter'),
+     o('offline.implement.Gun::get_MuzzleJoint()',J),o('via.Transform::getJointByName(System.String)','via.Joint'),
+     f"{M[J+'::get_AxisZ()']}:w0",f"{M[J+'::get_Position()']}:w0",f"{M['via.Joint::get_Position()']}:w0"]
+    L[-1:-1]=[o('offline.RopewaySingletonBehaviorRoot`1<offline.gamemastering.NpcManager>::get_Instance()','offline.gamemastering.NpcManager')]
     for c in ('EquipmentManager','EnemyManager'): L[-1:-1]=[o(f'offline.RopewaySingletonBehaviorRoot`1<offline.{c}>::get_Instance()','offline.'+c)]
 print(','.join(L))

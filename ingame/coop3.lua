@@ -223,6 +223,31 @@ local function think()                          -- antes del cuadro: lo que habr
     if not C.ord then return end
     C.ord:set_field("ThinkPetientBits", C.order)
     C.ord:set_field("ThinkPrecedeBits", C.act)
+    -- Su inteligencia apagada era tambien la que le decia hacia donde mirar. Sin esto la mirada queda fija en un
+    -- punto del mapa y al apuntar tuerce el cuerpo y el arma.
+    if not C.yaw or not C.tr2 then return end
+    local d = C.hold and Vector3f.new(sin(C.yaw), 0, cos(C.yaw)) or C.dir or C.tr2:call("get_AxisZ")
+    C.ord:call("set_WatchDir", d)
+    C.ord:call("set_CharDir", d)
+    C.ord:call("set_MoveDir", C.dir or d)
+end
+local tilt = { sign = 1 }
+local function lean()                           -- la altura a la que apuntan los brazos: el juego usa la camara del jugador 1
+    if not C.p2 or not C.yaw then return end
+    local cs = single("camera.CameraSystem")
+    if not tilt.sure or C.n % 60 == 0 then
+        local d, g = cs:call("get_CameraDirection"), cs:call("get_CameraPitch")
+        if abs(d.y) > 0.05 and abs(g) > 0.02 then
+            tilt.sign = d.y * g > 0 and 1 or -1
+            if not tilt.sure then tilt.sure = true log.info(string.format("altura de la camara 1: %.2f, direccion %.2f, signo %d", g, d.y, tilt.sign)) end
+        end
+    end
+    local up = C.p2:call("get_UserVariablesUpdater")
+    if not up then return end
+    local act, com = up:call("get_ActionVariablesHub"), up:call("get_CommonVariablesHub")
+    act:call("set_Pitch", C.hold and C.pitch * tilt.sign * 180 / pi or 0)
+    local z = C.tr2:call("get_AxisZ")
+    com:call("set_CameraDir", ((C.yaw - math.atan(z.x, z.z)) / (2 * pi)) % 1)
 end
 local function insist()                         -- despues: si el juego no llego a decidir la orden, queda la nuestra
     if not C.ord then return end
@@ -268,8 +293,94 @@ local function weapon()                         -- pide la siguiente arma de la 
     end
     gun.k = gun.k % #gun.list + 1
     gun.ty, gun.ok, gun.t, gun.set, gun.told, gun.arm = gun.list[gun.k].w, false, 0, 0, 0, nil
+    gun.first, gun.two, gun.h = nil, nil, 0
     log.info("pido el arma " .. gun.ty .. "; el jugador 2 tiene la " .. tostring(C.p2:call("get_EquipWeaponType")))
     C.p2:call("addWeapon", gun.ty, 0)
+end
+local function motions()                        -- los movimientos propios de cada arma se cargan aparte: sin ellos la sostiene con los de no tener nada
+    local dm = comp(C.p2:call("get_GameObject"), N .. "survivor.SurvivorDynamicMotionController")
+    if not dm then log.info("el personaje no carga movimientos de armas") return end
+    local has = dm:call("hasMotionResource", gun.ty)
+    log.info(string.format("movimientos del arma %d: %s", gun.ty, has == true and "cargados" or "faltan, los pido"))
+    if has ~= true then dm:call("addMotionResource", gun.ty) end
+end
+-- El juego guarda dos lugares para el arma en la mano: el de los personajes que se manejan y el de los acompanantes.
+-- El primero va con los movimientos de jugador. Se prueban los dos apuntando y queda el que deja el cano mas cerca de la
+-- mano izquierda, que es la que lo sostiene.
+local GRIP = { [true] = "acompanante", [false] = "jugador" }
+local grip = { best = {} }
+local function set_grip(u)
+    gun.arm:set_field("EnableUnique0Equiped", u)
+    gun.arm:call("setupJointConstraint()")
+end
+local function places()                         -- para el informe: los dos lugares del arma en la mano
+    local s = gun.arm:call("get_AttachSetting")
+    local a, b = s and s:call("get_Equiped"), s and s:call("get_Unigue0Equiped")
+    gun.two = a ~= nil and b ~= nil
+    for k, e in pairs({ jugador = a, acompanante = b }) do
+        local v = {}
+        for i, at in ipairs({ 0x10, 0x14, 0x18, 0x20, 0x24, 0x28, 0x2C }) do v[i] = string.format("%.3f", e:read_float(at)) end
+        log.info(string.format("agarre %s: %s, lugar y giro %s", k, tostring(e:get_field("ParentJointName")), table.concat(v, " ")))
+    end
+end
+local function straight()                       -- cuanto coincide el cano con la mirada: 1 es derecho
+    local j, v = gun.arm:call("get_MuzzleJoint"), C.view2
+    if not j or not v then return end
+    local z = j:call("get_AxisZ")
+    return z.x * v.fx + z.y * v.fy + z.z * v.fz
+end
+local LEFT = { "l_arm_wrist", "L_Wrist", "L_Hand", "l_hand" }
+local function off_hand()                       -- distancia de la mano izquierda a la linea del cano, en metros
+    local j = gun.arm:call("get_MuzzleJoint")
+    if not C.left then
+        for _, n in ipairs(LEFT) do C.left = C.left or C.tr2:call("getJointByName", n) end
+        if not C.left then return end
+        C.left:add_ref()
+        log.info("mano izquierda: " .. tostring(C.left:call("get_Name")))
+    end
+    if not j then return end
+    local a, z, h = j:call("get_Position"), j:call("get_AxisZ"), C.left:call("get_Position")
+    local x, y, w = h.x - a.x, h.y - a.y, h.z - a.z
+    local t = x * z.x + y * z.y + w * z.z
+    return sqrt((x - z.x * t) ^ 2 + (y - z.y * t) ^ 2 + (w - z.z * t) ^ 2)
+end
+local function pose()                           -- para el informe: que animaciones usa mientras apunta
+    local m, names = C.p2:call("get_Motion"), {}
+    for i = 0, m and min(7, m:call("getLayerCount") - 1) or -1 do
+        local l = m:call("getLayer", i)
+        local n = l and l:call("get_HighestWeightMotionNode")
+        if n then names[#names + 1] = i .. ":" .. tostring(n:call("get_MotionName")) end
+    end
+    local bank = C.p2:call("get_TargetBankController")
+    log.info(string.format("apuntando: agarre %s, cano %s, mano izquierda a %s, movimientos %s, grupo %s", GRIP[gun.arm:get_field("EnableUnique0Equiped") == true], tostring(straight()), tostring(off_hand()), table.concat(names, " "), tostring(bank and bank:call("get_CurrentTargetBankType"))))
+end
+local function grip_step(down)
+    if not gun.ok or not gun.arm then return end
+    if down & (B.LEFT | B.RIGHT) ~= 0 and C.hold then
+        local u = gun.arm:get_field("EnableUnique0Equiped") ~= true
+        grip.best[gun.ty], gun.first = u, nil
+        set_grip(u)
+        log.info("agarre a mano: " .. GRIP[u])
+    end
+    gun.h = C.hold and (gun.h or 0) + 1 or 0
+    if gun.h == 0 then
+        if gun.first ~= nil then set_grip(gun.first) gun.first = nil end        -- solto antes de terminar la prueba
+        return
+    end
+    if gun.h == 35 and (C.np or 0) < 8 then C.np = (C.np or 0) + 1 pose() end
+    if grip.best[gun.ty] ~= nil or not gun.two then return end
+    if gun.h == 40 then
+        gun.first, gun.a, gun.d = gun.arm:get_field("EnableUnique0Equiped") == true, straight(), off_hand()
+        set_grip(not gun.first)
+    elseif gun.h == 60 and gun.first ~= nil then
+        local a, b, d, e = gun.a or 0, straight() or 0, gun.d, off_hand()
+        local u = gun.first
+        if d and e then if e < d - 0.01 then u = not u end elseif b > a + 0.02 then u = not u end
+        log.info(string.format("agarre %s: cano %.2f, mano %s; agarre %s: cano %.2f, mano %s; queda %s", GRIP[gun.first], a, tostring(d), GRIP[not gun.first], b, tostring(e), GRIP[u]))
+        grip.best[gun.ty], gun.first = u, nil
+        set_grip(u)
+        pose()
+    end
 end
 local function look()                           -- para el informe: como quedo el arma en la mano
     local a = gun.arm
@@ -290,6 +401,9 @@ local function weapon_step()                    -- el arma tarda en cargarse: se
     if arm and C.p2:call("get_EquipWeaponType") == gun.ty and C.p2:call("get_IsEquipWeapon") == true then
         gun.ok, gun.t, gun.arm, gun.arm_addr = true, 0, arm:add_ref(), addr(arm)
         gun.cat = WT:get_method("getCategory"):call(nil, gun.ty)
+        try("movimientos", motions)
+        try("agarres", places)
+        if grip.best[gun.ty] ~= nil then try("agarre", set_grip, grip.best[gun.ty]) end
         log.info("@El jugador 2 tiene un arma. L2 apunta, R2 dispara, flecha arriba cambia de arma.")
         return
     end
@@ -315,6 +429,43 @@ local function target()
         if d > 1 and d < far and side < 0.8 then far = d end
     end)
     return Vector3f.new(v.x + v.fx * far, v.y + v.fy * far, v.z + v.fz * far), far
+end
+-- Hacia donde giran la cabeza y los brazos al apuntar: el juego tiene una orden para que un acompanante mire a un punto.
+-- Se le da mientras el jugador 2 mantiene L2 y se retira al soltar.
+local mark = {}
+local ORDER = N .. "survivor.npc.NpcOrderDefine."
+local function point_at()
+    local nm = single("gamemastering.NpcManager")
+    if not nm then return end
+    if not C.hold then
+        if mark.on then
+            mark.on = nil
+            local cur = nm:call("getOrderParam(offline.survivor.npc.NpcOrderDefine.OrderGroup, System.Int32)", 6, 2)
+            if addr(cur) == addr(mark.order) then nm:call("removeOrderParam(offline.survivor.npc.NpcOrderDefine.OrderGroup, System.Int32)", 6, 2) end
+        end
+        return
+    end
+    local to = target()
+    if not to then return end
+    if not mark.spot then
+        local spot, order = sdk.create_instance(ORDER .. "LookAtOrder.ForceTargetPosition"), sdk.create_instance(ORDER .. "LookAtForceTargetOrderParam")
+        if not spot or not order then return end
+        mark.spot, mark.order = spot:add_ref(), order:add_ref()
+        order:call(".ctor(offline.survivor.npc.NpcOrderDefine.LookAtOrder.ForceTargetBase)", spot)
+    end
+    -- SettedPosition es un punto opcional: primero si hay valor y 16 bytes despues las tres coordenadas
+    mark.spot:write_float(0x20, to.x) mark.spot:write_float(0x24, to.y) mark.spot:write_float(0x28, to.z)
+    mark.spot:write_byte(0x10, 1)
+    local cur = nm:call("getOrderParam(offline.survivor.npc.NpcOrderDefine.OrderGroup, System.Int32)", 6, 2)
+    if not cur then
+        mark.order:call("init(via.GameObject)", C.p2:call("get_GameObject"))
+        nm:call("addOrderParam", mark.order)
+        if not mark.told then
+            mark.told = true
+            log.info(string.format("orden de mirar: grupo %s, clase %s, sirve %s", tostring(mark.order:call("get_OrderGroup")), tostring(mark.order:call("get_CommandToInt")), tostring(mark.order:call("get_IsValid"))))
+        end
+    end
+    mark.on = true
 end
 sdk.hook(sdk.find_type_definition(N .. "implement.Gun"):get_method("executeFire"), function(args)
     local st = thread.get_hook_storage()
@@ -379,7 +530,7 @@ end
 local cam = {}
 local held = 0
 local function pick_image()                     -- izquierda y derecha del segundo control cambian la prueba de imagen
-    if not cam.on or cam.show or C.menu or not C.pad then return end
+    if not cam.on or cam.show or C.menu or not C.pad or C.hold then return end
     local b = C.pad:call("get_Button") or 0
     local down = b & ~held
     held = b
@@ -429,6 +580,8 @@ local function control()
     C.act = (hold and b & B.R2 ~= 0) and ATTACK or (b & B.SQUARE ~= 0 and RELOAD or 0)
     if down & B.UP ~= 0 or (not C.armed and C.n % 15 == 0 and C.p2:call("get_isStarted") == true) then C.armed = true try("arma", weapon) end
     if C.n % 15 == 0 then try("poner arma", weapon_step) end
+    try("agarre", grip_step, down)
+    try("mirar", point_at)
     try("disparo", trigger, b, down)
     if C.n % 10 == 0 then try("atrapado", grabbed) end
     if down & B.DOWN ~= 0 then try("traer", function() C.p2:call("setPosition", (side_of_p1())) last = nil end) end
@@ -744,7 +897,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
             log.info("el jugador 2 ya no esta")
             C.p2, C.ctrl, C.ord, C.tr2, C.ord_addr = nil, nil, nil, nil, nil
             spawn = { stage = "elegir", t = 0 }
-            C.warned, C.armed = nil, nil
+            C.warned, C.armed, C.left = nil, nil, nil
             gun = { t = 0, k = 0, shots = 0 }
         end
         if ready == 12 then __partida() __dibujo.play = true end
@@ -758,7 +911,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
         try("imagen", pick_image)
     end
 end)
-re.on_application_entry("UpdateBehavior", function() try("orden", insist) end)
+re.on_application_entry("UpdateBehavior", function() try("orden", insist) try("altura", lean) end)
 re.on_application_entry("LateUpdateBehavior", function()
     if C.n % 5 == 0 then
         C.menu = ready > 0 and try("menu", menu_open) or false
@@ -767,7 +920,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     try("camara 2", aim_camera)
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 7. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 8. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))

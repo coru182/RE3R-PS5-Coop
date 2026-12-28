@@ -47,3 +47,7 @@ The payload never reads code from an encrypted game: it first checks the install
 
 - Every character has a table (`WeaponEquippedPositionUserData`) that says where each weapon sits in the hand. A weapon missing from it is created and equipped, but never attached. `coop3.lua` only picks from the character's own table and logs it.
 - `Equipment.requestFire()` starts a shot and `Gun.executeFire()` makes it. The direction normally comes from player 1's camera, so while player 2's gun fires it is switched to fire from the muzzle towards the point player 2's camera looks at, and restored right after.
+- Turning off the companion's behaviour tree also stops the action that refreshes `ActionOrderer.WatchDir`, so the character keeps aiming at a fixed heading. `coop3.lua` writes that direction every frame.
+- Companions take the vertical aim angle (`f_Pitch`) from player 1's camera. It is overwritten after `UpdateBehavior` with the angle of player 2's camera.
+- The head and arms follow a `LookAtForceTargetOrderParam` given to `NpcManager` while player 2 aims, removed on release. The order applies to every companion in the scene.
+- A weapon has two places in the hand: `Equiped` for playable characters and `Unigue0Equiped` for companions. The first time a weapon is aimed both are tried, and the one with the barrel closer to the left hand stays. L2 + left/right changes it by hand.

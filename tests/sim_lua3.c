@@ -125,7 +125,7 @@ static uint64_t comps[N_TYPES], ord_obj; static int want_pet;
 /* getComponent: un objeto distinto por tipo pedido; vec: siempre (0.3, 0.9) */
 static uint64_t f_comp(void *c, uint64_t go, uint64_t t) { (void)c; (void)go; uint64_t i; memcpy(&i, (void *)(uintptr_t)(t + 0xF0), 8); if (i >= N_TYPES) return 0; if (!comps[i]) { comps[i] = obj((uint32_t)i, 0x1000); w64(comps[i] + 0x10, the_go); } return comps[i]; }
 static uint64_t f_vec(float *o, void *c, uint64_t t) { (void)c; (void)t; o[0] = .3f; o[1] = .9f; return A(o); }
-static uint64_t f_new(void) { uint64_t o = obj(new_type, 0x200); *(int *)(uintptr_t)(o + 8) = -1; w64(o + 0x10, A(g) + 0x68b2bb4); return o; }   /* +0x10: la cadena vacia fija que pone el constructor real */
+static uint64_t f_new(void *c, uint64_t t) { (void)c; uint64_t i = new_type; if (t) memcpy(&i, (void *)(uintptr_t)(t + 0xF0), 8); if (i >= N_TYPES) i = new_type; uint64_t o = obj((uint32_t)i, 0x200); *(int *)(uintptr_t)(o + 8) = -1; if (i == new_type) w64(o + 0x10, A(g) + 0x68b2bb4); return o; }   /* +0x10: la cadena vacia fija que pone el constructor real */
 /* La regla real de addChild (0x22ff3f0): ni el mismo hijo ni dos hermanos con el mismo nombre. */
 static volatile long kids, refused;
 static volatile long prios, badprio;
