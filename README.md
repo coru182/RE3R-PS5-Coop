@@ -33,7 +33,7 @@ Raccoon City is easier with backup. Player 1 plays the campaign as usual, player
 </p>
 
 > [!WARNING]
-> **Work in progress.** The opening streets run in co-op, but a full playthrough does not yet: player 2 cannot pick up items or reload. The payload changes the memory of the running game, so it can crash the game or hang the console. **Use a save you can afford to lose.**
+> **Work in progress.** The opening streets run in co-op, but a full playthrough does not yet: player 2's items, reloading and doors are still being tested. The payload changes the memory of the running game, so it can crash the game or hang the console. **Use a save you can afford to lose.**
 
 ## Features
 
@@ -66,7 +66,8 @@ Tested on the opening section of the game.
 | Player 2 taking damage, breaking free, being helped up | Works on console |
 | Interface and menus | Works on console |
 | Player 2 opening doors | Implemented, not yet confirmed on console |
-| Player 2 reloading, picking up items, healing | Not started |
+| Player 2 reloading, limited ammo | Implemented, not yet confirmed on console |
+| Player 2 picking up ammo and healing items | Implemented, not yet confirmed on console. Weapons and key items are left for player 1 |
 | Cutscenes, bosses, long sessions | Lightly tested or untested |
 
 ## Requirements
@@ -104,6 +105,9 @@ Player 1 plays with the game's normal controls. These are player 2's:
 |---|---|
 | Move / look | **Left stick** / **right stick** |
 | Aim / fire | **L2** / **R2** |
+| Reload | **Square** |
+| Pick up an item | **Cross** |
+| Use a healing item | **D-pad left** |
 | Switch weapon | **D-pad up** |
 | Come back next to player 1 | **D-pad down** |
 | Break free from a grab | Tap **Cross** |

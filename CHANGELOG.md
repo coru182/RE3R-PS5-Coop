@@ -2,6 +2,14 @@
 
 Numbers match the build `re3coop.elf` shows when it starts. There are no releases yet.
 
+## 23
+
+Not yet confirmed on console.
+
+- Player 2 has limited ammo and reloads with Square, or by firing an empty weapon. The pistol always has spare ammo.
+- Player 2 picks up ammo and healing items with Cross, and heals with D-pad left. Items cannot be taken through walls. Weapons and key items are left for player 1.
+- The D-pad no longer changes the picture test mode.
+
 ## 22
 
 - Player 2 opens doors by walking into them. Locked doors stay closed and show a message. Not yet confirmed on console.

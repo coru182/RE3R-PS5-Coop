@@ -19,7 +19,7 @@ Raccoon City es más fácil con compañía. El jugador 1 juega la campaña de si
 </p>
 
 > [!WARNING]
-> **En desarrollo.** Las primeras calles ya se juegan de a dos, pero la campaña completa todavía no: el jugador 2 no puede agarrar objetos ni recargar. El programa modifica la memoria del juego, así que puede cerrarlo o colgar la consola. **Usá una partida que no te importe perder.**
+> **En desarrollo.** Las primeras calles ya se juegan de a dos, pero la campaña completa todavía no: los objetos, la recarga y las puertas del jugador 2 todavía están a prueba. El programa modifica la memoria del juego, así que puede cerrarlo o colgar la consola. **Usá una partida que no te importe perder.**
 
 ## Requisitos
 
@@ -42,6 +42,9 @@ Los pasos 2 a 4 se repiten cada vez que abrís el juego. El trazado de rayos se 
 |---|---|
 | Moverse / mirar | **Stick izquierdo** / **stick derecho** |
 | Apuntar / disparar | **L2** / **R2** |
+| Recargar | **Cuadrado** |
+| Levantar un objeto | **X** |
+| Usar una cura | **Flecha izquierda** |
 | Cambiar de arma | **Flecha arriba** |
 | Volver al lado del jugador 1 | **Flecha abajo** |
 | Soltarse de un agarre | Tocar **X** varias veces |

@@ -560,4 +560,68 @@ do  -- puertas
     p.x, one.x = 20, 20 run(30) check(b.asks == 0 and C.note and C.note.s == "CERRADA", "una trabada queda cerrada y avisa")
     p.x, one.x = 40, 0 run(90) check(c.asks == 0 and C.note.s == "JILL ESTA LEJOS", "lejos del jugador 1 no abre")
 end
+do  -- municion y objetos
+    local BAG = "local C, N, B, RELOAD, gun, life, hud, cam, log, sdk, thread, single, each, native, addr, moves, free_part, draw, WT, floor, min, sqrt, sin, cos, pi, abs = ...\n"
+        .. cut("C.bag_setup = function()", 're.on_pre_application_entry("UpdateBehavior"')
+    local lines, C, hooks, store = {}, { n = 0, yaw = 0, name1 = "JILL" }, {}, {}
+    local B = { SQUARE = 64, L2 = 512, R2 = 2048, LEFT = 4 }
+    local cat, gun = { [21] = 2, [11] = 1, [1] = 0 }, { ok = true, ty = 21, cat = 2, list = { { w = 21 }, { w = 11 }, { w = 1 } }, arm = {}, arm_addr = 77 }
+    local life = { now = 300, full = 1200 }
+    local asked, grab, wall, anim = 0, false, false, "0:espera"
+    local eq = { id = 55, call = function(_, m) if m == "requestReload" then asked = asked + 1 end end }
+    C.p2 = { call = function(_, m) if m == "get_IsJack" then return grab end return eq end }
+    local p = { x = 0, y = 0, z = 0 }
+    C.tr2 = { call = function() return p end }
+    local KINDS, GAIN = { [21] = { 34 }, [11] = { 32 }, [1] = { 31 } }, { [2] = 400 }
+    local order = {}
+    local function item(id, n, z, o)
+        o = o or {} o.here = true
+        local pos = { call = function(_, m) if m == "vanishItemAndSave" then order[#order + 1] = id o.here = false end if m == "get_AccessItemCallback" then return o.story end return m == "checkEnableItemPick" and not o.shut end }
+        pos.add_ref = function(s) return s end
+        o.add_ref = function(s) return s end
+        o.get_field = function(_, f) return f == "Type" and id or f == "Count" and n or 0 end
+        o.call = function(_, m) if m == "get_Valid" then return o.here elseif m == "get_Position" then return { x = 0, y = 0.8, z = z } elseif m == "get_ItemPositionsBehavior" then return pos
+            elseif m == "get_GameObject" then return { call = function() return true end } end return false end
+        return o
+    end
+    local all = {}
+    local im = { call = function(_, m, a) return m == "getMainWeaponBulletIDList" and KINDS[a] or m == "getItemType" and (GAIN[a] and 1 or 0) or m == "getItemEffectiveValue" and GAIN[a] or m == "getItemName" and "cosa " .. a end }
+    local bul = { call = function(_, m, a) if m == "getInfinity" then return false end return ({ [21] = 30, [11] = 4, [1] = 15 })[a] end }
+    local sdk = { hook = function(m, a, b) hooks[m] = { a, b } end, find_type_definition = function() return { get_method = function(_, m) return m end } end, to_int64 = function(v) return v end, to_ptr = function(v) return v end, typeof = function(n) return n end }
+    assert(load(BAG, "bolso"))(C, "offline.", B, 8, gun, life, {}, {}, { info = function(s) lines[#lines + 1] = s end }, sdk, { get_hook_storage = function() return store end },
+        function(n) return n == "EquipmentManager" and { call = function() return bul end } or im end, function(l, f) for _, v in ipairs(l) do f(v) end end,
+        function() return { call = function() return { get_elements = function() return all end } end } end, function(o) return o.id end, function() return anim end, function() return wall and 0.2 or 1 end,
+        nil, { get_method = function() return { call = function(_, _, t) return cat[t] end } end }, math.floor, math.min, math.sqrt, math.sin, math.cos, math.pi, math.abs)
+    local bag, prev, act = C.bag, 0, nil
+    local function run(b, n) for _ = 1, n or 1 do C.n = C.n + 1 act = C.reload(b, b & ~prev) C.items(b & ~prev) prev = b end return act end
+    run(0) check(bag.mag[21] == 30 and bag.left[34] == 60, "el rifle empieza con un cargador y dos de reserva")
+    for _ = 1, 30 do C.fire() end
+    check(bag.mag[21] == 0 and C.fire() == false, "sin balas el arma no tira")
+    check(run(512 | 2048) == 8 and C.loading, "vacio y con el gatillo apretado recarga solo")
+    run(512 | 2048, 5) check(run(512 | 2048) == 0, "la orden de recargar no se repite, y mientras tanto no dispara")
+    anim = "0:recarga" run(0, 10) check(asked == 0, "si la animacion arranco no hace falta nada mas")
+    store = {} hooks.enableReload[1]({ 0, 55 }) check(hooks.enableReload[2](9) == 1, "mientras faltan balas el arma sigue recargando")
+    hooks.executeReload[1]({ 0, 77 }) check(bag.mag[21] == 30 and bag.left[34] == 30, "las balas pasan de la reserva al cargador")
+    hooks.enableReload[1]({ 0, 55 }) check(hooks.enableReload[2](9) == 0, "y lleno deja de recargar")
+    store = {} hooks.enableReload[1]({ 0, 56 }) check(hooks.enableReload[2](9) == 9, "al jugador 1 no se le cambia nada")
+    run(0, 30) check(not C.loading and run(64) == nil, "termina, y con el cargador lleno Cuadrado no hace nada")
+    C.fire() run(0) run(64) run(0, 20) check(asked == 1, "si la orden no mueve nada se le pide al arma") run(0, 90)
+    check(not C.loading and bag.mag[21] == 30 and bag.left[34] == 29, "y sin animacion las balas entran igual")
+    C.fire() run(64) grab = true run(0) grab = false check(not C.loading and bag.mag[21] == 29, "un agarre corta la recarga")
+    gun.ty, gun.cat = 11, 1 run(0) for _ = 1, 3 do C.fire() end
+    run(64) hooks.executeReload[1]({ 0, 77 }) check(bag.mag[11] == 2 and bag.left[32] == 7, "la escopeta carga de a un cartucho")
+    hooks.executeReload[1]({ 0, 77 }) hooks.executeReload[1]({ 0, 77 }) run(0, 30)
+    gun.ty, gun.cat = 1, 0 run(0) for _ = 1, 15 do C.fire() end run(64) hooks.executeReload[1]({ 0, 77 }) run(0, 30)
+    check(bag.mag[1] == 15 and bag.left[31] == 30, "la pistola recarga sin gastar reserva")
+    local far, ammo, herb, key, story = item(34, 10, 3), item(34, 12, 1), item(2, 1, 1), item(200, 1, 1), item(34, 5, 1, { story = {} })
+    all = { far } run(0, 70) check(C.near == nil and #C.seen == 1, "de lejos solo se marca") run(32) check(#order == 0, "y no se levanta")
+    all = { ammo } run(0, 70) wall = true run(0, 12) run(32) check(#order == 0 and not C.near, "a traves de una pared no se levanta") wall = false run(0, 12)
+    C.hold = true run(32) check(#order == 0, "apuntando tampoco") C.hold = nil run(0)
+    run(32) run(0) run(32) check(#order == 1 and bag.left[34] == 41 and not ammo.here, "levanta las balas una sola vez y las saca del mundo")
+    ammo.here = true ammo.shut = true run(0, 70) run(32) check(#order == 1, "lo que el juego no deja levantar se queda") ammo.shut = nil
+    all = { herb } run(0, 70) run(32) check(#bag.heal == 1, "guarda la hierba") run(0) run(4) check(life.now == 700 and #bag.heal == 0, "y la usa con flecha izquierda")
+    run(0) run(4) check(C.note.s == "SIN CURAS", "sin curas avisa")
+    all = { key } run(0, 70) run(32) check(#order == 2 and C.note.s:find("JILL"), "un objeto de historia queda para el jugador 1")
+    all = { story } run(0, 70) run(32) check(#order == 2, "y tambien el que dispara algo al levantarlo")
+end
 os.exit(bad == 0 and 0 or 1)
