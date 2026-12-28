@@ -398,6 +398,67 @@ local function grip_step()
     end
     if gun.h == 35 and (C.np or 0) < 8 then C.np = (C.np or 0) + 1 pose() end
 end
+---------------------------------------------------------------- retroceso
+-- El tiro de escopeta de este personaje levanta el arma casi a la vertical. La mira del cuerpo, que mantiene el cano
+-- sobre el punto, lo compensa doblandolo entero. Se le baja la fuerza a la capa que lleva ese movimiento, solo al apuntar.
+local SHOT_LAYER, SHOTGUN = 4, 1
+local KICK = { 0.3, 0, 0 }                      -- fuerza en cada nivel; en el ultimo ademas se saltea el movimiento
+local kick = { level = { [32] = 1 }, lost = 0, told = 0 }
+local function kick_layers(m)                   -- para el informe: todo lo que mueve al cuerpo en ese cuadro
+    local out = {}
+    for i = 0, m:call("getLayerCount") - 1 do
+        local l = obj(m:call("getLayer", i))
+        local n = l and obj(l:call("get_HighestWeightMotionNode"))
+        if n then
+            out[#out + 1] = string.format("%d:%s modo %s fuerza %s cuadro %s/%s", i, tostring(n:call("get_MotionName")), tostring(l:call("get_BlendMode")),
+                tostring(l:call("get_BlendRate")), tostring(l:call("get_Frame")), tostring(l:call("get_EndFrame")))
+        end
+    end
+    return table.concat(out, " / ")
+end
+local function kick_judge()                     -- despues de cada tiro: si el cano se fue lejos, la proxima vez se frena mas
+    local low, ty, level = kick.low, kick.ty, kick.used
+    kick.low = nil
+    if not low or not ty then return end
+    if kick.told < 24 then
+        kick.told = kick.told + 1
+        log.info(string.format("retroceso del arma %d: nivel %d, lo mas torcido %.2f, el juego repuso la fuerza %d veces", ty, level, low, kick.lost))
+    end
+    if low < 0.8 and level < #KICK and (kick.level[ty] or 0) <= level then
+        kick.level[ty] = level + 1
+        log.info(string.format("retroceso del arma %d: sigue torcida, paso al nivel %d", ty, level + 1))
+    end
+end
+local function kick_step()
+    local d = C.n - (gun.last or -999)
+    if kick.shot ~= gun.shots or d == 26 then kick_judge() kick.shot = gun.shots end
+    local on = gun.ok and gun.cat ~= 2 and (C.hold or d < 60) and C.p2:call("get_IsJack") ~= true
+    local level = on and (kick.level[gun.ty] or gun.cat == SHOTGUN and 1) or 0
+    if not on and not kick.full then return end
+    local m = obj(C.p2:call("get_Motion"))
+    local l = m and m:call("getLayerCount") > SHOT_LAYER and obj(m:call("getLayer", SHOT_LAYER))
+    if not l then return end
+    local now = l:call("get_BlendRate")
+    if level > 0 then
+        if kick.set and abs(now - kick.set) > 0.01 then kick.lost = kick.lost + 1 end
+        if not kick.full and now > 0.01 then kick.full = now end
+        if kick.full then
+            kick.set = kick.full * KICK[level]
+            l:call("set_BlendRate", kick.set)
+        end
+        if level == #KICK and d >= 1 and d <= 3 then l:call("set_Frame", l:call("get_EndFrame")) end
+    elseif kick.full then
+        l:call("set_BlendRate", kick.full)
+        kick.full, kick.set = nil, nil
+    end
+    if not on then return end
+    if d == 3 and (kick.seen or 0) < 14 then kick.seen = (kick.seen or 0) + 1 log.info(string.format("capas del arma %d al tirar: %s", gun.ty, kick_layers(m))) end
+    if d >= 4 and d <= 25 and (gun.h or 0) >= 25 then
+        local s = straight()
+        if s then kick.low, kick.ty, kick.used = min(kick.low or 1, s), gun.ty, level end
+    end
+end
+---------------------------------------------------------------- el arma en la mano
 local function look()                           -- para el informe: como quedo el arma en la mano
     local a = gun.arm
     local go = a:call("get_GameObject")
@@ -683,6 +744,7 @@ local function control()
     if down & B.UP ~= 0 or (not C.armed and C.n % 15 == 0 and C.p2:call("get_isStarted") == true) then C.armed = true try("arma", weapon) end
     if C.n % 15 == 0 then try("poner arma", weapon_step) end
     try("agarre", grip_step)
+    try("retroceso", kick_step)
     try("mirar", point_at)
     try("disparo", trigger, b, down)
     try("golpes", wounds)
@@ -1555,10 +1617,10 @@ end
 local function free_grab()                      -- si un agarre al jugador 2 no termina solo, se lo suelta
     if not C.p2 or C.p2:call("get_IsJackFromEnemy") ~= true then hunt.held = nil return end
     hunt.held = hunt.held or C.n
-    if C.n - hunt.held < 600 then return end
+    if C.n - hunt.held < 360 then return end
     hunt.held = C.n
     local j = obj(C.p2:call("get_JackDominator"))
-    told_hunt("el agarre del jugador 2 ya dura 10 segundos: lo suelto, " .. tostring(j ~= nil))
+    told_hunt("el agarre del jugador 2 ya dura 6 segundos: lo suelto, " .. tostring(j ~= nil))
     if j then j:call("rejectSelf") end
 end
 
@@ -1586,6 +1648,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
             spawn = { stage = "elegir", t = 0 }
             C.warned, C.armed, C.left, C.auto_set = nil, nil, nil, nil
             gun = { t = 0, k = 0, shots = 0 }
+            kick.full, kick.set, kick.low, kick.shot = nil, nil, nil, nil
             step = { t = 0, k = 0 }
         end
         if ready == 12 then __partida() __dibujo.play = true end
@@ -1616,7 +1679,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 14. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 15. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))

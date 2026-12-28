@@ -8,6 +8,7 @@ local BODY = "local C, gun, N, log, sdk, comp, addr, alive, try, settings, obj, 
 local NOISE = "local C, gun, heard, N, log, sdk, comp, addr, try, each, obj, mine = ...\n" .. cut("local HAND, TAG = ", "---------------------------------------------------------------- a quien persiguen") .. "\nreturn bang, ears_on"
 local HUNT = "local C, N, log, sdk, addr, each, obj, free_part, single, abs, sqrt, max = ...\n" .. cut("local SIGHT, DAMAGE = ", "---------------------------------------------------------------- cada cuadro") .. "\nreturn hunting, free_grab, hunt"
 local ORDER = "local C, ATTACK = ...\nlocal PET, PRE = 'pet', 'pre'\n" .. cut("local function insist()", "local prev = 0") .. "\nreturn insist"
+local RECOIL = "local C, gun, log, obj, abs, min, straight = ...\n" .. cut("local SHOT_LAYER, SHOTGUN", "---------------------------------------------------------------- el arma en la mano") .. "\nreturn kick_step"
 local bad = 0
 local function check(ok, what) if not ok then bad = bad + 1 end print((ok and "OK  " or "MAL ") .. what) end
 local function world(w)
@@ -301,8 +302,41 @@ do
     run(30, false)
     check(f[1].target == 1, "si el jugador 1 le pega, va por el jugador 1")
     C.p2.jack = true
-    run(400) local early = C.p2.freed
-    run(260)
-    check(not early and C.p2.freed, "un agarre que no termina se suelta a los 10 segundos")
+    run(300) local early = C.p2.freed
+    run(90)
+    check(not early and C.p2.freed, "un agarre que no termina se suelta a los 6 segundos")
+end
+do  -- retroceso: la fuerza de la capa del tiro solo se baja con el arma que lo necesita, y se devuelve
+    local function range(cat, ty, bend, overwritten)
+        local C, gun, lines = { n = 0, hold = true }, { ok = true, ty = ty, cat = cat, shots = 0, h = 30 }, {}
+        local L = { rate = 1, jumps = 0 }
+        local node = { call = function() return "Hold_Shoot" end }
+        local layer = { call = function(_, m, v)
+            if m == "get_BlendRate" then return L.rate elseif m == "set_BlendRate" then L.rate = v
+            elseif m == "set_Frame" then L.jumps = L.jumps + 1 elseif m == "get_HighestWeightMotionNode" then return node
+            elseif m == "get_EndFrame" then return 40 end return 0 end }
+        local motion = { call = function(_, m) if m == "getLayerCount" then return 6 end return layer end }
+        C.p2 = { call = function(_, m) if m == "get_Motion" then return motion end return C.jack == true end }
+        local step = assert(load(RECOIL, "retroceso"))(C, gun, { info = function(s) lines[#lines + 1] = s end }, function(v) return v end, math.abs, math.min,
+            function() return C.n - (gun.last or -99) < 20 and bend(L) or 1 end)
+        local function run(k) for _ = 1, k do C.n = C.n + 1 step() if overwritten then L.rate = 1 end end end
+        local function shoot() gun.shots, gun.last = gun.shots + 1, C.n run(80) end
+        run(5)
+        return L, C, gun, run, shoot, lines
+    end
+    local L, C, _, run, shoot = range(1, 11, function(l) return 1 - l.rate end)
+    check(L.rate == 0.3, "con la escopeta baja la fuerza antes del primer tiro")
+    shoot() check(L.rate == 0, "si sigue torcida la baja mas")
+    shoot() shoot() check(L.rate == 0 and L.jumps == 0, "y si alcanza se queda ahi")
+    C.jack = true run(1) check(L.rate == 1, "en un agarre la devuelve")
+    C.jack = nil run(1) C.hold = false run(70) check(L.rate == 1, "al bajar el arma la devuelve")
+    L, _, _, _, shoot = range(1, 11, function() return 0.1 end)
+    shoot() shoot() shoot() shoot() check(L.jumps > 0, "si nada alcanza saltea el movimiento")
+    L, _, _, _, shoot = range(0, 3, function() return 0.97 end)
+    shoot() shoot() check(L.rate == 1 and L.jumps == 0, "una pistola que apunta bien no se toca")
+    L, _, _, _, shoot = range(2, 21, function() return 0.1 end)
+    shoot() shoot() check(L.rate == 1 and L.jumps == 0, "los rifles no se tocan")
+    local _, _, _, _, again, lines = range(1, 11, function() return 0.95 end, true)
+    again() check(table.concat(lines):find("repuso la fuerza [1-9]") ~= nil, "avisa si el juego repone la fuerza")
 end
 os.exit(bad == 0 and 0 or 1)
