@@ -537,13 +537,14 @@ do  -- la forma de la interfaz en media pantalla
 end
 do  -- puertas
     local lines, C = {}, { n = 0, name1 = "JILL" }
+    local function hold(s) s.keep = 12 return true end
     local function door(x, z, o)
         o = o or {} o.asks = 0 o.rno = 1 o.v = 0
         o.call = function(s, m, a) if m == "requestForceOpen" then s.asks, s.side, s.rno = s.asks + 1, a, 3 return true end
-            return m == "get_Center" and { x = x, y = 1, z = z } or m == "get_Valid" and true or m == "get_IsLocked" and s.locked or m == "isValidTriggerUnlock" and s.latch or m == "get_IsOpened" and s.rno == 3 or m == "calcSide(via.vec3)" and (a.z < z and 0 or 1)
+            return m == "get_Center" and { x = x, y = 1, z = z } or m == "get_Valid" and true or m == "get_IsLocked" and s.locked or m == "isValidTriggerUnlock" and s.latch or m == "get_IsOpened" and s.v >= 1 or m == "requestDoorOpenKeep" and hold(s) or m == "calcSide(via.vec3)" and (a.z < z and 0 or 1)
                 or m == "get_GameObject" and { call = function() return "puerta" end } or false end
         o.get_field = function(s, f) return f == "_PeekedWork" and { get_elements = function() return { { get_field = function() return s.v end } } end } or f == "_PeekedRno" and s.rno or f == "_RequestedForceOpen" and s.force end
-        o.set_field = function(s, _, v) s.force = v end o.add_ref = function(s) return s end
+        o.set_field = function(s, f, v) if f == "_PeekedRno" then s.rno = v else s.force = v end end o.add_ref = function(s) return s end
         return o
     end
     local a, b, c = door(0, 5), door(20, 5, { locked = true }), door(40, 5)
@@ -554,17 +555,60 @@ do  -- puertas
     C.p2 = { call = function() return grab end }
     assert(load(DOORS, "puertas"))(C, { info = function(s) lines[#lines + 1] = s end }, { typeof = function(n) return n end },
         function() return { call = function() return { get_elements = function() return { a, b, c } end } end } end, math.abs, math.sqrt)
-    local function run(n) for _ = 1, n do C.n = C.n + 1 C.doors() end end
+    local function game(s)                      -- la puerta del juego: se cierra si nadie renueva el contacto
+        s.keep = (s.keep or 0) - 1
+        if s.rno == 3 then if s.keep <= 0 then s.rno, s.force = 4, false elseif s.force then s.v = math.min(1, s.v + 0.01) end
+        elseif s.rno == 4 then s.v = math.max(0, s.v - 0.02) if s.v == 0 then s.rno = 1 end end
+    end
+    local function run(n) for _ = 1, n do C.n = C.n + 1 C.doors() game(a) game(b) game(c) end end
     C.dir = { x = 0, z = 1 } run(30) check(a.asks == 0, "de lejos no abre")
     p.z = 4 C.dir = { x = 0, z = -1 } run(30) check(a.asks == 0, "ni caminando para el otro lado")
     C.dir = nil run(30) check(a.asks == 0, "ni quieto al lado")
     C.dir = { x = 0, z = 1 } grab = true run(30) grab = false check(a.asks == 0, "ni mientras lo agarran")
-    run(200) check(a.asks == 1 and a.side == 0 and a.force == true, "empujandola se abre una sola vez, desde su lado, y hasta el final")
+    one.x = 30 run(200) check(a.asks == 1 and a.side == 0 and a.v == 1, "con el jugador 1 a 30 m se abre una sola vez, desde su lado, y hasta el final")
+    C.dir = nil run(300) check(a.v == 1, "no se cierra mientras el jugador 2 esta al lado")
+    p.z = 0 run(200) check(a.v == 0 and a.rno == 1, "y la cierra el juego cuando se va")
+    p.z = 4 C.dir = { x = 0, z = 1 } run(40) a.keep, a.rno = 0, 4 run(200) check(a.v == 1, "si se empezo a cerrar a mitad de camino, la vuelve a abrir")
     p.x, one.x = 20, 20 run(30) check(b.asks == 0 and C.note and C.note.s == "CERRADA", "una trabada queda cerrada y avisa")
-    p.x, one.x = 40, 0 run(90) check(c.asks == 0 and C.note.s == "JILL ESTA LEJOS", "lejos del jugador 1 no abre")
+    p.x, one.x = 40, -20 run(90) check(c.asks == 0 and C.note.s == "JILL ESTA LEJOS", "lejos del jugador 1 no abre")
+end
+do  -- jugador 2 que queda lejos
+    local STAY = "local C, log, single, free_part, Vector3f, sqrt, ipairs = ...\n" .. cut("C.stay_setup = function()", "---------------------------------------------------------------- luces")
+    local lines, jack, event, loose = {}, false, false, 0
+    local step, ground = { [5] = 11, [7] = 11 }, { [1] = true, [2] = true }
+    local who = { { x = 0, y = 0, z = 0, map = 5 }, { x = 10, y = 0, z = 0, map = 5 } }
+    local wallx
+    local function person(i)
+        local me = who[i]
+        local tr = { call = function(_, m) return m == "get_Position" and me or m == "get_AxisX" and { x = 1, y = 0, z = 0 } or { x = 0, y = 0, z = 1 } end }
+        return { call = function(_, m, v)
+            if m == "get_StayArea" then return { call = function() return me.map end } elseif m == "get_GameObject" then return { call = function() return tr end }
+            elseif m == "setPosition" then me.x, me.y, me.z, me.map, me.moved = v.x, v.y, v.z, who[1].map, (me.moved or 0) + 1
+            elseif m == "get_IsEvent" then return event end
+            return i == 2 and m == "get_IsJack" and jack end }, tr
+    end
+    local C, _ = { n = 0, name1 = "JILL", loose = function() loose = loose + 1 end }, nil
+    C.p1 = person(1) C.p2, C.tr2 = person(2)
+    local function free(x, _, _, dx, dy) if dy ~= 0 then local i = math.abs(x - who[1].x) < 2 and 1 or 2 return ground[i] and 0.25 or 1 end return wallx and dx * wallx > 0 and 0.3 or 1 end
+    assert(load(STAY, "lejos"))(C, { info = function(s) lines[#lines + 1] = s end }, function() return { call = function(_, _, id) return step[id] and { call = function() return step[id] end } end } end, free,
+        { new = function(x, y, z) return { x = x, y = y, z = z } end }, math.sqrt, ipairs)
+    local two = who[2]
+    local function run(n) for _ = 1, n do C.n = C.n + 1 if C.n % 5 == 1 then C.stay() end end end
+    run(200) check(not two.moved, "con la zona cargada se queda donde esta")
+    who[1].map, two.x = 7, 30 run(200) check(not two.moved, "aunque el otro este en otra zona")
+    event = true step[5] = 8 run(100) check(not two.moved, "en una escena no lo mueve") event = false
+    jack = true run(100) check(not two.moved, "ni mientras lo agarran") jack = false
+    run(30) check(two.moved == 1 and math.abs(two.x - 0.9) < 0.01 and loose == 1 and C.note.s == "VUELVE CON JILL", "si se descarga su zona vuelve solo")
+    run(300) check(two.moved == 1, "y una sola vez")
+    two.x, two.map = 20, 9 run(100) check(two.moved == 1, "una zona que nunca estuvo activa no alcanza para moverlo")
+    ground[2] = false run(30) check(two.moved == 2, "si se queda sin piso, vuelve")
+    ground[1] = false two.x = 20 run(400) check(two.moved == 2, "si la medida del piso tampoco sirve para el jugador 1, no la usa") ground = { true, true }
+    step[5], two.map = nil, 5 run(30) check(two.moved == 3, "si el juego ya no tiene el mapa, vuelve")
+    two.x = 70 run(300) check(two.moved == 4, "a mas de 60 metros vuelve")
+    wallx = 1 C.bring() check(math.abs(two.x + 0.9) < 0.01, "si a la derecha hay una pared, va a la izquierda")
 end
 do  -- jugador 2 que no camina
-    local WALK = "local C, N, log, obj, moves, free_part, Vector3f, sqrt = ...\n" .. cut("C.walk_setup = function()", "---------------------------------------------------------------- luces")
+    local WALK = "local C, N, log, obj, moves, free_part, Vector3f, sqrt = ...\n" .. cut("C.walk_setup = function()", "---------------------------------------------------------------- jugador 2 que queda lejos")
     local calls, st, p, wall = {}, { get_IsEvent = true, get_EventIdleNo = 3, get_CharacterControllerEnabled = false, get_GroundFixerEnabled = true }, { x = 0, y = 0, z = 0 }, false
     local sub = { call = function(_, m, a) calls[#calls + 1] = m .. tostring(a or "") end }
     local C = { dir = { x = 0, z = 1 }, p1 = { call = function() return false end } }

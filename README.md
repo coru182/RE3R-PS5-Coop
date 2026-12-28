@@ -33,7 +33,7 @@ Raccoon City is easier with backup. Player 1 plays the campaign as usual, player
 </p>
 
 > [!WARNING]
-> **Work in progress.** The opening streets run in co-op, but a full playthrough does not yet: player 2's doors, reloading and some area changes are still being tested. The payload changes the memory of the running game, so it can crash the game or hang the console. **Use a save you can afford to lose.**
+> **Work in progress.** The opening streets run in co-op, but a full playthrough does not yet: player 2's doors and some area changes are still being tested. The payload changes the memory of the running game, so it can crash the game or hang the console. **Use a save you can afford to lose.**
 
 ## Features
 
@@ -65,10 +65,10 @@ Tested on the opening section of the game.
 | Enemies chasing and grabbing player 2 | Works on console. Bosses and Nemesis stay with player 1 |
 | Player 2 taking damage, breaking free, being helped up | Works on console |
 | Interface and menus | Works on console |
-| Player 2 opening doors | Did not work in build 23. Fixed in 24, not yet confirmed on console |
-| Player 2 reloading, limited ammo | Works. Some reloads had no animation in build 23; fixed in 24, not yet confirmed |
+| Player 2 opening doors | In 24 they closed again unless player 1 was at the door. Fixed in 25, not yet confirmed on console |
+| Player 2 reloading, limited ammo | Works |
 | Player 2 picking up ammo and healing items | Works. Weapons and key items are left for player 1 |
-| Players far apart | Lights flickered on player 1's half and player 2 could stop walking after a story scene. Fixes in 24, not yet confirmed |
+| Players far apart | Lights are steady. The game unloads the area player 2 is left in, so from 25 they return to player 1 when that happens; not yet confirmed. Player 2 could stop walking after a story scene; fixed in 24, not yet confirmed |
 | Cutscenes, bosses, long sessions | Lightly tested or untested |
 
 ## Requirements

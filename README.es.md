@@ -19,7 +19,7 @@ Raccoon City es más fácil con compañía. El jugador 1 juega la campaña de si
 </p>
 
 > [!WARNING]
-> **En desarrollo.** Las primeras calles ya se juegan de a dos, pero la campaña completa todavía no: las puertas, la recarga y algunos cambios de zona del jugador 2 todavía están a prueba. El programa modifica la memoria del juego, así que puede cerrarlo o colgar la consola. **Usá una partida que no te importe perder.**
+> **En desarrollo.** Las primeras calles ya se juegan de a dos, pero la campaña completa todavía no: las puertas y algunos cambios de zona del jugador 2 todavía están a prueba. El programa modifica la memoria del juego, así que puede cerrarlo o colgar la consola. **Usá una partida que no te importe perder.**
 
 ## Requisitos
 

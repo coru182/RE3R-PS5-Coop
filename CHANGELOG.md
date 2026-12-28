@@ -2,9 +2,17 @@
 
 Numbers match the build `re3coop.elf` shows when it starts. There are no releases yet.
 
-## 24
+## 25
 
 Not yet confirmed on console.
+
+- Doors player 2 opens now open fully and stay open while they are near, wherever player 1 is. The game was closing them as soon as player 1 was not touching them.
+- Player 2 returns to player 1 when the game unloads the area they were left in, when there is no floor under them, or beyond 60 m. This waits during story scenes, menus and grabs.
+- D-pad down places player 2 on a side of player 1 that has room.
+
+## 24
+
+Steady lights, reload animations and shotgun pace confirmed on console. Doors opened only with player 1 next to them. The fix for player 2 not walking is not yet confirmed.
 
 - Lights no longer flicker when the players are far apart. The game hides lights its camera cannot see, with one switch per light for both cameras; that is now off while the screen is split.
 - Player 2 opens doors. A mistake made every attempt fail in 22 and 23.

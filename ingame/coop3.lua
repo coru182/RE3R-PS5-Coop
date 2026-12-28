@@ -757,7 +757,7 @@ local function control()
     try("objetos", C.items, down)
     try("golpes", wounds)
     if C.n % 10 == 0 then try("atrapado", grabbed) end
-    if down & B.DOWN ~= 0 then try("traer", function() C.loose() C.p2:call("setPosition", (side_of_p1())) end) end
+    if down & B.DOWN ~= 0 then try("traer", C.bring) end
     local p = C.tr2:call("get_Position")
     try("caminar", C.walk, p, m > 0.5 and not hold and not jack and not C.down, dt)
     if C.n % 150 == 0 and (m > 0 or b ~= 0) and (C.nt or 0) < 80 then
@@ -2173,7 +2173,8 @@ hud_setup()
 C.door_setup = function()
     local DOOR = "offline.escape.gimmick.action.EsGimmickDoorBase"
     local OPEN = 3                                  -- EsGimmickDoorBase.PeekedRoutine
-    local REACH, FAR = 1.5, 15                      -- metros: del jugador 2 a la puerta, y del jugador 2 al 1
+    local CLOSE = 4
+    local REACH, FAR, NEAR = 1.5, 50, 2.2           -- metros: del jugador 2 a la puerta para abrirla, del jugador 2 al 1, y hasta donde la tiene abierta
     local w = { list = {}, at = -1000, push = 0, calm = 0, told = 0 }
     local function told(s) if w.told < 40 then w.told = w.told + 1 log.info(s) end end
     local function name(d) local go = d:call("get_GameObject") return go and tostring(go:call("get_Name")) or "?" end
@@ -2212,17 +2213,32 @@ C.door_setup = function()
         told(string.format("puerta %s: a %.2f m, lado %s, trabada %s, cerrojo %s, ocupada %s, apagada %s, propia %s, jugador 1 a %.1f m, la abre: %s; %s", name(d), r, tostring(side), tostring(locked), tostring(latch),
             tostring(busy), tostring(asleep), tostring(own), away, did, state(d)))
     end
-    local function follow()                         -- lo que hace despues de abrirse; si pierde el pedido a mitad de camino, se le repite
+    -- El juego cierra la puerta apenas el jugador 1 no la toca por dos decimas de segundo (_TimerContactPl), aunque recien
+    -- empiece a abrirse. requestDoorOpenKeep renueva ese tiempo: se llama en cada cuadro hasta que se abre del todo y mientras
+    -- el jugador 2 sigue al lado. Despues la cierra el juego, como siempre.
+    local function follow()
         local n, d = w.now, w.now.e.d
         local t = C.n - n.t
-        if t > 240 or d:call("get_Valid") ~= true then w.now = nil return end
+        if d:call("get_Valid") ~= true then w.now = nil return end
         if t == 5 or t == 30 or t == 90 or t == 240 then told(string.format("puerta %s, a los %d cuadros: %s", name(d), t, state(d))) end
-        local q = part(d)
-        if q and d:get_field("_PeekedRno") == OPEN and q:get_field("Value") < 1 and d:get_field("_RequestedForceOpen") ~= true and not n.again then
-            n.again = true
-            d:set_field("_RequestedForceOpen", true)
-            told("puerta " .. name(d) .. ": le repito el pedido de abrirse")
+        local q, p = part(d), C.tr2:call("get_Position")
+        local v = q and q:get_field("Value") or 1
+        if not n.full and v >= 0.98 then n.full = C.n told(string.format("puerta %s: abierta del todo a los %d cuadros", name(d), t)) end
+        local near = (n.e.x - p.x) ^ 2 + (n.e.z - p.z) ^ 2 < NEAR * NEAR
+        if n.full and C.n - n.full > 60 and not near or not n.full and t > 300 then
+            told(string.format("puerta %s: la suelta a los %d cuadros, %s", name(d), t, state(d)))
+            w.now = nil
+            return
         end
+        d:call("requestDoorOpenKeep")
+        local at = d:get_field("_PeekedRno")
+        if at == CLOSE and (n.back or 0) < 5 then
+            n.back = (n.back or 0) + 1
+            d:set_field("_PeekedRno", OPEN)
+            told("puerta " .. name(d) .. ": se estaba cerrando, la vuelve a abrir")
+            at = OPEN
+        end
+        if at == OPEN and v < 1 and d:get_field("_RequestedForceOpen") ~= true then d:set_field("_RequestedForceOpen", true) end
     end
     function C.doors()
         if not C.p2 or not C.tr2 or not C.p1 then return end
@@ -2236,6 +2252,7 @@ C.door_setup = function()
             local r = sqrt(dx * dx + dz * dz)
             if r < far and abs(e.y - p.y) < 2.5 and (dx * v.x + dz * v.z) > 0.4 * r then best, far = e, r end
         end
+        if best and w.now and w.now.e.x == best.x and w.now.e.z == best.z then best = nil end      -- ya la esta abriendo
         w.push = best and w.push + 1 or 0
         if w.push >= 10 then w.push = 0 open(best, p, far) end
     end
@@ -2289,6 +2306,61 @@ C.walk_setup = function()
     end
 end
 C.walk_setup()
+---------------------------------------------------------------- jugador 2 que queda lejos
+-- El juego carga las zonas pensando en el jugador 1: cuando se aleja, saca de memoria donde esta el jugador 2, que queda en el
+-- vacio. Cada personaje sabe en que mapa esta (StayAreaController) y el juego en que paso esta cada mapa: si el del jugador 2
+-- deja de estar activo, o se queda sin piso, vuelve al lado del jugador 1.
+C.stay_setup = function()
+    local ACTIVE = 11                               -- EnvironmentStandbyController.Step
+    local WAIT, CALM, MOST = 3, 180, 60             -- revisiones seguidas (una cada 5 cuadros), cuadros entre dos vueltas, y metros
+    local s = { was = {}, bad = 0, calm = 0, logs = 0 }
+    local function told(t) if s.logs < 60 then s.logs = s.logs + 1 log.info(t) end end
+    local function map(c)                           -- el ultimo mapa valido y su paso; paso -1: el juego ya no lo tiene
+        local a, m = c:call("get_StayArea"), single("EnvironmentStandbyManager")
+        local id = a and a:call("get_LastAvailitySceneMapID") or 0
+        if not m or id <= 0 then return 0 end
+        local e = m:call("getStandbyController", id)
+        return id, e and e:call("get_CurrentStep") or -1
+    end
+    local function floor_at(p) return free_part(p.x, p.y + 1, p.z, 0, -4, 0) < 0.98 end
+    function C.bring()                              -- al lado del jugador 1, del lado que tenga lugar
+        local t = C.p1:call("get_GameObject"):call("get_Transform")
+        local p, x, z = t:call("get_Position"), t:call("get_AxisX"), t:call("get_AxisZ")
+        local to
+        for _, k in ipairs({ { x, 1 }, { x, -1 }, { z, -1 }, { z, 1 } }) do
+            local dx, dz = k[1].x * k[2] * 0.9, k[1].z * k[2] * 0.9
+            local q = Vector3f.new(p.x + dx, p.y, p.z + dz)
+            to = to or q                            -- si no hay lugar en ninguno, a la derecha como siempre
+            if free_part(p.x, p.y + 1, p.z, dx * 1.3, 0, dz * 1.3) >= 0.95 and floor_at(q) then to = q break end
+        end
+        C.loose()
+        C.p2:call("setPosition", to)
+        s.bad, s.calm = 0, C.n + CALM
+    end
+    function C.stay()                               -- cada 5 cuadros
+        if not C.p1 or not C.p2 or not C.tr2 then return end
+        if C.menu or C.n < s.calm or C.p1:call("get_IsEvent") == true or C.p2:call("get_IsJack") == true then s.bad = 0 return end
+        local one, p = C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
+        local far = sqrt((one.x - p.x) ^ 2 + (one.y - p.y) ^ 2 + (one.z - p.z) ^ 2)
+        local id1 = map(C.p1)
+        local id, at = map(C.p2)
+        if at == ACTIVE then s.was[id] = true end
+        if id ~= s.id or at ~= s.at then
+            s.id, s.at = id, at
+            told(string.format("zona del jugador 2: mapa %d, paso %s; jugador 1 en el mapa %d, a %.1f m", id, tostring(at), id1, far))
+        end
+        local why
+        if far > MOST then why = "demasiado lejos"
+        elseif id ~= id1 and at ~= ACTIVE and s.was[id] then why = "su zona se descargo"
+        elseif far > 4 and not floor_at(p) and floor_at(one) then why = "sin piso" end
+        s.bad = why and s.bad + 1 or 0
+        if s.bad < WAIT then return end
+        told(string.format("vuelve con el jugador 1: %s, a %.1f m, mapa %d paso %s, jugador 1 en el mapa %d", why, far, id, tostring(at), id1))
+        C.bring()
+        C.note = { s = C.name1 and "VUELVE CON " .. C.name1 or "VUELVE", t = C.n + 120 }
+    end
+end
+C.stay_setup()
 ---------------------------------------------------------------- luces
 -- El juego apaga las luces que la camara no ve, con una sola marca por luz y pensando en una sola camara. Con dos camaras se
 -- pisan y, si los jugadores estan lejos, las luces de uno parpadean. Mientras la pantalla esta dividida se saca ese apagado.
@@ -2629,6 +2701,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
         try("vida", life_step)
         try("control", control)
         try("puertas", C.doors)
+        if C.n % 5 == 1 then try("zona", C.stay) end
         try("pensar", think)
     end
 end)
@@ -2651,7 +2724,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 24. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 25. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         local now = os.clock()
