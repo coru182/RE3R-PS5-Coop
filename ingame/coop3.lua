@@ -256,7 +256,10 @@ local function insist()                         -- despues: si el juego no llego
     if not C.ord then return end
     C.had, C.did = C.ord:get_field(PET), C.ord:get_field(PRE)
     if C.had ~= C.order then C.ord:set_field(PET, C.order) end
-    if C.did ~= C.act then C.ord:set_field(PRE, C.act) end
+    -- La animacion de disparo rechaza la orden de atacar hasta que se puede volver a tirar: eso marca la cadencia del arma.
+    -- Si el juego la rechazo, se respeta.
+    if C.act == ATTACK and C.did == 0 then C.refused = (C.refused or 0) + 1
+    elseif C.did ~= C.act then C.ord:set_field(PRE, C.act) end
 end
 C.off_yaw, C.off_pitch = 0, 0
 local prev = 0
@@ -532,8 +535,10 @@ end)
 -- Los rifles siguen tirando mientras R2 esta apretado. Hay tres maneras y se usa la primera que funciona: que la animacion se
 -- repita sola, pedirle cada tiro al arma, o soltar y volver a dar la orden de atacar.
 local RIFLE = 2
+local PACE = 5                                  -- cuadros entre tiros, como minimo
 local WAYS = { "la animacion se repite", "pedido al arma", "orden repetida" }
 local function burst()
+    if C.n - (gun.last or 0) < PACE then C.act = 0 end
     local since = C.n - max(gun.last or 0, gun.turn or 0)
     gun.way = gun.way or 1
     if gun.shots > gun.count and gun.shots - gun.base >= 2 and not gun.works then
@@ -560,13 +565,13 @@ local function trigger(b, down)
     if not on then
         if gun.since and gun.cat == RIFLE and (C.nb2 or 0) < 15 and gun.shots > gun.base then
             C.nb2 = (C.nb2 or 0) + 1
-            log.info(string.format("rafaga: %d tiros en %d cuadros", gun.shots - gun.base, C.n - gun.since))
+            log.info(string.format("rafaga: %d tiros en %d cuadros, el juego freno %d", gun.shots - gun.base, C.n - gun.since, (C.refused or 0) - (gun.ref or 0)))
         end
         gun.since = nil
         return
     end
     if not gun.since then
-        gun.since, gun.base, gun.count, gun.turn = C.n, gun.shots, gun.shots, C.n
+        gun.since, gun.base, gun.count, gun.turn, gun.ref = C.n, gun.shots, gun.shots, C.n, C.refused or 0
         if not gun.works then gun.way = nil end
         if (C.nr or 0) < 10 then
             C.nr = (C.nr or 0) + 1
@@ -588,6 +593,27 @@ local function trigger(b, down)
         gun.asked, gun.used = C.n, gun.since
         C.p2:call("get_Equipment"):call("requestFire")
     end
+end
+-- Para el informe: que le hace cada golpe a los enemigos, para comparar los tiros de los dos jugadores.
+local foes, hits = {}, { [1] = 0, [2] = 0 }
+local function wounds()
+    if hits[1] >= 25 and hits[2] >= 25 then return end
+    local em = single("EnemyManager")
+    each(em and em:call("get_ActiveEnemyList"), function(e)
+        local h = e:call("get_HitPoint")
+        if not h then return end
+        local id, hp, w = addr(e), h:call("get_CurrentHitPoint"), h:call("get_CurrentWincePoint")
+        local was = foes[id]
+        foes[id] = hp
+        if not was or hp >= was then return end
+        local who = C.n - (gun.last or -99) < 12 and 2 or 1
+        if hits[who] >= 25 then return end
+        hits[who] = hits[who] + 1
+        local t = e:call("get_Think")
+        local d = t and t:call("get_LastDamage")
+        log.info(string.format("golpe del jugador %d, cuadro %d: vida %d a %d, aguante %s, ultimo golpe %s, sacudida %s, zona %s", who, C.n, was, hp, tostring(w),
+            tostring(d and d:call("get_Damage")), tostring(d and d:call("get_Wince")), tostring(d and d:call("get_PartsCategory"))))
+    end)
 end
 local jack
 local function grabbed()                        -- para el informe: cuando lo agarra un zombi y cuanto dura
@@ -657,6 +683,7 @@ local function control()
     try("agarre", grip_step, down)
     try("mirar", point_at)
     try("disparo", trigger, b, down)
+    try("golpes", wounds)
     if C.n % 10 == 0 then try("atrapado", grabbed) end
     if down & B.DOWN ~= 0 then try("traer", function() C.p2:call("setPosition", (side_of_p1())) last = nil end) end
     -- si el juego no lo mueve con esas ordenes, se lo mueve a mano para poder seguir probando
@@ -994,7 +1021,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     try("camara 2", aim_camera)
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 9. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 10. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))

@@ -18,7 +18,7 @@ The co-op is written from scratch for this game: player 2 is one of the game's o
 | Player 2's character | Appears on console, reacts only to the second controller, enters the game's own jog and aim states |
 | Menus, labels and HUD | The screen goes back to a single view while a menu is open, and splits again after |
 | Camera and walls | Works on console |
-| Player 2's weapons, damage, items and doors | The weapon follows player 2's camera and fires on console, a few degrees off the crosshair and one shot per press. Aim correction and automatic fire for rifles are in, not confirmed on console. The rest is not started |
+| Player 2's weapons, damage, items and doors | The weapon follows player 2's camera and fires on console, with the barrel on the crosshair. Automatic fire works but was too fast; the slower rate is not confirmed on console. The rest is not started |
 
 ## Requirements
 

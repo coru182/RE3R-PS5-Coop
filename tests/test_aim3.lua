@@ -32,7 +32,7 @@ local function world(w)
         pitch = pitch + ((w.deaf and 0 or C.pitch + C.off_pitch) + w.pitch - pitch) * 0.15
         tick = tick + 1
         local edge = C.act == 4 and was ~= 4
-        if edge and tick > 6 or w.loop and C.auto and C.act == 4 and tick >= 7 then shoot = true end
+        if edge and tick > 6 or w.loop and C.auto and C.act == 4 and tick >= (w.every or 7) then shoot = true end
         was = C.act
         if shoot then shoot = nil tick = 0 gun.shots, gun.last = gun.shots + 1, C.n end
     end
@@ -70,6 +70,12 @@ for _, c in ipairs({ { "la animacion", { loop = true } }, { "pedido al arma", { 
     local held = gun.shots
     for _ = 1, 120 do step(3) end
     check(held == first and gun.shots - held >= 12 and cat(lines, "\n"):find("anda con " .. c[1]), string.format("automatico con %s: %d tiros en 2 s", c[1], gun.shots - held))
+end
+do
+    local step, _, _, gun = world({ yaw = 0, pitch = 0, loop = true, every = 1 })
+    for _ = 1, 30 do step(1) end
+    for _ = 1, 120 do step(3) end
+    check(gun.shots >= 20 and gun.shots <= 25, "la cadencia no pasa de un tiro cada 5 cuadros: " .. gun.shots .. " en 2 s")
 end
 do
     local step, _, C, gun = world({ yaw = 0, pitch = 0, cat = 0, loop = true, asks = true })
