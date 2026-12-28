@@ -573,7 +573,7 @@ do  -- puertas
     p.x, one.x = 40, -20 run(90) check(c.asks == 0 and C.note.s == "JILL ESTA LEJOS", "lejos del jugador 1 no abre")
 end
 do  -- jugador 2 que queda lejos
-    local STAY = "local C, log, single, free_part, Vector3f, sqrt, ipairs = ...\n" .. cut("C.stay_setup = function()", "---------------------------------------------------------------- luces")
+    local STAY = "local C, log, single, free_part, Vector3f, sqrt, ipairs = ...\n" .. cut("C.stay_setup = function()", "---------------------------------------------------------------- paso del jugador 2")
     local lines, jack, event, loose = {}, false, false, 0
     local step, ground = { [5] = 11, [7] = 11 }, { [1] = true, [2] = true }
     local who = { { x = 0, y = 0, z = 0, map = 5 }, { x = 10, y = 0, z = 0, map = 5 } }
@@ -606,6 +606,35 @@ do  -- jugador 2 que queda lejos
     step[5], two.map = nil, 5 run(30) check(two.moved == 3, "si el juego ya no tiene el mapa, vuelve")
     two.x = 70 run(300) check(two.moved == 4, "a mas de 60 metros vuelve")
     wallx = 1 C.bring() check(math.abs(two.x + 0.9) < 0.01, "si a la derecha hay una pared, va a la izquierda")
+end
+do  -- el paso
+    local GAIT = "local C, N, log, comp, addr, abs, min, max, floor, sqrt, pi, os = ...\n" .. cut("C.gait_setup = function()", "---------------------------------------------------------------- luces")
+    for _, tag in ipairs({ true, false }) do
+        local clock, lines = 0, {}
+        local function mem(id, v) return { id = id, v = v, read_float = function(s, a) return s.v[a] or 0 end, write_float = function(s, a, x) s.v[a] = x end } end
+        local pc = mem(1, { [0xC8] = 0.1, [0xCC] = 0.5, [0xD0] = 0.1, [0xD4] = 0.2, [0xD8] = 0.1, [0xDC] = 0.3, [0xE0] = 0.1, [0xE4] = 0.9 })
+        local u, shared = {}, mem(50, { [0x20] = 0.1, [0x24] = 0.1 })
+        local function set(n) return { get_field = function(_, k) if n == "MoveRotationSpeed" and k ~= "Strafe" then return shared end u[n .. k] = u[n .. k] or mem(#n * 100 + #k, { [0x20] = 0.1, [0x24] = 0.1 }) return u[n .. k] end } end
+        local base, play, layer, jog = 1, 1, 1, { true, true }
+        local pos = { { x = 0, z = 0, a = 0 }, { x = 0, z = 0, a = 0 } }
+        local function tr(i) return { call = function(_, m) return m == "get_AxisZ" and { x = math.sin(pos[i].a), z = math.cos(pos[i].a) } or pos[i] end } end
+        local mo = { call = function(_, m) return m == "get_PlaySpeed" and play or { call = function(_, _, v) layer = v end } end }
+        local msc = { call = function(_, m, v) if m == "set_PlaySpeed" then base = v elseif m == "get_Motion" then return mo end end }
+        local function who(i) return { call = function(_, m) return m == "get_GameObject" and { call = function() return tr(i) end } or m == "get_IsJog" and jog[i] or m == "get_NpcMotionSpeedController" and msc or false end } end
+        local C = { n = 0, p1 = who(1), p2 = who(2), tr2 = tr(2), ctrl = { call = function() return { get_field = function(_, n) return set(n) end } end } }
+        assert(load(GAIT, "paso"))(C, "offline.", { info = function(s) lines[#lines + 1] = s end }, function() return pc end, function(o) return o and o.id or 0 end, math.abs, math.min, math.max, math.floor, math.sqrt, math.pi, { clock = function() return clock end })
+        local order = 1.2                       -- lo que el juego le suma por su cuenta al acompanante
+        if not tag then order = 1 end
+        local function run(n) for _ = 1, n do C.n, clock = C.n + 1, clock + 1 / 60 C.gait()
+            play = tag and base * order or 1 base = 1
+            for i, v in ipairs({ 3, 3.5 }) do if jog[i] then pos[i].z = pos[i].z + v * (i == 2 and play * layer or 1) / 60 end end end end
+        run(1500)
+        local z = pos[2].z run(60)
+        local v = pos[2].z - z
+        check(math.abs(v - 3) < 0.05, string.format("el jugador 2 termina trotando a la velocidad del 1 (%s): %.2f m/s", tag and "por el juego" or "por la capa", v))
+        jog[2] = false run(5) check(layer == 1 and C.pace.want == nil, "y quieto o apuntando queda a velocidad normal")
+        check(shared.v[0x24] == 0.9 and u.CharacterRotationSpeedHold.v[0x24] == 0.2 and u.CharacterRotationSpeedJog.v[0x24] == 0.5, "gira con los ajustes del jugador 1")
+    end
 end
 do  -- jugador 2 que no camina
     local WALK = "local C, N, log, obj, moves, free_part, Vector3f, sqrt = ...\n" .. cut("C.walk_setup = function()", "---------------------------------------------------------------- jugador 2 que queda lejos")
@@ -645,10 +674,10 @@ do  -- luces
     C.lights(false) check(all[1].on and all[3].on and not all[2].on, "a pantalla completa vuelve todo a como estaba")
 end
 do  -- municion y objetos
-    local BAG = "local C, N, B, RELOAD, gun, life, hud, cam, log, sdk, thread, single, each, native, addr, moves, free_part, draw, WT, floor, min, sqrt, sin, cos, pi, abs = ...\n"
+    local BAG = "local C, N, B, RELOAD, gun, life, hud, cam, log, sdk, thread, single, each, native, addr, moves, free_part, draw, WT, floor, min, sqrt, sin, cos, pi, abs, max = ...\n"
         .. cut("C.bag_setup = function()", 're.on_pre_application_entry("UpdateBehavior"')
     local lines, C, hooks, store = {}, { n = 0, yaw = 0, name1 = "JILL" }, {}, {}
-    local B = { SQUARE = 64, L2 = 512, R2 = 2048, LEFT = 4 }
+    local B = { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, TRIANGLE = 16, SQUARE = 64, L2 = 512, R2 = 2048 }
     local cat, gun = { [21] = 2, [11] = 1, [1] = 0 }, { ok = true, ty = 21, cat = 2, list = { { w = 21 }, { w = 11 }, { w = 1 } }, arm = {}, arm_addr = 77 }
     local life = { now = 300, full = 1200 }
     local asked, grab, wall, anim = 0, false, false, "0:espera"
@@ -668,14 +697,17 @@ do  -- municion y objetos
             elseif m == "get_GameObject" then return { call = function() return true end } end return false end
         return o
     end
-    local all = {}
-    local im = { call = function(_, m, a) return m == "getMainWeaponBulletIDList" and KINDS[a] or m == "getItemType" and (GAIN[a] and 1 or 0) or m == "getItemEffectiveValue" and GAIN[a] or m == "getItemName" and "cosa " .. a end }
+    local all, texts = {}, {}
+    local hud = { WHITE = 1, AMBER = 2, words = function(s) texts[#texts + 1] = s end, button = function() end }
+    local draw = { filled_rect = function() end, ellipse = function() end }
+    local im = { call = function(_, m, a) return m == "getMainWeaponBulletIDList" and KINDS[a] or m == "getItemType" and (GAIN[a] and 1 or 0) or m == "getItemEffectiveValue" and GAIN[a] or m == "getItemName" and "cosa " .. a or m == "getWeaponName" and "arma de " .. a end }
     local bul = { call = function(_, m, a) if m == "getInfinity" then return false end return ({ [21] = 30, [11] = 4, [1] = 15 })[a] end }
     local sdk = { hook = function(m, a, b) hooks[m] = { a, b } end, find_type_definition = function() return { get_method = function(_, m) return m end } end, to_int64 = function(v) return v end, to_ptr = function(v) return v end, typeof = function(n) return n end }
-    assert(load(BAG, "bolso"))(C, "offline.", B, 8, gun, life, {}, {}, { info = function(s) lines[#lines + 1] = s end }, sdk, { get_hook_storage = function() return store end },
+    assert(load(BAG, "bolso"))(C, "offline.", B, 8, gun, life, hud, {}, { info = function(s) lines[#lines + 1] = s end }, sdk, { get_hook_storage = function() return store end },
         function(n) return n == "EquipmentManager" and { call = function() return bul end } or im end, function(l, f) for _, v in ipairs(l) do f(v) end end,
         function() return { call = function() return { get_elements = function() return all end } end } end, function(o) return o.id end, function() return anim end, function() return wall and 0.2 or 1 end,
-        nil, { get_method = function() return { call = function(_, _, t) return cat[t] end } end }, math.floor, math.min, math.sqrt, math.sin, math.cos, math.pi, math.abs)
+        draw, { get_method = function() return { call = function(_, _, t) return cat[t] end } end }, math.floor, math.min, math.sqrt, math.sin, math.cos, math.pi, math.abs, math.max)
+    C.pick = function(i) gun.ty = gun.list[i].w gun.cat = cat[gun.ty] end
     local bag, prev, act = C.bag, 0, nil
     local function run(b, n) for _ = 1, n or 1 do C.n = C.n + 1 act = C.reload(b, b & ~prev) C.items(b & ~prev) prev = b end return act end
     run(0) check(bag.mag[21] == 30 and bag.left[34] == 60, "el rifle empieza con un cargador y dos de reserva")
@@ -697,7 +729,7 @@ do  -- municion y objetos
     run(64) hooks.executeReload[1]({ 0, 77 }) check(bag.mag[11] == 2 and bag.left[32] == 7, "la escopeta carga de a un cartucho")
     hooks.executeReload[1]({ 0, 77 }) hooks.executeReload[1]({ 0, 77 }) run(0, 30)
     gun.ty, gun.cat = 1, 0 run(0) for _ = 1, 15 do C.fire() end run(64) hooks.executeReload[1]({ 0, 77 }) run(0, 30)
-    check(bag.mag[1] == 15 and bag.left[31] == 30, "la pistola recarga sin gastar reserva")
+    check(bag.mag[1] == 15 and bag.left[31] == 15, "la pistola tambien gasta reserva")
     local far, ammo, herb, key, story = item(34, 10, 3), item(34, 12, 1), item(2, 1, 1), item(200, 1, 1), item(34, 5, 1, { story = {} })
     all = { far } run(0, 70) check(C.near == nil and #C.seen == 1, "de lejos solo se marca") run(32) check(#order == 0, "y no se levanta")
     all = { ammo } run(0, 70) wall = true run(0, 12) run(32) check(#order == 0 and not C.near, "a traves de una pared no se levanta") wall = false run(0, 12)
@@ -706,6 +738,19 @@ do  -- municion y objetos
     ammo.here = true ammo.shut = true run(0, 70) run(32) check(#order == 1, "lo que el juego no deja levantar se queda") ammo.shut = nil
     all = { herb } run(0, 70) run(32) check(#bag.heal == 1, "guarda la hierba") run(0) run(4) check(life.now == 700 and #bag.heal == 0, "y la usa con flecha izquierda")
     run(0) run(4) check(C.note.s == "SIN CURAS", "sin curas avisa")
+    local function keys(b) local d = b & ~prev local nb = C.bag_keys(b, d) prev = b return nb, C.keys_down end
+    local function show() texts = {} C.bag_draw() return table.concat(texts, "/") end
+    bag.heal = { { v = 400, id = 2 }, { v = 400, id = 2 }, { v = 800, id = 3 } } life.now = 100 keys(0) keys(16)
+    local seen = show()
+    check(bag.open == 3 and seen:find("INVENTARIO") and seen:find("arma de 21") and seen:find("cosa 34/x41", 1, true) and seen:find("cosa 2/x2", 1, true), "Triangulo abre el inventario en el arma que tiene, con balas y curas")
+    keys(0) local nb, nd = keys(1 | 2048) check(bag.open == 2 and nb == 2048 and nd == 2048, "la cruceta mueve el cursor y no le llega al juego")
+    keys(0) keys(32) check(gun.ty == 11, "X cambia de arma")
+    keys(0) keys(2) keys(0) keys(2) keys(0) keys(2) keys(0) keys(32) check(life.now == 900 and #bag.heal == 2, "y sobre una cura usa esa")
+    keys(0) keys(512) check(not bag.open and C.keys_down & 512 ~= 0, "apuntar lo cierra")
+    keys(0) keys(16) keys(0) keys(16) check(not bag.open and not show():find("INVENTARIO"), "Triangulo otra vez tambien") keys(0)
+    gun.ty, gun.cat = 11, 1 for _, k in ipairs({ 21, 11, 1 }) do bag.mag[k] = 0 end bag.left = {} C.near, prev = nil, 0
+    run(64) check(bag.left[31] == 15 and C.note.s:find("CARGADOR"), "sin una bala en ninguna arma recibe un cargador de pistola") run(0) run(64) check(bag.left[31] == 15 and C.note.s == "SIN BALAS", "y uno solo")
+    bag.heal = {} run(0)
     all = { key } run(0, 70) run(32) check(#order == 2 and C.note.s:find("JILL"), "un objeto de historia queda para el jugador 1")
     all = { story } run(0, 70) run(32) check(#order == 2, "y tambien el que dispara algo al levantarlo")
 end

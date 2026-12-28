@@ -2,9 +2,18 @@
 
 Numbers match the build `re3coop.elf` shows when it starts. There are no releases yet.
 
-## 25
+## 26
 
 Not yet confirmed on console.
+
+- Player 2 turns with player 1's settings instead of a companion's, and walks and runs no faster than player 1.
+- Player 2 has an inventory, opened with Triangle: weapons with their ammo, ammo by type and healing items. Cross equips a weapon or uses an item.
+- The pistol now uses its spare ammo. With no rounds left in any weapon, player 2 is given one pistol magazine.
+- Picking up ammo shows the new total.
+
+## 25
+
+Doors and the return to player 1 confirmed on console.
 
 - Doors player 2 opens now open fully and stay open while they are near, wherever player 1 is. The game was closing them as soon as player 1 was not touching them.
 - Player 2 returns to player 1 when the game unloads the area they were left in, when there is no floor under them, or beyond 60 m. This waits during story scenes, menus and grabs.

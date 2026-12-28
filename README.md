@@ -33,7 +33,7 @@ Raccoon City is easier with backup. Player 1 plays the campaign as usual, player
 </p>
 
 > [!WARNING]
-> **Work in progress.** The opening streets run in co-op, but a full playthrough does not yet: player 2's doors and some area changes are still being tested. The payload changes the memory of the running game, so it can crash the game or hang the console. **Use a save you can afford to lose.**
+> **Work in progress.** The opening streets run in co-op, but a full playthrough does not yet: player 2's movement and some area changes are still being tested. The payload changes the memory of the running game, so it can crash the game or hang the console. **Use a save you can afford to lose.**
 
 ## Features
 
@@ -59,16 +59,16 @@ Tested on the opening section of the game.
 | Area | State |
 |---|---|
 | Split screen, cameras, lighting | Works on console, with ray tracing off |
-| Player 2 moving, aiming, switching weapons | Works on console |
+| Player 2 moving, aiming, switching weapons | Works on console. Player 2 turned tighter and moved faster than player 1; changed in 26, not yet confirmed |
 | Player 2 firing rifles, pistols and the shotgun | Works on console |
 | Player 2's magnum | Untested |
 | Enemies chasing and grabbing player 2 | Works on console. Bosses and Nemesis stay with player 1 |
 | Player 2 taking damage, breaking free, being helped up | Works on console |
 | Interface and menus | Works on console |
-| Player 2 opening doors | In 24 they closed again unless player 1 was at the door. Fixed in 25, not yet confirmed on console |
-| Player 2 reloading, limited ammo | Works |
+| Player 2 opening doors | Works on console |
+| Player 2 reloading, limited ammo | Works. Inventory screen new in 26, not yet confirmed |
 | Player 2 picking up ammo and healing items | Works. Weapons and key items are left for player 1 |
-| Players far apart | Lights are steady. The game unloads the area player 2 is left in, so from 25 they return to player 1 when that happens; not yet confirmed. Player 2 could stop walking after a story scene; fixed in 24, not yet confirmed |
+| Players far apart | Lights are steady. The game unloads the area player 2 is left in, so they return to player 1 when that happens; works on console. Player 2 could stop walking after a story scene; fixed in 24, not yet confirmed |
 | Cutscenes, bosses, long sessions | Lightly tested or untested |
 
 ## Requirements
@@ -110,6 +110,7 @@ Player 1 plays with the game's normal controls. These are player 2's:
 | Pick up an item | **Cross** |
 | Use a healing item | **D-pad left** |
 | Switch weapon | **D-pad up** |
+| Inventory | **Triangle**. D-pad to choose, **Cross** to equip or heal. The game does not pause |
 | Come back next to player 1 | **D-pad down** |
 | Break free from a grab | Tap **Cross** |
 | Open a door | Walk into it |

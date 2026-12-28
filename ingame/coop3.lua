@@ -5,7 +5,7 @@ local N = "offline."
 local floor, max, min, abs, sin, cos, sqrt, pi = math.floor, math.max, math.min, math.abs, math.sin, math.cos, math.sqrt, math.pi
 local MOVE, JOG, IDLE, HOLD, HOLD_WALK = 4, 8, 1, 16, 64
 local ATTACK, RELOAD = 4, 8
-local B = { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, SQUARE = 64, L2 = 512, R2 = 2048, L3 = 4096, R3 = 8192 }
+local B = { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, TRIANGLE = 16, SQUARE = 64, L2 = 512, R2 = 2048, L3 = 4096, R3 = 8192 }
 local NAMES = { [0] = "Carlos", [2] = "Jill", [4] = "Jill", [6] = "Nicholai", [7] = "Mikhail", [13] = "Tyrell", [14] = "Murphy" }
 local C = { n = 0, p1 = nil, p2 = nil, pad = nil, order = IDLE, act = 0 }      -- estado
 __coop = C
@@ -312,6 +312,7 @@ local function weapon()                         -- pide la siguiente arma de la 
     log.info("pido el arma " .. gun.ty .. "; el jugador 2 tiene la " .. tostring(C.p2:call("get_EquipWeaponType")))
     C.p2:call("addWeapon", gun.ty, 0)
 end
+function C.pick(i) gun.k = i - 1 weapon() end  -- una en particular, desde el inventario
 local function motions()                        -- los movimientos propios de cada arma se cargan aparte: sin ellos la sostiene con los de no tener nada
     local dm = comp(C.p2:call("get_GameObject"), N .. "survivor.SurvivorDynamicMotionController")
     if not dm then log.info("el personaje no carga movimientos de armas") return end
@@ -714,6 +715,7 @@ local function control()
     local down = b & ~prev
     prev = b
     try("soltarse", C.struggle, down)
+    b, down = try("inventario", C.bag_keys, b, down) or b, C.keys_down or down
     if b ~= 0 and b ~= C.b_seen then C.b_seen = b C.nb = (C.nb or 0) + 1 if C.nb < 40 then log.info("boton del jugador 2: " .. b) end end
     local dt = min(0.05, max(0.005, os.clock() - (C.t or os.clock())))
     C.t = os.clock()
@@ -2075,9 +2077,9 @@ local function hud_setup()       -- en una funcion aparte: Lua admite 200 locale
     local bars = { {}, {} }
     local WHITE, AMBER, RED = 0xE0E0E0, 0x3CB4E6, 0x3838D8     -- azul, verde, rojo
     local function tone(c, a) return floor(max(0, min(1, a)) * 255) << 24 | c end
-    local function words(s, x, y, c, a, px, mid)    -- texto con sombra; mid: centrado en x
+    local function words(s, x, y, c, a, px, mid)    -- texto con sombra; mid: centrado en x, o "der" para que termine ahi
         imgui.push_font_size(px)
-        if mid then x = x - imgui.calc_text_size(s).x / 2 end
+        if mid then x = x - imgui.calc_text_size(s).x / (mid == "der" and 1 or 2) end
         draw.text(s, x + 2, y + 2, tone(0, a * 0.8))
         draw.text(s, x, y, tone(c, a))
         imgui.pop_font_size()
@@ -2223,7 +2225,7 @@ C.door_setup = function()
         if t == 5 or t == 30 or t == 90 or t == 240 then told(string.format("puerta %s, a los %d cuadros: %s", name(d), t, state(d))) end
         local q, p = part(d), C.tr2:call("get_Position")
         local v = q and q:get_field("Value") or 1
-        if not n.full and v >= 0.98 then n.full = C.n told(string.format("puerta %s: abierta del todo a los %d cuadros", name(d), t)) end
+        if not n.full and v >= 0.8 then n.full = C.n told(string.format("puerta %s: abierta del todo a los %d cuadros", name(d), t)) end
         local near = (n.e.x - p.x) ^ 2 + (n.e.z - p.z) ^ 2 < NEAR * NEAR
         if n.full and C.n - n.full > 60 and not near or not n.full and t > 300 then
             told(string.format("puerta %s: la suelta a los %d cuadros, %s", name(d), t, state(d)))
@@ -2361,6 +2363,106 @@ C.stay_setup = function()
     end
 end
 C.stay_setup()
+---------------------------------------------------------------- paso del jugador 2
+-- El jugador 2 camina con los movimientos de los que se manejan, pero gira y se apura con los ajustes de los acompanantes. Se le
+-- pasan los amortiguadores de giro del jugador 1. Ademas se mide a cuanto va cada uno y, si el 2 va mas rapido, se le baja la
+-- velocidad de los movimientos de caminar y trotar hasta igualarlo.
+C.gait_setup = function()
+    local FROM = { char = 0xC8, hold = 0xD0, move = 0xD8, jog = 0xE0 }      -- DampingParam de PlayerController: lo que queda y en cuanto tiempo
+    local TO = 0x20                                 -- NpcRotationParamUserData.Speed
+    local PAIRS = { { "CharacterRotationSpeed", "Jog", "char" }, { "CharacterRotationSpeed", "Default", "char" }, { "CharacterRotationSpeed", "Hold", "hold" },
+        { "MoveRotationSpeed", "Jog", "jog" }, { "MoveRotationSpeed", "Move", "move" }, { "MoveRotationSpeed", "Strafe", "move" } }
+    local LEAST, SPAN = 0.6, 0.4                    -- lo mas lento que se lo pone, y segundos de cada medida
+    local w = { { fast = {}, turn = {} }, { fast = {}, turn = {} }, base = 1, factor = 1, logs = 0, stuck = 0 }
+    C.pace = w
+    local function told(t) if w.logs < 40 then w.logs = w.logs + 1 log.info(t) end end
+    local function turns()                          -- los ajustes de giro
+        local from, to = comp(C.p1:call("get_GameObject"), N .. "survivor.player.PlayerController"), C.ctrl:call("get_Param")
+        if not from or not to then return end
+        local done = {}                             -- dos casos pueden compartir el mismo archivo: vale el primero
+        for _, q in ipairs(PAIRS) do
+            local set = to:get_field(q[1])
+            local u = set and set:get_field(q[2])
+            local id = addr(u)
+            if id ~= 0 and not done[id] then
+                done[id] = true
+                local at = FROM[q[3]]
+                local a, t, a0, t0 = from:read_float(at), from:read_float(at + 4), u:read_float(TO), u:read_float(TO + 4)
+                if a >= 0 and a <= 1 and t >= 0 and t < 10 and a0 >= 0 and a0 <= 1 and t0 >= 0 and t0 < 10 and (a ~= a0 or t ~= t0) then
+                    u:write_float(TO, a) u:write_float(TO + 4, t)
+                    told(string.format("giro del jugador 2, %s %s: de %.3f en %.3f s a %.3f en %.3f s", q[1], q[2], a0, t0, a, t))
+                end
+            end
+        end
+    end
+    local function kind(c)
+        if c:call("get_IsHold") == true or c:call("get_IsJack") == true or c:call("get_IsEvent") == true then return end
+        return c:call("get_IsJog") == true and "jog" or c:call("get_IsWalk") == true and "walk" or nil
+    end
+    local function keep(l, v) l[#l + 1] = v if #l > 30 then table.remove(l, 1) end end
+    local function high(l)                          -- de lo mas alto, sin el extremo: una medida suelta puede estar mal
+        if not l or #l < 3 then return end
+        local o = {}
+        for i, v in ipairs(l) do o[i] = v end
+        table.sort(o)
+        return o[max(1, floor(#o * 0.8))]
+    end
+    local function meter(m, k, tr, dt, play)        -- mide de a tramos; el primero de cada corrida es el arranque y no cuenta
+        local p, z = tr:call("get_Position"), tr:call("get_AxisZ")
+        local yaw = math.atan(z.x, z.z)
+        if k ~= m.k then m.k, m.t, m.d, m.a, m.first = k, 0, 0, 0, true
+        elseif k then
+            local d = sqrt((p.x - m.x) ^ 2 + (p.z - m.z) ^ 2)
+            if d > 1 then m.k = nil return end      -- lo movieron de lugar
+            m.t, m.d, m.a = m.t + dt, m.d + d, m.a + abs((yaw - m.yaw + pi) % (2 * pi) - pi)
+            if m.t >= SPAN then
+                local v, a = m.d / m.t, m.a / m.t
+                if not m.first and v > 0.3 then
+                    if a < 0.35 then m.fast[k] = m.fast[k] or {} keep(m.fast[k], v / play)
+                    elseif k == "jog" then keep(m.turn, a) end
+                end
+                m.t, m.d, m.a, m.first = 0, 0, 0, false
+            end
+        end
+        m.x, m.z, m.yaw = p.x, p.z, yaw
+    end
+    function C.gait()                               -- cada cuadro, antes de que el juego mueva a los personajes
+        if not C.p1 or not C.p2 or not C.tr2 or not C.ctrl or C.menu then return end
+        if C.n % 120 == 7 then turns() end
+        local now = os.clock()
+        local dt = now - (w.at or now)
+        w.at = now
+        if dt <= 0 or dt > 0.1 then return end
+        local msc = C.p2:call("get_NpcMotionSpeedController")
+        local mo = msc and msc:call("get_Motion")
+        local play = mo and mo:call("get_PlaySpeed") or 1
+        if play < 0.1 or play > 4 then play = 1 end
+        local k = kind(C.p2)
+        meter(w[1], kind(C.p1), C.p1:call("get_GameObject"):call("get_Transform"), dt, 1)
+        meter(w[2], k, C.tr2, dt, play * (w.layer or 1))
+        -- el juego multiplica lo pedido por lo suyo (ordenes, cansancio, agua): se saca comparando lo pedido con lo que quedo
+        if w.base == 1 or abs(play - 1) > 0.001 then w.factor = min(2, max(0.5, play / w.base)) end
+        local a, b = high(w[1].fast[k]), high(w[2].fast[k])
+        local want = k and a and b and max(LEAST, min(1, a / b)) or nil
+        w.base = want and want / w.factor or 1
+        if msc and want then msc:call("set_PlaySpeed", w.base) end
+        -- si el juego no deja pasar lo pedido, se frena la capa del cuerpo
+        w.stuck = want and want < 0.97 and abs(play - 1) < 0.001 and w.stuck + 1 or 0
+        if w.stuck == 30 and not w.byhand then w.byhand = true told("la velocidad pedida no llega al personaje: se frena la capa del cuerpo") end
+        local layer = w.byhand and want or nil
+        if layer or w.layer then
+            local l = mo and mo:call("getLayer", 0)
+            if l then l:call("set_Speed", layer or 1) end
+            w.layer = l and layer or nil
+        end
+        if C.n % 600 == 0 and (w[2].fast.jog or w[1].fast.jog) then
+            local function s(v) return v and string.format("%.2f", v) or "?" end
+            told(string.format("paso, en m/s: jugador 1 trota %s y camina %s, jugador 2 trota %s y camina %s; giro trotando, en grados/s: %s y %s; velocidad pedida %s, queda %.2f", s(high(w[1].fast.jog)), s(high(w[1].fast.walk)),
+                s(high(w[2].fast.jog)), s(high(w[2].fast.walk)), s((high(w[1].turn) or 0) * 180 / pi), s((high(w[2].turn) or 0) * 180 / pi), s(want), play))
+        end
+    end
+end
+C.gait_setup()
 ---------------------------------------------------------------- luces
 -- El juego apaga las luces que la camara no ve, con una sola marca por luz y pensando en una sola camara. Con dos camaras se
 -- pisan y, si los jugadores estan lejos, las luces de uno parpadean. Mientras la pantalla esta dividida se saca ese apagado.
@@ -2405,8 +2507,8 @@ local function menu_open()                      -- inventario, mapa o pausa del 
 end
 ---------------------------------------------------------------- municion y objetos del jugador 2
 -- El acompanante no tiene inventario: el juego le da balas sin fin. Aca se le lleva la cuenta: cargador, reserva por tipo de
--- bala y curas. Cuadrado recarga, X levanta lo que tiene al lado y flecha izquierda usa una cura. La pistola no se queda
--- sin reserva, para que nunca quede desarmado.
+-- bala y curas. Cuadrado recarga, X levanta lo que tiene al lado, flecha izquierda usa una cura y Triangulo abre el inventario.
+-- Si se queda sin una sola bala en ninguna arma recibe un cargador de pistola, para que nunca quede desarmado.
 C.bag_setup = function()
     local MAGS, USUAL = 2, { [0] = 15, [1] = 4, [2] = 30, [3] = 6 }     -- cargadores de reserva al empezar, y lo que carga cada clase si el juego no lo dice
     local X, REACH, SEE = 32 | 131072, 1.5, 4                           -- boton, y metros a los que levanta y a los que marca
@@ -2424,9 +2526,8 @@ C.bag_setup = function()
         bag.kinds[ty] = out
         return out
     end
-    local function endless(ty) return WT:get_method("getCategory"):call(nil, ty) == 0 end
+    local function class(ty) return WT:get_method("getCategory"):call(nil, ty) end
     local function spare(ty)
-        if endless(ty) then return math.huge end
         local s = 0
         for _, id in ipairs(kinds(ty)) do s = s + (bag.left[id] or 0) end
         return s
@@ -2438,7 +2539,7 @@ C.bag_setup = function()
             local d = single("EquipmentManager"):call("get_WeaponBulletData")
             n = d:call("getInfinity", ty, 0) ~= true and d:call("getNumber", ty, 0) or nil
         end)
-        bag.size[ty] = n and n > 0 and n < 1000 and n or USUAL[WT:get_method("getCategory"):call(nil, ty)] or 10
+        bag.size[ty] = n and n > 0 and n < 1000 and n or USUAL[class(ty)] or 10
         bag.mag[ty] = bag.size[ty]
         local id = kinds(ty)[1]
         if id and not bag.first[id] then bag.first[id] = true bag.left[id] = (bag.left[id] or 0) + MAGS * bag.size[ty] end
@@ -2448,13 +2549,26 @@ C.bag_setup = function()
         local n = min(most or math.huge, bag.size[ty] - bag.mag[ty], spare(ty))
         if n <= 0 then return 0 end
         bag.mag[ty] = floor(bag.mag[ty] + n)
-        if not endless(ty) then
-            for _, id in ipairs(kinds(ty)) do
-                local k = min(n, bag.left[id] or 0)
-                bag.left[id], n = (bag.left[id] or 0) - k, n - k
-            end
+        local rest = n
+        for _, id in ipairs(kinds(ty)) do
+            local k = min(rest, bag.left[id] or 0)
+            bag.left[id], rest = floor((bag.left[id] or 0) - k), rest - k
         end
         return n
+    end
+    local function rescue()                         -- sin una bala en ninguna arma: un cargador de pistola
+        local hand
+        for _, a in ipairs(gun.list or {}) do
+            meet(a.w)
+            if bag.mag[a.w] + spare(a.w) > 0 then return end
+            if not hand and class(a.w) == 0 and kinds(a.w)[1] then hand = a.w end
+        end
+        if not hand then return end
+        local id = kinds(hand)[1]
+        bag.left[id] = (bag.left[id] or 0) + bag.size[hand]
+        note("SIN BALAS: UN CARGADOR DE PISTOLA")
+        told("sin balas en ninguna arma: recibe " .. bag.size[hand] .. " de pistola")
+        return true
     end
     function C.fire()                               -- cada tiro: falso si no hay balas
         local ty = gun.ty
@@ -2513,12 +2627,13 @@ C.bag_setup = function()
         local empty = bag.mag[ty] <= 0
         local pull = b & B.R2 ~= 0 and b & B.L2 ~= 0
         if (down & B.SQUARE ~= 0 or empty and pull) and bag.mag[ty] < bag.size[ty] and not C.down and C.p2:call("get_IsJack") ~= true then
+            local gift = spare(ty) <= 0 and rescue()
             if spare(ty) > 0 then
                 bag.eq = addr(C.p2:call("get_Equipment"))
                 rel = { ty = ty, t = C.n }
                 C.loading = true
                 return RELOAD
-            elseif down & (B.SQUARE | B.R2) ~= 0 then note("SIN BALAS") end
+            elseif down & (B.SQUARE | B.R2) ~= 0 and not gift then note("SIN BALAS") end
         end
         if empty and pull then return 0 end
     end
@@ -2575,22 +2690,106 @@ C.bag_setup = function()
         w.calm, w.at = C.n + 20, C.n - 40
         for i, o in ipairs(w.list) do if o == e then table.remove(w.list, i) break end end
         if e.ammo then bag.left[e.id] = (bag.left[e.id] or 0) + e.n
-        else for _ = 1, min(e.n, 9) do bag.heal[#bag.heal + 1] = e.heal end end
+        else for _ = 1, min(e.n, 9) do bag.heal[#bag.heal + 1] = { v = e.heal, id = e.id } end end
         local s = name(e.id)
-        note(s .. (e.n > 1 and " x" .. e.n or ""))
+        note(s .. (e.n > 1 and " x" .. e.n or "") .. (e.ammo and "   EN TOTAL " .. floor(bag.left[e.id]) or ""))
         told(string.format("levanta %s (%d) x%d, %s", s, e.id, e.n, e.ammo and "balas del arma " .. e.ammo or "cura de " .. e.heal))
         w.check = { t = C.n, e = e }
     end
-    local function drink()
+    local function drink(id)                        -- id: esa cura; sin id, la que mejor viene
         if #bag.heal == 0 then note("SIN CURAS") return end
         if life.now >= life.full then note("VIDA COMPLETA") return end
-        table.sort(bag.heal)
-        local need, k = life.full - life.now, #bag.heal     -- la mas chica que alcance; si ninguna alcanza, la mas grande
-        for i, v in ipairs(bag.heal) do if v >= need then k = i break end end
-        local v = table.remove(bag.heal, k)
+        table.sort(bag.heal, function(x, y) return x.v < y.v end)
+        local need, k = life.full - life.now, nil           -- la mas chica que alcance; si ninguna alcanza, la mas grande
+        for i, h in ipairs(bag.heal) do if id == nil and h.v >= need or h.id == id then k = i break end end
+        local v = table.remove(bag.heal, k or #bag.heal).v
         life.now = floor(min(life.full, life.now + v))
         told(string.format("el jugador 2 se cura %d, le quedan %d", v, #bag.heal))
         note("CURADO")
+    end
+    ------------------------------------------------ inventario
+    -- El juego sigue andando mientras esta abierto: se puede caminar, y apuntar lo cierra.
+    local KEYS = B.TRIANGLE | B.UP | B.DOWN | B.LEFT | B.RIGHT | X
+    local function arm_name(ty)
+        local ok, s = pcall(function() return single("gamemastering.ItemManager"):call("getWeaponName", ty, 0) end)
+        s = ok and s and tostring(s) or ""
+        return #s > 0 and #s < 60 and s or "arma " .. ty
+    end
+    local function rows()                           -- lo que se puede elegir: armas y curas
+        local out, had = {}, {}
+        for i, a in ipairs(gun.list or {}) do
+            meet(a.w)
+            bag.names = bag.names or {}
+            bag.names[a.w] = bag.names[a.w] or arm_name(a.w)
+            out[#out + 1] = { arm = i, ty = a.w, s = bag.names[a.w], n = floor(bag.mag[a.w]) .. "  |  " .. floor(spare(a.w)) }
+        end
+        for _, h in ipairs(bag.heal) do
+            if had[h.id] then had[h.id].k = had[h.id].k + 1 else
+                had[h.id] = { heal = h.id, s = name(h.id), k = 1 }
+                out[#out + 1] = had[h.id]
+            end
+            had[h.id].n = "x" .. had[h.id].k
+        end
+        return out
+    end
+    function C.bag_keys(b, down)                    -- cada cuadro; lo que se usa aca no le llega al resto
+        C.keys_down = nil
+        if bag.open and (C.menu or C.down or b & B.L2 ~= 0 or C.p2:call("get_IsJack") == true) then bag.open = nil end
+        if not bag.open then
+            if down & B.TRIANGLE ~= 0 and b & B.L2 == 0 and not C.menu and not C.down and gun.list and C.p2:call("get_IsJack") ~= true then
+                bag.open, bag.rows = 1, rows()
+                for i, q in ipairs(bag.rows) do if q.ty == gun.ty then bag.open = i end end
+            end
+            C.keys_down = down & ~B.TRIANGLE
+            return b & ~B.TRIANGLE
+        end
+        local n = #bag.rows
+        if down & (B.TRIANGLE | 128) ~= 0 then bag.open = nil
+        elseif down & B.UP ~= 0 then bag.open = (bag.open - 2) % n + 1
+        elseif down & B.DOWN ~= 0 then bag.open = bag.open % n + 1
+        elseif down & X ~= 0 then
+            local q = bag.rows[bag.open]
+            if q.arm and q.ty ~= gun.ty and not C.loading then C.pick(q.arm)
+            elseif q.heal then drink(q.heal) end
+        end
+        C.keys_down = down & ~KEYS
+        return b & ~KEYS
+    end
+    local function panel()
+        bag.rows = rows()
+        local list, n = bag.rows, #bag.rows
+        bag.open = min(bag.open, n)
+        local ammo, had = {}, {}
+        for _, a in ipairs(gun.list) do
+            for _, id in ipairs(kinds(a.w)) do
+                if not had[id] and (bag.left[id] or 0) > 0 then had[id] = true ammo[#ammo + 1] = { s = name(id), n = "x" .. floor(bag.left[id]) } end
+            end
+        end
+        local x, r, step = 1150, 1730, 38
+        local h = 140 + (n + #ammo + 1) * step
+        local y = max(60, 500 - h / 2)
+        draw.filled_rect(x - 30, y, r - x + 60, h, 0xC8000000)
+        draw.filled_rect(x - 30, y, r - x + 60, 3, 0xFFE0E0E0)
+        hud.words("INVENTARIO", x, y + 18, hud.WHITE, 1, 30)
+        y = y + 70
+        for i, q in ipairs(list) do
+            if i == bag.open then draw.filled_rect(x - 14, y - 4, r - x + 28, step - 4, 0x50E0E0E0) end
+            local c = q.ty and bag.mag[q.ty] + spare(q.ty) <= 0 and hud.AMBER or hud.WHITE
+            hud.words(q.s .. (q.ty == gun.ty and "  (EN MANO)" or ""), x, y, c, 1, 24)
+            hud.words(q.n, r, y, c, 1, 24, "der")
+            y = y + step
+        end
+        if #ammo > 0 then
+            draw.filled_rect(x, y + 12, r - x, 1, 0x80E0E0E0)
+            y = y + 24
+            for _, q in ipairs(ammo) do
+                hud.words(q.s, x, y, hud.WHITE, 0.75, 22)
+                hud.words(q.n, r, y, hud.WHITE, 0.75, 22, "der")
+                y = y + step
+            end
+        end
+        local q = list[bag.open]
+        hud.words((q and q.heal and "X  CURARSE" or "X  USAR ARMA") .. "      TRIANGULO  CERRAR", x, y + 18, hud.WHITE, 0.7, 20)
     end
     function C.items(down)                          -- cada cuadro
         C.near, C.seen = nil, nil
@@ -2656,11 +2855,12 @@ C.bag_setup = function()
         local ty = gun.ty
         if gun.ok and ty and bag.size[ty] then
             local rest, a = spare(ty), 1
-            local s = C.loading and "RECARGANDO" or tostring(bag.mag[ty]) .. (rest < math.huge and "  |  " .. floor(rest) or "")
+            local s = C.loading and "RECARGANDO" or tostring(bag.mag[ty]) .. ("  |  " .. floor(rest))
             local c = bag.mag[ty] <= 0 and not C.loading and hud.AMBER or hud.WHITE
-            hud.words(s, 1880 - #s * 13, 988, c, a, 28)
+            hud.words(s, 1880, 988, c, a, 28, "der")
         end
-        if #bag.heal > 0 then local s = "CURAS  " .. #bag.heal hud.words(s, 1880 - #s * 11, 1026, hud.WHITE, 0.8, 22) end
+        if #bag.heal > 0 then local s = "CURAS  " .. #bag.heal hud.words(s, 1880, 1026, hud.WHITE, 0.8, 22, "der") end
+        if bag.open and gun.list then panel() return end
         if C.hold then return end
         for _, e in ipairs(C.seen or {}) do
             local x, y = spot(e)
@@ -2701,6 +2901,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
         try("vida", life_step)
         try("control", control)
         try("puertas", C.doors)
+        try("paso", C.gait)
         if C.n % 5 == 1 then try("zona", C.stay) end
         try("pensar", think)
     end
@@ -2724,7 +2925,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 25. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 26. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         local now = os.clock()
