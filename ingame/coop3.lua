@@ -708,7 +708,7 @@ local function pick_image()                     -- izquierda y derecha del segun
     local down = b & ~held
     held = b
     local k = (down & B.RIGHT ~= 0 and 1 or 0) - (down & B.LEFT ~= 0 and 1 or 0)
-    if k ~= 0 then C.mode = (C.mode - 1 + k) % C.modes + 1 log.info("imagen " .. C.mode) end
+    if k ~= 0 then C.mode, C.shown = (C.mode - 1 + k) % C.modes + 1, C.n log.info("imagen " .. C.mode) end
 end
 local last, stuck, manual = nil, 0, false
 local function control()
@@ -986,7 +986,7 @@ local function split(on, menu)
         if not cam.on or C.n % 60 == 0 then try("interfaces", interfaces) end
         if cam.tone and C.n % 10 == 0 then try("tonos", follow, cam.tone[1], cam.tone[2]) end
         if not cam.on then
-            cam.on, C.view = true, 0.5
+            cam.on, C.view, cam.since = true, 0.5, C.n
             cam.ro:call("set_Region", rect(0.5, 0, 1, 1))
             cam.go:call("set_DrawSelf", true)
             log.info("pantalla dividida, imagen " .. C.mode .. ": " .. MODES[C.mode][1])
@@ -1649,53 +1649,56 @@ end
 ---------------------------------------------------------------- punteria del jugador 1
 -- El juego no deja apuntar cuando el jugador tiene delante a un companero: tira un rayo desde la camara y, si toca un
 -- objeto con AimCandidate marcado "no apuntar", baja el arma. Al jugador 2 se le saca esa marca y a los demas no.
-local aim = { logs = 0 }
-local HOLD = 64                                 -- InputDefine.Kind.HOLD
-local IS_ON = sdk.find_type_definition(N .. "InputSystem"):get_method("isOn(" .. N .. "InputDefine.Kind)")
-local function told_aim(s) if aim.logs < 30 then aim.logs = aim.logs + 1 log.info(s) end end
-local function unmark(c, how)
-    if not c or c:call("get_IsForbidAim") ~= true then return false end
-    c:call("set_IsForbidAim", false)
-    told_aim("el jugador 2 ya no le baja el arma al jugador 1: " .. how)
-    return true
-end
-local function let_aim()                        -- cada 5 cuadros
-    local g1, g2 = C.p1:call("get_GameObject"), C.p2:call("get_GameObject")
-    unmark(comp(g2, N .. "AimCandidate"), "marca propia")
-    local f = obj(C.p1:call("get_ForbidAimController"))
-    local no = f ~= nil and f:call("get_IsForbid") == true
-    local a, b = g1:call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
-    if no then
-        local w = obj(f:get_field("ForbitCheckAim"))
-        local t = w and obj(w:call("get_TargetGameObject"))
-        local mine = false
-        if t then
-            local up = t:call("get_Transform")
-            for _ = 1, 8 do                     -- la marca puede estar en una parte del cuerpo
-                if not up then break end
-                if addr(up:call("get_GameObject")) == addr(g2) then mine = true break end
-                up = obj(up:call("get_Parent"))
-            end
-        end
-        if mine then unmark(obj(w:call("get_TargetAimCandidate")), "marca en una parte del cuerpo") end
-        if not aim.no then told_aim(string.format("el juego no deja apuntar al jugador 1: delante tiene %s, es el jugador 2 %s, distancia %.1f m",
-            t and tostring(t:call("get_Name")) or "?", tostring(mine), sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2))) end
+local let_aim
+do
+    local aim = { logs = 0 }
+    local HOLD = 64                                 -- InputDefine.Kind.HOLD
+    local IS_ON = sdk.find_type_definition(N .. "InputSystem"):get_method("isOn(" .. N .. "InputDefine.Kind)")
+    local function told_aim(s) if aim.logs < 30 then aim.logs = aim.logs + 1 log.info(s) end end
+    local function unmark(c, how)
+        if not c or c:call("get_IsForbidAim") ~= true then return false end
+        c:call("set_IsForbidAim", false)
+        told_aim("el jugador 2 ya no le baja el arma al jugador 1: " .. how)
+        return true
     end
-    aim.no = no
-    -- si aprieta L2 y no apunta, se anota por que
-    local press = IS_ON ~= nil and IS_ON:call(nil, HOLD) == true
-    aim.wait = press and C.p1:call("get_IsHold") ~= true and (aim.wait or 0) + 1 or 0
-    if aim.wait == 8 then
-        local eq = obj(C.p1:call("get_Equipment"))
-        told_aim(string.format("L2 del jugador 1 sin apuntar: arma %s, puede apuntar %s, prohibido %s, cambia de arma %s, atrapado %s, jugador 2 a %.1f m", tostring(C.p1:call("get_EquipWeaponType")),
-            tostring(eq and eq:call("get_EnabledHoldMainWeapon")), tostring(no), tostring(C.p1:call("get_IsChangeWeapon")), tostring(C.p1:call("get_IsJack")), sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2)))
+    function let_aim()                        -- cada 5 cuadros
+        local g1, g2 = C.p1:call("get_GameObject"), C.p2:call("get_GameObject")
+        unmark(comp(g2, N .. "AimCandidate"), "marca propia")
+        local f = obj(C.p1:call("get_ForbidAimController"))
+        local no = f ~= nil and f:call("get_IsForbid") == true
+        local a, b = g1:call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
+        if no then
+            local w = obj(f:get_field("ForbitCheckAim"))
+            local t = w and obj(w:call("get_TargetGameObject"))
+            local mine = false
+            if t then
+                local up = t:call("get_Transform")
+                for _ = 1, 8 do                     -- la marca puede estar en una parte del cuerpo
+                    if not up then break end
+                    if addr(up:call("get_GameObject")) == addr(g2) then mine = true break end
+                    up = obj(up:call("get_Parent"))
+                end
+            end
+            if mine then unmark(obj(w:call("get_TargetAimCandidate")), "marca en una parte del cuerpo") end
+            if not aim.no then told_aim(string.format("el juego no deja apuntar al jugador 1: delante tiene %s, es el jugador 2 %s, distancia %.1f m",
+                t and tostring(t:call("get_Name")) or "?", tostring(mine), sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2))) end
+        end
+        aim.no = no
+        -- si aprieta L2 y no apunta, se anota por que
+        local press = IS_ON ~= nil and IS_ON:call(nil, HOLD) == true
+        aim.wait = press and C.p1:call("get_IsHold") ~= true and (aim.wait or 0) + 1 or 0
+        if aim.wait == 8 then
+            local eq = obj(C.p1:call("get_Equipment"))
+            told_aim(string.format("L2 del jugador 1 sin apuntar: arma %s, puede apuntar %s, prohibido %s, cambia de arma %s, atrapado %s, jugador 2 a %.1f m", tostring(C.p1:call("get_EquipWeaponType")),
+                tostring(eq and eq:call("get_EnabledHoldMainWeapon")), tostring(no), tostring(C.p1:call("get_IsChangeWeapon")), tostring(C.p1:call("get_IsJack")), sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2)))
+        end
     end
 end
 
 ---------------------------------------------------------------- vida del jugador 2
 -- El juego nunca le baja la vida a un acompanante: los golpes solo le mueven el cuerpo. La vida se lleva aca, con el dano
 -- que trae cada golpe, y la del juego queda siempre llena para que ningun ataque lo mate ni termine la partida.
-local FALL_HP, RAISE, ALONE, SAFE = 100, 240, 2400, 120     -- vida del juego mientras esta caido; cuadros para levantarlo, para pararse solo y sin dano al pararse
+local FALL_HP, RAISE, ALONE, SAFE = 100, 150, 2400, 120     -- vida del juego mientras esta caido; cuadros para levantarlo, para pararse solo y sin dano al pararse
 local life = { hit = 0, logs = 0 }
 C.life = life
 local function told_life(s) if life.logs < 40 then life.logs = life.logs + 1 log.info(s) end end
@@ -1761,8 +1764,14 @@ local function life_step()                      -- cada cuadro
     life.heal = h1
     if C.down then
         local a, b = C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
-        local close = h1 > 0 and abs(a.y - b.y) < 1.5 and (a.x - b.x) ^ 2 + (a.z - b.z) ^ 2 < 1.8 ^ 2 and C.p1:call("get_IsJack") ~= true
-        life.raise = close and life.raise + 1 or max(0, life.raise - 1)
+        life.away = sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2)
+        life.close = h1 > 0 and abs(a.y - b.y) < 1.5 and life.away < 2.2
+        -- si un zombi agarra al jugador 1 mientras lo levanta, el avance espera; solo se pierde, despacio, si se aleja
+        local held = C.p1:call("get_IsJack") == true
+        if life.close and not held then life.raise = life.raise + 1
+        elseif not life.close then life.raise = max(0, life.raise - 0.5) end
+        if life.held ~= held and life.close then told_life(string.format("levantando al jugador 2: %d de %d, jugador 1 atrapado %s", floor(life.raise), RAISE, tostring(held))) end
+        life.held = held
         local alone = C.n - C.down > ALONE
         if life.raise >= RAISE or alone then
             life.now, life.safe, C.down = floor(life.full * (alone and 0.3 or 0.5)), C.n + SAFE, nil
@@ -1772,15 +1781,64 @@ local function life_step()                      -- cada cuadro
     life.base = C.down and min(FALL_HP, life.full) or life.full
     if h:call("get_CurrentHitPoint") ~= life.base then h:call("set_CurrentHitPoint", life.base) end
 end
-local function life_draw()                      -- barra debajo del nombre, en su mitad de la pantalla
-    if not life.now or not C.p2 or C.menu then return end
-    local k = life.now / life.full
-    draw.filled_rect(984, 58, 244, 14, 0xA0000000)
-    if k > 0 then draw.filled_rect(986, 60, 240 * k, 10, k > 0.6 and 0xFF40C040 or k > 0.3 and 0xFF30B0F0 or 0xFF3030E0) end
-    if not C.down then return end
-    draw.text((NAMES[C.type2] or "J2") .. " cayo: acercate con el jugador 1", 1200, 600, 0xFF6060FF)
-    draw.filled_rect(1280, 640, 304, 14, 0xA0000000)
-    draw.filled_rect(1282, 642, 300 * min(1, life.raise / RAISE), 10, 0xFF60FF60)
+-- Lo que se ve encima del juego: abajo a la izquierda de cada mitad, el nombre y una barra fina que se apaga si no pasa nada.
+local hud = {}
+do                                              -- aparte: Lua admite 200 locales por bloque
+    local bars = { {}, {} }
+    local WHITE, AMBER, RED = 0xE0E0E0, 0x3CB4E6, 0x3838D8     -- azul, verde, rojo
+    local function tone(c, a) return floor(max(0, min(1, a)) * 255) << 24 | c end
+    local function words(s, x, y, c, a, px, mid)    -- texto con sombra; mid: centrado en x
+        imgui.push_font_size(px)
+        if mid then x = x - imgui.calc_text_size(s).x / 2 end
+        draw.text(s, x + 2, y + 2, tone(0, a * 0.8))
+        draw.text(s, x, y, tone(c, a))
+        imgui.pop_font_size()
+    end
+    local function gauge(x, y, w, h, k, c, a)
+        draw.filled_rect(x - 2, y - 2, w + 4, h + 4, tone(0, a * 0.65))
+        if k > 0 then draw.filled_rect(x, y, w * min(1, k), h, tone(c, a)) end
+    end
+    local function plate(i, x, name, k)
+        local b = bars[i]
+        if not b.k or abs(b.k - k) > 0.001 then
+            if b.k and k < b.k then b.hurt = 1 end
+            b.k, b.idle = k, 0
+        end
+        b.idle = b.idle + 1
+        b.trail = max(k, (b.trail or k) - 0.006)    -- lo recien perdido queda marcado un momento
+        b.hurt = max(0, (b.hurt or 0) - 0.05)
+        local want = k > 0.6 and b.idle > 300 and 0.3 or 1
+        b.a = (b.a or 1) + (want - (b.a or 1)) * 0.1
+        local c = k > 0.6 and WHITE or k > 0.3 and AMBER or RED
+        words(name, x, 988, WHITE, b.a, 26)
+        gauge(x, 1024, 220, 6, k, c, b.a)
+        if b.trail > k then draw.filled_rect(x + 220 * k, 1024, 220 * (min(1, b.trail) - k), 6, tone(RED, b.a * 0.7)) end
+    end
+    local function life_draw(name1, name2)
+        if not life.now or not C.p2 or C.menu then return end
+        local h1 = obj(C.p1 and C.p1:call("get_HitPointController"))
+        local full1 = h1 and h1:call("get_DefaultHitPoint") or 0
+        if full1 > 0 then plate(1, 48, name1, h1:call("get_CurrentHitPoint") / full1) end
+        plate(2, 1008, name2, life.now / life.full)
+        if bars[2].hurt > 0 then draw.filled_rect(960, 0, 960, 1080, tone(0x101090, bars[2].hurt * 0.25)) end
+        if not C.down then return end
+        local k = life.raise / RAISE
+        draw.filled_rect(960, 0, 960, 1080, tone(0x080830, 0.45))
+        words("FUERA DE COMBATE", 1440, 470, RED, 1, 44, true)
+        words(k > 0 and name1 .. " te levanta" or name1 .. " tiene que venir a tu lado", 1440, 530, WHITE, 0.9, 26, true)
+        gauge(1290, 578, 300, 6, k, WHITE, 1)
+        -- en la mitad del jugador 1, que es quien lo puede levantar
+        words(life.close and "LEVANTANDO A " .. name2 or string.format("%s FUERA DE COMBATE  %d m", name2, floor((life.away or 0) + 0.5)), 480, 150, life.close and WHITE or RED, 1, 28, true)
+        if k > 0 or life.close then gauge(330, 192, 300, 6, k, WHITE, 1) end
+    end
+    local function cross()                          -- mira del jugador 2, en el centro de su mitad
+        for _, m in ipairs({ { 1, 0 }, { 0, 0xF0F0F0 } }) do
+            local o, c = m[1], tone(m[2], m[1] == 1 and 0.6 or 0.9)
+            draw.filled_rect(1424 - o, 539 - o, 10 + 2 * o, 2 + 2 * o, c) draw.filled_rect(1446 - o, 539 - o, 10 + 2 * o, 2 + 2 * o, c)
+            draw.filled_rect(1439 - o, 524 - o, 2 + 2 * o, 10 + 2 * o, c) draw.filled_rect(1439 - o, 546 - o, 2 + 2 * o, 10 + 2 * o, c)
+        end
+    end
+    hud.life, hud.cross, hud.words, hud.AMBER, hud.WHITE = life_draw, cross, words, AMBER, WHITE
 end
 
 ---------------------------------------------------------------- cada cuadro
@@ -1841,16 +1899,18 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 17. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 18. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))
     end
     if not cam.on then return end
-    imgui.push_font_size(26)
-    draw.text("J1", 24, 24, 0xFFFFFFFF)
-    draw.text("J2  " .. (NAMES[C.type2] or "") .. "  imagen " .. MODES[C.mode][1] .. (C.pad and "" or "  (falta el segundo control)"), 984, 24, 0xFF60FF60)
-    life_draw()
-    if C.hold and not C.menu then draw.text("+", 1432, 524, 0xFFFFFFFF) end
-    imgui.pop_font_size()
+    if not cam.since or C.n - cam.since < 12 then return end   -- al dividir, el dibujo tarda unos cuadros en acomodarse a las mitades
+    try("interfaz", function()
+        local ty = C.p1 and C.p1:call("get_SurvivorType")
+        hud.life((NAMES[ty] or "Jugador 1"):upper(), (NAMES[C.type2] or "Jugador 2"):upper())
+        if not C.pad then hud.words("Falta el segundo control", 1440, 60, hud.AMBER, 1, 28, true)
+        elseif C.shown and C.n - C.shown < 150 then hud.words("Imagen " .. MODES[C.mode][1], 1440, 60, hud.WHITE, 0.8, 26, true) end
+        if C.hold and not C.menu then hud.cross() end
+    end)
 end)
