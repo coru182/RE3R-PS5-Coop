@@ -256,10 +256,15 @@ local function insist()                         -- despues: si el juego no llego
     if not C.ord then return end
     C.had, C.did = C.ord:get_field(PET), C.ord:get_field(PRE)
     if C.had ~= C.order then C.ord:set_field(PET, C.order) end
-    -- La animacion de disparo rechaza la orden de atacar hasta que se puede volver a tirar: eso marca la cadencia del arma.
-    -- Si el juego la rechazo, se respeta.
-    if C.act == ATTACK and C.did == 0 then C.refused = (C.refused or 0) + 1
-    elseif C.did ~= C.act then C.ord:set_field(PRE, C.act) end
+    -- La animacion de disparo prohibe volver a atacar hasta que se puede tirar de nuevo: eso marca la cadencia del arma. Las
+    -- prohibiciones se suman cuadro a cuadro y las borra el paso que decide la orden, que con la inteligencia apagada no
+    -- corre para este personaje: hay que respetarlas y borrarlas aca.
+    local bits = C.ord:call("get_PrecedeBits")
+    local no = bits and bits:call("get_Inhibit") or 0
+    local act = C.act
+    if act & no ~= 0 then act = 0 C.refused = (C.refused or 0) + 1 end
+    if no ~= 0 then bits:call("set_Inhibit", 0) end
+    if C.did ~= act then C.ord:set_field(PRE, act) end
 end
 local prev = 0
 local gun = { t = 0, list = nil, k = 0, shots = 0 }
@@ -355,18 +360,21 @@ local function gaze()                           -- la orden de mirar a un punto 
     w = w and obj(w:get_field("WorkList"))
     return w and w:call("get_Count") > 0 and obj(w:call("get_Item", 0)) or nil
 end
-local function pose()                           -- para el informe: que animaciones usa mientras apunta
+local function moves()                          -- las animaciones que manda cada capa del cuerpo
     local m, names = obj(C.p2:call("get_Motion")), {}
     for i = 0, m and min(7, m:call("getLayerCount") - 1) or -1 do
         local l = obj(m:call("getLayer", i))
         local n = l and obj(l:call("get_HighestWeightMotionNode"))
         if n then names[#names + 1] = i .. ":" .. tostring(n:call("get_MotionName")) end
     end
+    return table.concat(names, " ")
+end
+local function pose()                           -- para el informe: como sostiene el arma mientras apunta
     local bank = C.p2:call("get_TargetBankController")
     bank = obj(bank) and bank:call("get_CurrentTargetBankType") or bank
     local w = gaze()
     if w then log.info(string.format("mirada: activa %s, fuerza %s", tostring(w:call("get_IsActiveLookAt")), tostring(w:call("get_WorkBlendRate")))) end
-    log.info(string.format("apuntando: agarre %s, cano %s, mano izquierda a %s, movimientos %s, grupo %s", GRIP[gun.arm:get_field("EnableUnique0Equiped") == true], tostring(straight()), tostring(off_hand()), table.concat(names, " "), tostring(bank)))
+    log.info(string.format("apuntando: agarre %s, cano %s, mano izquierda a %s, movimientos %s, grupo %s", GRIP[gun.arm:get_field("EnableUnique0Equiped") == true], tostring(straight()), tostring(off_hand()), moves(), tostring(bank)))
 end
 local function grip_step()
     if not gun.ok or not gun.arm then return end
@@ -538,6 +546,7 @@ local function trigger(b, down)
             log.info(string.format("rafaga: %d tiros en %d cuadros, el juego freno %d", gun.shots - gun.base, C.n - gun.since, (C.refused or 0) - (gun.ref or 0)))
         end
         gun.since = nil
+        if (gun.tries or 0) < 5 then gun.mine = nil end     -- la proxima vez se le vuelve a dar lugar a su propia animacion
         return
     end
     if not gun.since then
@@ -550,6 +559,7 @@ local function trigger(b, down)
         end
     end
     if C.p2:call("get_IsJack") == true then return end
+    if C.n - gun.since == 5 and (C.nq or 0) < 6 then C.nq = (C.nq or 0) + 1 log.info("a los 5 cuadros de disparar, movimientos " .. moves()) end
     if gun.shots > gun.base and not gun.mine then
         if not gun.natural then gun.natural = true log.info("dispara con su propia animacion") end
         if gun.cat == RIFLE then burst() end
@@ -559,7 +569,10 @@ local function trigger(b, down)
     local wait = gun.mine and 0 or 20
     local gap = gun.cat == RIFLE and 7 or 18
     if C.n - gun.since >= wait and C.n - (gun.asked or 0) >= gap and (gun.cat == RIFLE or gun.since ~= gun.used) then
-        if not gun.mine then gun.mine = true log.info("con la orden sola no dispara: se lo pido al arma") end
+        if not gun.mine then
+            gun.mine, gun.tries = true, (gun.tries or 0) + 1
+            log.info("con la orden sola no dispara: se lo pido al arma")
+        end
         gun.asked, gun.used = C.n, gun.since
         C.p2:call("get_Equipment"):call("requestFire")
     end
@@ -1054,20 +1067,27 @@ end
 -- por una pared. Con la pantalla dividida se escucha desde un punto entre las dos camaras, sin alejarse mucho de la 1.
 local EAR = N .. "SoundListenerController"
 local AWAY = 3                                  -- metros, como maximo
-local ear = { x = 0, y = 0, z = 0 }
-local function find_ear()
-    local sc = native("get_CurrentScene")
-    local all = sc and sc:call("findComponents(System.Type)", sdk.typeof(EAR))
-    local e = all and all:get_elements()[1]
-    local go = e and e:call("get_GameObject")
-    local main = main_camera()
-    ear.tr = nil
-    if not go or not main or addr(go) == addr(main) or e:get_type_definition():get_full_name() ~= EAR then
-        if not ear.told then ear.told = true log.info("oido: no encuentro un lugar de escucha propio, no lo muevo") end
-        return
+local ear = { list = {}, x = 0, y = 0, z = 0 }
+local function find_ears()                      -- hay varios componentes de estos y no se sabe cual manda: se mueven todos
+    local sc, main = native("get_CurrentScene"), main_camera()
+    local all, old = sc and sc:call("findComponents(System.Type)", sdk.typeof(EAR)), {}
+    for _, e in ipairs(ear.list) do old[e.id] = e end
+    ear.list = {}
+    for _, c in ipairs(all and main and all:get_elements() or {}) do
+        local go = c:get_type_definition():get_full_name() == EAR and c:call("get_GameObject")
+        if go and addr(go) ~= addr(main) then
+            local e = old[addr(c)] or { id = addr(c), go = go:add_ref(), tr = go:call("get_Transform"):add_ref(), x = 0, y = 0, z = 0 }
+            ear.list[#ear.list + 1] = e
+            if not old[e.id] and (ear.names or 0) < 9 then
+                ear.names = (ear.names or 0) + 1
+                local w = c:get_field("Listener")
+                local p = e.tr:call("get_Position")
+                log.info(string.format("oido %d: %s, tipo %s, escucha %s, lugar %.1f %.1f %.1f, activo %s", #ear.list, tostring(go:call("get_Name")), tostring(c:get_field("ListenerType")),
+                    tostring(w and w:call("getListenerIndex") or nil), p.x, p.y, p.z, tostring(c:call("get_Enabled"))))
+            end
+        end
     end
-    ear.go, ear.tr = go:add_ref(), go:call("get_Transform"):add_ref()
-    if not ear.ok then ear.ok = true log.info("oido: " .. #all:get_elements() .. " lugar de escucha, tipo " .. tostring(e:get_field("ListenerType"))) end
+    if #ear.list == 0 and not ear.told then ear.told = true log.info("oido: no encuentro un lugar de escucha propio, no lo muevo") end
 end
 local function shift(ax, ay, az, bx, by, bz)     -- desde a hacia b: la mitad del camino, con un tope
     local x, y, z = bx - ax, by - ay, bz - az
@@ -1075,26 +1095,87 @@ local function shift(ax, ay, az, bx, by, bz)     -- desde a hacia b: la mitad de
     local k = d > 0 and min(0.5, AWAY / d) or 0
     return x * k, y * k, z * k
 end
-local function listen()
-    if not cam.on or not C.view2 or not C.p2 then ear.last, ear.tr, ear.x, ear.y, ear.z = nil, nil, 0, 0, 0 return end
-    if C.n % 120 == 0 or not ear.tr and C.n % 15 == 0 then find_ear() end
-    if not ear.tr then return end
-    if ear.go:call("get_Valid") ~= true then ear.tr, ear.last = nil, nil return end
-    local p, v = ear.tr:call("get_Position"), C.view2
-    local base = { x = p.x, y = p.y, z = p.z }
+local function hear(e, v)
+    local p = e.tr:call("get_Position")
+    local base, l = { x = p.x, y = p.y, z = p.z }, e.last
     -- si el juego no lo movio en este cuadro, lo que se lee es lo que se puso en el anterior
-    local l = ear.last
     if l and abs(l.x - p.x) + abs(l.y - p.y) + abs(l.z - p.z) < 1e-3 then base = l.base end
     local x, y, z = shift(base.x, base.y, base.z, v.x, v.y, v.z)
-    ear.x, ear.y, ear.z = ear.x + (x - ear.x) * 0.1, ear.y + (y - ear.y) * 0.1, ear.z + (z - ear.z) * 0.1
-    local q = { x = base.x + ear.x, y = base.y + ear.y, z = base.z + ear.z, base = base }
-    ear.tr:call("set_Position", Vector3f.new(q.x, q.y, q.z))
-    ear.last = q
-    if gun.shots ~= ear.shots and (ear.logs or 0) < 25 and C.n - (ear.at or -99) > 30 and gun.arm then
+    e.x, e.y, e.z = e.x + (x - e.x) * 0.1, e.y + (y - e.y) * 0.1, e.z + (z - e.z) * 0.1
+    e.last = { x = base.x + e.x, y = base.y + e.y, z = base.z + e.z, base = base }
+    e.tr:call("set_Position", Vector3f.new(e.last.x, e.last.y, e.last.z))
+end
+local function listen()
+    if not cam.on or not C.view2 or not C.p2 then ear.list = {} return end
+    if C.n % 120 == 0 or #ear.list == 0 and C.n % 15 == 0 then find_ears() end
+    for i = #ear.list, 1, -1 do
+        local e = ear.list[i]
+        if e.go:call("get_Valid") == true then hear(e, C.view2) else table.remove(ear.list, i) end
+    end
+    if #ear.list > 0 and gun.shots ~= ear.shots and (ear.logs or 0) < 12 and C.n - (ear.at or -99) > 30 and gun.arm then
         ear.shots, ear.at, ear.logs = gun.shots, C.n, (ear.logs or 0) + 1
         local g = gun.arm:call("get_GameObject"):call("get_Transform"):call("get_Position")
-        local function dist(o) return sqrt((g.x - o.x) ^ 2 + (g.y - o.y) ^ 2 + (g.z - o.z) ^ 2) end
-        log.info(string.format("oido: el arma del jugador 2 suena a %.1f m, desde la camara 1 serian %.1f", dist(q), dist(base)))
+        local d = {}
+        for i, e in ipairs(ear.list) do d[i] = string.format("%.1f", sqrt((g.x - e.last.x) ^ 2 + (g.y - e.last.y) ^ 2 + (g.z - e.last.z) ^ 2)) end
+        log.info("oido: el arma del jugador 2 suena a " .. table.concat(d, ", ") .. " m")
+    end
+end
+
+---------------------------------------------------------------- sonido de las armas
+-- Las animaciones traen los sonidos del arma y WwiseWeaponMotionSequence los hace sonar en el arma principal, pero siempre en la
+-- del jugador 1: getMainWeaponForMotionSequence no mira de quien es la animacion. Mientras corre el paso del jugador 2 se le
+-- contesta con el arma del jugador 2.
+local SEQ, FSM = N .. "WwiseWeaponMotionSequence", N .. "WwiseWeaponMotionFsmTrigger"
+local voice = { asked = 0 }
+local function mine() return gun.ok and gun.arm and alive(gun.arm) and gun.arm or nil end
+sdk.hook(sdk.find_type_definition(SEQ):get_method("lateUpdate"), function(args)
+    local id = thread.get_id()
+    if voice.seq and sdk.to_int64(args[2]) == voice.seq then voice.who = id elseif voice.who == id then voice.who = nil end
+end, function(ret)
+    if voice.who == thread.get_id() then voice.who = nil end
+    return ret
+end)
+sdk.hook(sdk.find_type_definition(N .. "EquipmentManager"):get_method("getMainWeaponForMotionSequence"), nil, function(ret)
+    if not voice.who or voice.who ~= thread.get_id() then return ret end
+    voice.asked = voice.asked + 1
+    local a = mine()
+    if voice.asked <= 12 then log.info("sonido de la animacion del jugador 2, cuadro " .. C.n .. ", con su arma " .. tostring(a ~= nil)) end
+    return sdk.to_ptr(a and addr(a:call("get_GameObject")) or 0)
+end)
+sdk.hook(sdk.find_type_definition(FSM):get_method("getWeaponWwiseContainer"), function(args)
+    thread.get_hook_storage().fsm = voice.fsm and sdk.to_int64(args[2]) == voice.fsm
+end, function(ret)
+    if not thread.get_hook_storage().fsm then return ret end
+    local a = mine()
+    return sdk.to_ptr(a and addr(a:call("get_ContainerApp")) or 0)
+end)
+local function noises(go)                       -- para el informe: que componentes de sonido tiene un objeto
+    local t, all = {}, go:call("get_Components")
+    for _, c in ipairs(all and all:get_elements() or {}) do
+        local n = c:get_type_definition():get_full_name()
+        if n:find("Wwise") then t[#t + 1] = n:match("[^.]+$") end
+    end
+    return table.concat(t, " ")
+end
+local function voices()                         -- una vez por segundo: de quien es cada componente
+    if not C.p2 or not C.p1 or C.p2:call("get_isStarted") ~= true then voice.seq, voice.fsm = nil, nil return end
+    local go = C.p2:call("get_GameObject")
+    local s, f = comp(go, SEQ), comp(go, FSM)
+    if voice.id ~= addr(go) then
+        voice.id = addr(go)
+        local a = C.p1:call("get_GameObject")
+        log.info("sonido, jugador 1: " .. noises(a))
+        log.info("sonido, jugador 2: " .. noises(go))
+        if not s and comp(a, SEQ) then
+            s = go:call("createComponent(System.Type)", sdk.typeof(SEQ))
+            log.info("el jugador 2 no tenia el sonido de las animaciones del arma: agregado " .. tostring(s ~= nil))
+        end
+    end
+    voice.seq, voice.fsm = s and addr(s), f and addr(f)
+    local w = mine()
+    if w and voice.arm ~= addr(w) then
+        voice.arm = addr(w)
+        log.info("sonido, arma del jugador 2: " .. noises(w:call("get_GameObject")) .. ", caja de sonidos " .. tostring(w:call("get_ContainerApp") ~= nil))
     end
 end
 
@@ -1116,6 +1197,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
         if C.p2 and not alive(C.p2) then
             log.info("el jugador 2 ya no esta")
             C.p2, C.ctrl, C.ord, C.tr2, C.ord_addr = nil, nil, nil, nil, nil
+            voice.seq, voice.fsm = nil, nil
             spawn = { stage = "elegir", t = 0 }
             C.warned, C.armed, C.left, C.auto_set = nil, nil, nil, nil
             gun = { t = 0, k = 0, shots = 0 }
@@ -1142,11 +1224,12 @@ re.on_application_entry("LateUpdateBehavior", function()
     try("oido", listen)
     if C.p2 and C.p1 and ready >= 16 then
         if C.n % 60 == 0 then try("pies", feet) end
+        if C.n % 60 == 30 then try("sonido", voices) end
         try("medir pies", measure_feet)
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 11. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 12. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))
