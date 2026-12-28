@@ -934,7 +934,282 @@ local function interfaces()                     -- el juego reparte su interfaz 
     end
     if k > 0 and (C.ni or 0) < 10 then C.ni = (C.ni or 0) + 1 log.info("interfaces pasadas a la mitad del jugador 1: " .. k) end
 end
+---------------------------------------------------------------- forma de la interfaz
+-- El motor ajusta cada interfaz al tamano de toda la salida, no a la parte que se dibuja: en media pantalla todo sale a la
+-- mitad de ancho. Cada via.gui.GUI guarda las escalas de cada forma de ajustar en dos tablas (las llena 0x2711d40) y aca se
+-- corrigen. Los puntos de anclaje no se tocan: lo que cuelga de una esquina sigue en esa esquina.
+local function shape_setup()     -- en una funcion aparte: Lua admite 200 locales por funcion
+    local FITTED, FIT, SAFE, ANCHORS = 0x80, 0x90, 0x130, 0x1D0     -- via.gui.GUI: tamano de la salida, escalas, escalas del area segura, anclajes
+    local NODE_ALL, NODE_DIRTY, CHILD, NEXT = 0x4C, 0x4E, 0x118, 0x38       -- via.gui.PlayObject
+    local VIEW_TYPE, VIEW_SIZE = 0x1D8, 0x1E0       -- via.gui.View: 0 = pantalla, 1 = en el mundo; tamano para el que se diseno
+    local BIG, SMALL = 0.72, 0.5                    -- alto que se conserva: comodo, y el que siempre entra
+    local FULL = { "Filter", "Fade", "Pillar", "Eyelid", "Danger", "Blood", "Background", "Movie" }     -- cubren toda la pantalla: se dejan
+    local hud = { list = {}, order = {}, at = 0, logged = 0, seen = {}, nodes = {} }
+    local function node(o, at)
+        local q = o:read_qword(at)
+        return q ~= 0 and sdk.to_managed_object(sdk.to_ptr(q)) or nil
+    end
+    local function is(o, t) return o:get_type_definition():is_a(t) end
+    local function dirty(o, left)                   -- el mismo recorrido que hace el motor despues de llenar las tablas
+        o:write_byte(NODE_DIRTY, o:read_byte(NODE_DIRTY) | 1)
+        local c = is(o, "via.gui.Control") and node(o, CHILD)
+        while c and left > 0 do
+            left = left - 1
+            if c:read_byte(NODE_ALL) & 8 ~= 0 then left = dirty(c, left) end
+            c = node(c, NEXT)
+        end
+        return left
+    end
+    local function on_screen(g)
+        if g:call("get_Valid") ~= true or g:call("get_Ready") ~= true then return end
+        local v = g:call("get_View")
+        if v and v:read_dword(VIEW_TYPE) == 0 and v:read_float(VIEW_SIZE) > 1 then return v end
+    end
+    local function name_of(g)
+        local go = g:call("get_GameObject")
+        return go and tostring(go:call("get_Name")) or "?"
+    end
+    local function factor(i, k)                     -- 0 a 2 estiran a proposito; 3 a 5 entran justo, 6 a 8 cubren, 9 mantiene los pixeles
+        if i < 3 then return 1, 1 elseif i >= 6 and i < 9 then return 2, 1 end
+        return 2 * k, k
+    end
+    local function measure(h, v)                    -- con el tamano comodo, algo se iria de la pantalla?
+        local g, w = h.g, v:read_float(VIEW_SIZE)
+        local notes, wide, left = {}, false, 120
+        local function walk(o, anchor, depth)
+            local c = node(o, CHILD)
+            while c and left > 0 do
+                left = left - 1
+                if is(c, "via.gui.TransformObject") then
+                    local a = anchor
+                    if c:call("get_ResolutionAdjust") == true then
+                        local n = c:call("get_ResAdjustAnchor")
+                        if not a and n >= 0 and n <= 8 then a = g:read_float(ANCHORS + n * 16) end
+                        if #notes < 6 then
+                            local p = c:call("get_Position")
+                            notes[#notes + 1] = string.format("%s:%d/%d/%d@%.0f,%.0f", tostring(c:call("get_Name")), c:call("get_ResAdjustCondition"), c:call("get_ResAdjustScale"), n, p.x, p.y)
+                        end
+                    elseif depth == 1 and #notes < 6 then
+                        local p = c:call("get_Position")
+                        notes[#notes + 1] = string.format("%s:sin ajuste@%.0f,%.0f", tostring(c:call("get_Name")), p.x, p.y)
+                    end
+                    if a then
+                        local x = c:call("get_GlobalPosition").x
+                        local to = a + (x - a) * 2 * BIG
+                        if x > 0 and x < w and (to < w * 0.02 and x > w * 0.02 or to > w * 0.98 and x < w * 0.98) then wide = true end
+                    end
+                    if depth < 5 and is(c, "via.gui.Control") then walk(c, a, depth + 1) end
+                end
+                c = node(c, NEXT)
+            end
+        end
+        walk(v, nil, 1)
+        h.k = wide and SMALL or BIG
+        return notes
+    end
+    local function sane(g, v)                       -- las tablas tienen que ser las esperadas; si no, no se escribe nada
+        local w, t = v:read_float(VIEW_SIZE), v:read_float(VIEW_SIZE + 4)
+        local ow, ot = g:read_float(FITTED), g:read_float(FITTED + 4)
+        if not (ow >= 320 and ow <= 16384 and ot >= 200 and ot <= 16384 and w <= 16384 and t > 1 and t <= 16384) then return false end
+        for _, m in ipairs({ { FIT + 144, w / ow }, { FIT + 148, t / ot }, { ANCHORS + 128, w }, { ANCHORS + 132, t }, { ANCHORS + 64, w / 2 } }) do
+            if not (abs(g:read_float(m[1]) - m[2]) <= 0.01 * m[2]) then return false end
+        end
+        return true
+    end
+    local function shape(h, on)                     -- corrige las tablas de una interfaz, o le devuelve las que tenia
+        if h.off then return end
+        local g, touched = h.g, false
+        local v
+        if on then v = on_screen(g) elseif g:call("get_Valid") == true then v = g:call("get_View") end
+        if not v then return end
+        if on and g:read_float(FITTED) <= 0 then return end         -- el motor todavia no las lleno
+        if on and h[3] and g:read_float(FIT + 48) == h[3][3] and g:read_float(FIT + 52) == h[3][4] then return end
+        if on and not h.k then
+            local name = name_of(g)
+            if not sane(g, v) then
+                h.off = true
+                if not hud.seen[name] and hud.logged < 70 then
+                    hud.seen[name], hud.logged = true, hud.logged + 1
+                    log.info(string.format("interfaz %s: tablas distintas a las esperadas, no se toca; salida %.0f x %.0f, diseno %.0f x %.0f, escalas %.3f %.3f, esquina %.0f %.0f", name, g:read_float(FITTED), g:read_float(FITTED + 4),
+                        v:read_float(VIEW_SIZE), v:read_float(VIEW_SIZE + 4), g:read_float(FIT + 144), g:read_float(FIT + 148), g:read_float(ANCHORS + 128), g:read_float(ANCHORS + 132)))
+                end
+                return
+            end
+            local notes = measure(h, v)
+            h.quick = name:find("Icon") ~= nil or name:find("Resist") ~= nil
+            for _, t in ipairs(FULL) do if name:find(t) then h.off = true end end
+            if not hud.seen[name] and hud.logged < 70 then
+                hud.seen[name], hud.logged = true, hud.logged + 1
+                log.info(string.format("interfaz %s: %s, salida %.0f x %.0f, diseno %.0f, escalas %.2f %.2f, alto %.2f; %s", name, h.off and "pantalla entera, no se toca" or "corregida",
+                    g:read_float(FITTED), g:read_float(FITTED + 4), v:read_float(VIEW_SIZE), g:read_float(FIT + 48), g:read_float(FIT + 52), h.k, table.concat(notes, " ")))
+            end
+            if h.off then return end
+        end
+        for t = 0, 1 do
+            for i = 3, 9 do
+                local at, n = (t == 0 and FIT or SAFE) + i * 16, t * 10 + i
+                local x, y, m = g:read_float(at), g:read_float(at + 4), h[n]
+                local same = m and x == m[3] and y == m[4]              -- todavia esta lo que se escribio aca
+                if on and not same then                                 -- nunca escrita, o el motor la lleno de nuevo
+                    local fx, fy = factor(i, h.k)
+                    g:write_float(at, x * fx) g:write_float(at + 4, y * fy)
+                    h[n] = { x, y, g:read_float(at), g:read_float(at + 4) }
+                    touched = true
+                elseif not on and m then
+                    if same then g:write_float(at, m[1]) g:write_float(at + 4, m[2]) touched = true end
+                    h[n] = nil
+                end
+            end
+        end
+        if touched then dirty(v, 400) end
+    end
+    -- Lo que no usa las tablas (sin ResolutionAdjust), como los iconos puestos sobre las cosas del mundo: se escala su panel
+    -- alrededor de su propia posicion. here: el panel puede estar en la esquina; entonces se escala lo que tiene adentro.
+    local LOOSE = {
+        { "offline.gui.EsResistActionBehavior", "PanelMain", here = true }, { "offline.gui.EsReticleBehavior", "<PanelMain>k__BackingField", here = true, centre = true },
+        { "offline.gui.FloatIconBehavior", "PanelRoot" }, { "offline.gui.EsFloatIconItemInfoBehavior", "PanelMain" },
+        { "offline.gui.ZombieFinishIconBehavior", "PanelRoot" }, { "offline.gui.CombatIconBehavior", "PanelMain" },
+    }
+    local function put(m, on)
+        if m.o:call("get_Component") == nil then m.x = nil return end   -- ya no esta en ninguna interfaz
+        local s = m.o:call("get_Scale")
+        local same = m.x and s.x == m.x and s.y == m.y
+        if on and not same then
+            m.ox, m.oy, m.oz = s.x, s.y, s.z
+            m.o:call("set_Scale", Vector3f.new(s.x * 2 * BIG, s.y * BIG, s.z))
+            s = m.o:call("get_Scale")
+            m.x, m.y = s.x, s.y
+        elseif not on and m.x then
+            if same then m.o:call("set_Scale", Vector3f.new(m.ox, m.oy, m.oz)) end
+            m.x = nil
+        end
+    end
+    local function loose(on)
+        for a, m in pairs(hud.nodes) do
+            put(m, on)
+            if not on then hud.nodes[a] = nil end
+        end
+    end
+    local function adjusts(o, depth)                -- el o algo de lo que tiene adentro usa las tablas
+        if o:call("get_ResolutionAdjust") == true then return true end
+        local c = depth > 0 and is(o, "via.gui.Control") and node(o, CHILD)
+        for _ = 1, 40 do
+            if not c then break end
+            if is(c, "via.gui.TransformObject") and adjusts(c, depth - 1) then return true end
+            c = node(c, NEXT)
+        end
+        return false
+    end
+    -- La X del jugador 2 se dibuja del mismo alto y a la misma altura que la del 1. El juego la dibuja en y = 720 a pantalla
+    -- completa; queda mas cerca del punto desde el que se la achico.
+    local function icon(o, g, own)
+        local h, k, from = hud.list[addr(g)], 1, 720
+        if own then
+            for _, c in ipairs({ o, node(o, CHILD) }) do
+                if own[addr(c)] then k, from = BIG, c:call("get_GlobalPosition").y break end
+            end
+        elseif h and h.k and not h.off then
+            local a = o
+            while a and is(a, "via.gui.TransformObject") and a:call("get_ResolutionAdjust") ~= true do a = a:call("get_Parent") end
+            if not a or not is(a, "via.gui.TransformObject") then a = node(o, CHILD) end
+            if a and is(a, "via.gui.TransformObject") and a:call("get_ResolutionAdjust") == true then
+                local how, n = a:call("get_ResAdjustScale"), a:call("get_ResAdjustAnchor")
+                if how == 0 or how == 2 then k = h.k end
+                if n >= 0 and n <= 8 then from = g:read_float(ANCHORS + n * 16 + 4) end
+            end
+        end
+        C.icon, C.icon_y = k, max(300, min(900, from + (720 - from) * k))
+    end
+    local function find_loose(scene)
+        local was = hud.nodes
+        hud.nodes = {}
+        local function look(t)
+            local all = scene:call("findComponents(System.Type)", sdk.typeof(t[1]))
+            for _, b in ipairs(all and all:get_elements() or {}) do
+                local o = b and b:get_field(t[2])
+                local g = o and o:call("get_Component")
+                local v = g and on_screen(g)
+                if v then
+                    local free, up = not adjusts(o, 2), o:call("get_Parent")
+                    while free and up and is(up, "via.gui.TransformObject") do
+                        if up:call("get_ResolutionAdjust") == true then free = false end
+                        up = up:call("get_Parent")
+                    end
+                    local p, got = o:call("get_Position"), 0
+                    local function take(c, depth)
+                        local q = c:call("get_Position")
+                        if t.here and abs(q.x) < 1 and abs(q.y) < 1 and depth > 0 and is(c, "via.gui.Control") then
+                            local d = node(c, CHILD)
+                            for _ = 1, 40 do
+                                if not d then break end
+                                if is(d, "via.gui.TransformObject") then take(d, depth - 1) end
+                                d = node(d, NEXT)
+                            end
+                            return
+                        end
+                        if t.centre then            -- lo que no esta en el centro se iria del centro
+                            local w = c:call("get_GlobalPosition")
+                            if abs(w.x - v:read_float(VIEW_SIZE) / 2) >= 40 or abs(w.y - v:read_float(VIEW_SIZE + 4) / 2) >= 40 then return end
+                        end
+                        hud.nodes[addr(c)] = was[addr(c)] or { o = c:add_ref() }
+                        got = got + 1
+                    end
+                    if free then take(o, 2) end
+                    if not hud.seen[t[1]] then
+                        hud.seen[t[1]] = true
+                        log.info(string.format("%s (%s): panel %s en %.0f %.0f, %s, piezas corregidas %d", t[1]:match("[^.]+$"), name_of(g), tostring(o:call("get_Name")), p.x, p.y, free and "suelto" or "usa las tablas", got))
+                    end
+                    if t[1]:find("Resist") then icon(o, g, free and hud.nodes) end
+                end
+            end
+        end
+        for _, t in ipairs(LOOSE) do try("icono " .. t[1]:match("[^.]+$"), look, t) end
+        for a, m in pairs(was) do if not hud.nodes[a] then try("icono suelto", put, m, false) end end
+    end
+    function C.shape()                              -- en cada cuadro con la pantalla dividida; de a pocas por vez
+        if not hud.on then hud.since = C.n end
+        if C.n - hud.at >= 60 or not hud.on then
+            hud.at, hud.on = C.n, true
+            local scene = native("get_CurrentScene")
+            local all, list = scene and scene:call("findComponents(System.Type)", sdk.typeof("via.gui.GUI")), {}
+            hud.order = {}
+            for _, g in ipairs(all and all:get_elements() or {}) do
+                local id = g:call("get_RenderOutputID")
+                if (id == 1 or id == 31) and g:call("get_RenderTarget") == nil and not name_of(g):find("^re3coop") then
+                    local a = addr(g)
+                    list[a] = hud.list[a] or { g = g:add_ref() }
+                    hud.order[#hud.order + 1] = list[a]
+                end
+            end
+            hud.list, hud.i = list, 0
+            if scene then try("iconos", find_loose, scene) end
+        end
+        -- Al dividir esta todo mal a la vez: lo ya conocido se corrige en los primeros cuadros y lo demas se mide de a poco.
+        if C.n - hud.since < 30 then
+            local new = 24
+            for _, h in ipairs(hud.order) do
+                if h.k then try("interfaz", shape, h, true)
+                elseif new > 0 and C.n - hud.since >= 5 then new = new - 1 try("interfaz", shape, h, true) end
+            end
+        else
+            for _, h in ipairs(hud.order) do if h.quick then try("interfaz", shape, h, true) end end
+            for _ = 1, min(8, #hud.order) do
+                hud.i = hud.i % #hud.order + 1
+                try("interfaz", shape, hud.order[hud.i], true)
+            end
+        end
+        try("iconos", loose, true)
+    end
+    function C.unshape()                            -- vuelve la pantalla completa: todo como lo dejo el juego
+        if not hud.on then return end
+        hud.on = false
+        for _, h in ipairs(hud.order) do try("interfaz", shape, h, false) end
+        try("iconos", loose, false)
+    end
+end
+shape_setup()
 local function whole(mro)                       -- la camara principal vuelve a ocupar toda la pantalla
+    C.unshape()
     mro:call("set_Region", rect(0, 0, 1, 1))
     mro:call("set_RenderOutputID", C.id0 or 31)
 end
@@ -985,6 +1260,7 @@ local function split(on, menu)
         cam.c:call("set_NearClipPlane", mcam:call("get_NearClipPlane")) cam.c:call("set_FarClipPlane", mcam:call("get_FarClipPlane"))
         cam.fov = lens(mcam:call("get_FOV"), C.p1:call("get_IsHold") == true)
         if not cam.on or C.n % 60 == 0 then try("interfaces", interfaces) end
+        C.shape()
         if cam.tone and C.n % 10 == 0 then try("tonos", follow, cam.tone[1], cam.tone[2]) end
         if not cam.on then
             cam.on, C.view, cam.since = true, 0.5, C.n
@@ -1851,7 +2127,7 @@ local function hud_setup()       -- en una funcion aparte: Lua admite 200 locale
         end
     end
     -- La X para soltarse, con las medidas y los tiempos de la que el juego le muestra al jugador 1 (tomados del video): aro
-    -- fino, avance grueso desde arriba y boton que late cada 10 cuadros. Va angosta igual que esa, que el juego aprieta a la mitad.
+    -- fino, avance grueso desde arriba y boton que late cada 10 cuadros. C.icon y C.icon_y son la escala y la altura de esa.
     local press = { a = 0, v = 0, t = 0 }
     local function mash()
         local p, on = press, C.fight ~= nil
@@ -1859,15 +2135,15 @@ local function hud_setup()       -- en una funcion aparte: Lua admite 200 locale
         if p.a == 0 then p.v, p.t = 0, 0 return end
         if on then p.v = p.v + max(-0.05, min(0.05, C.fight - p.v)) end
         p.t = p.t + 1
-        local beat = 1 - abs(p.t % 10 - 5) / 5
-        local x, y, h = 1440, 720, 24.5 + 6.5 * beat
-        draw.ellipse(x, y, 25, 50, tone(0xD8D8DC, p.a * 0.8), 0.96)
-        draw.ellipse(x, y, 26, 52, tone(0xD8D8DC, p.a), 0.875, 270, 360 * p.v)
-        draw.ellipse(x, y, h / 2, h, tone(0x484848, p.a * 0.7))
-        draw.ellipse(x, y, h / 2, h, tone(0xD8D8DC, p.a * 0.95), 1 - 2 / h)
-        local px = 37 + 3 * beat
+        local k, beat = C.icon or 0.72, 1 - abs(p.t % 10 - 5) / 5
+        local x, y, h = 1440, C.icon_y or 720, (24.5 + 6.5 * beat) * k
+        draw.ellipse(x, y, 50 * k, 50 * k, tone(0xD8D8DC, p.a * 0.8), 0.96)
+        draw.ellipse(x, y, 52 * k, 52 * k, tone(0xD8D8DC, p.a), 0.875, 270, 360 * p.v)
+        draw.ellipse(x, y, h, h, tone(0x484848, p.a * 0.7))
+        draw.ellipse(x, y, h, h, tone(0xD8D8DC, p.a * 0.95), 1 - 2 / h)
+        local px = (37 + 3 * beat) * k
         imgui.push_font_size(px)
-        draw.text("X", x - imgui.calc_text_size("X").x * 0.32, y - 0.555 * px, tone(0xD8D8DC, p.a), 0.64)
+        draw.text("X", x - imgui.calc_text_size("X").x * 0.5, y - 0.555 * px, tone(0xD8D8DC, p.a))
         imgui.pop_font_size()
     end
     local function life_draw(name1, name2)
@@ -1959,7 +2235,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 20. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 21. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))

@@ -12,6 +12,7 @@ local RECOIL = "local C, gun, log, obj, abs, min, straight = ...\n" .. cut("loca
 local LENS = "local abs = ...\n" .. cut("local zoom = ", "local function split(") .. "\nreturn lens"
 local LET = "local C, N, log, sdk, addr, obj, comp, sqrt = ...\n" .. cut("local let_aim\n", "---------------------------------------------------------------- vida del jugador 2") .. "\nreturn let_aim"
 local LIFE = "local C, N, NPC, NAMES, log, sdk, thread, addr, obj, try, draw, abs, max, min, floor, sqrt, imgui = ...\n" .. cut("local FALL_HP, RAISE", "---------------------------------------------------------------- cada cuadro") .. "\nreturn life_step, life, hud.life, hud.cross"
+local SHAPE = "local C, log, try, sdk, native, addr, abs, min, max, Vector3f = ...\n" .. cut("local function shape_setup()", "local function whole(mro)")
 local bad = 0
 local function check(ok, what) if not ok then bad = bad + 1 end print((ok and "OK  " or "MAL ") .. what) end
 local function world(w)
@@ -471,5 +472,64 @@ do  -- el jugador 2 delante no le baja el arma al jugador 1; otro companero si
     W.c = nil W.press = true for _ = 1, 20 do go() end
     local n = 0 for _, l in ipairs(lines) do if l:find("L2 del jugador 1 sin apuntar", 1, true) then n = n + 1 end end
     check(n == 1, "anota una vez por que no apunta")
+end
+do  -- la forma de la interfaz en media pantalla
+    local ids, lines, by = 0, {}, {}
+    local function mem(o)                       -- un objeto con memoria propia
+        ids = ids + 1 o.id = ids * 4096 by[o.id] = o o.m = o.m or {}
+        for _, k in ipairs({ "byte", "dword", "qword", "float" }) do o["read_" .. k] = function(s, a) return s.m[a] or 0 end o["write_" .. k] = function(s, a, v) s.m[a] = v s.w = true end end
+        o.get_address = function(s) return s.id end o.add_ref = function(s) return s end
+        o.get_type_definition = function(s) return { is_a = function(_, t) return s.is[t] == true end } end
+        return o
+    end
+    local CTL = { ["via.gui.Control"] = true, ["via.gui.TransformObject"] = true }
+    local function panel(name, x, y, p) p = p or {}
+        local o = mem({ is = CTL, s = { x = 1, y = 1, z = 1 }, kids = {} }) o.m[0x4C] = 8
+        o.call = function(s, m, v) if m == "set_Scale" then s.s = v end
+            return m == "get_ResolutionAdjust" and p.anchor ~= nil or m == "get_ResAdjustAnchor" and p.anchor or m == "get_ResAdjustScale" and (p.how or 2) or m == "get_ResAdjustCondition" and 0 or m == "get_Name" and name
+                or (m == "get_Position" or m == "get_GlobalPosition") and { x = x, y = y } or m == "get_Scale" and s.s or m == "get_Parent" and s.up or m == "get_Component" and s.g or nil end
+        return o
+    end
+    local function kids(o, ...) local last for _, c in ipairs({ ... }) do c.up, c.g = o, o.g if last then last.m[0x38] = c.id else o.m[0x118] = c.id end last = c end end
+    local function fill(g, ow, ot)              -- lo mismo que hace el motor en 0x2711d40, con salida de la misma proporcion
+        local k = 1920 / ow
+        g.m[0x80], g.m[0x84] = ow, ot
+        for _, t in ipairs({ 0x90, 0x130 }) do for i = 0, 9 do g.m[t + i * 16], g.m[t + i * 16 + 4] = i == 9 and k or 1, i == 9 and k or 1 end end
+        for n = 0, 8 do g.m[0x1D0 + n * 16], g.m[0x1D4 + n * 16] = (n // 3) * 960, (n % 3) * 540 end
+    end
+    local all = {}
+    local function gui(name, o)
+        local v, g = mem({ is = { ["via.gui.Control"] = true } }), mem({ is = {} })
+        v.g = g v.m[0x1D8], v.m[0x1E0], v.m[0x1E4] = o.world and 1 or 0, 1920, 1080
+        g.call = function(_, m) return (m == "get_Valid" or m == "get_Ready") and true or m == "get_View" and v or m == "get_GameObject" and { call = function() return name end } or m == "get_RenderOutputID" and 1 or nil end
+        fill(g, 3840, 2160) all[#all + 1] = g
+        return g, v
+    end
+    local bullets, v1 = gui("GUI_RemainingBullet", {}) kids(v1, panel("main", 1700, 900, { anchor = 8 }))
+    local edge, v2 = gui("GUI_Purpose", {}) kids(v2, panel("main", 960, 100, { anchor = 3 })) local far = panel("texto", 300, 100) kids(by[v2.m[0x118]], far)
+    local ours = gui("re3coop_1", {}) local blood = gui("GUI_BloodFilter", {}) local world3d = gui("GUI_Monitor", { world = true })
+    local odd = gui("GUI_Raro", {}) odd.m[0x1D0 + 128] = 55
+    local resist, v3 = gui("GUI_ResistAction", {}) local main, x = panel("PanelMain", 0, 0), panel("boton", 960, 720) kids(v3, main) kids(main, x)
+    local C = { n = 100 }
+    local lists = { ["via.gui.GUI"] = all, ["offline.gui.EsResistActionBehavior"] = { { get_field = function() return main end } } }
+    local sdk = { to_ptr = function(q) return q end, to_managed_object = function(q) return by[q] end, typeof = function(n) return n end }
+    local function wrap(l) return { get_elements = function() return l or {} end } end
+    local errs = 0
+    assert(load(SHAPE, "forma"))(C, { info = function(s) lines[#lines + 1] = s end }, function(_, f, ...) local ok, e = pcall(f, ...) if not ok then errs = errs + 1 print(e) end end, sdk,
+        function() return { call = function(_, _, t) return wrap(lists[t]) end } end, function(o) return o and o.id or 0 end, math.abs, math.min, math.max, { new = function(a, b, c) return { x = a, y = b, z = c } end })
+    local function near(a, b) return math.abs(a - b) < 1e-6 end
+    local function at(g, i, a, b) return near(g.m[0x90 + i * 16], a) and near(g.m[0x94 + i * 16], b) and near(g.m[0x130 + i * 16], a) and near(g.m[0x134 + i * 16], b) end
+    local function run(n) for _ = 1, n do C.n = C.n + 1 C.shape() end end
+    run(10)
+    check(errs == 0 and at(bullets, 3, 1.44, 0.72) and at(bullets, 9, 0.72, 0.36) and at(bullets, 6, 2, 1) and at(bullets, 0, 1, 1), "la interfaz se ensancha para media pantalla y conserva su forma")
+    check(bullets.m[0x1D0 + 128] == 1920 and v1.m[0x4E] == 1 and by[v1.m[0x118]].m[0x4E] == 1, "los anclajes quedan y se pide recalcular")
+    check(at(edge, 3, 1, 0.5), "lo que se saldria del borde va mas chico")
+    check(not ours.w and not blood.w and not world3d.w and not odd.w, "no toca lo propio, los filtros, lo del mundo ni tablas desconocidas")
+    check(near(x.s.x, 1.44) and near(x.s.y, 0.72) and main.s.x == 1 and C.icon == 0.72 and C.icon_y == 720, "la X suelta se corrige una sola vez, en su lugar")
+    run(200) check(at(bullets, 3, 1.44, 0.72) and near(x.s.x, 1.44), "no se acumula")
+    fill(bullets, 1920, 1080) run(20) check(at(bullets, 3, 1.44, 0.72) and at(bullets, 9, 1.44, 0.72), "si el motor llena las tablas de nuevo, se corrige de nuevo")
+    C.unshape() check(at(bullets, 3, 1, 1) and at(bullets, 9, 1, 1) and at(edge, 3, 1, 1) and x.s.x == 1 and x.s.y == 1, "a pantalla completa todo vuelve a como estaba")
+    run(1) check(at(bullets, 3, 1.44, 0.72) and near(x.s.x, 1.44), "al volver a dividir se corrige en el primer cuadro")
+    check(errs == 0, "sin errores en la forma de la interfaz")
 end
 os.exit(bad == 0 and 0 or 1)
