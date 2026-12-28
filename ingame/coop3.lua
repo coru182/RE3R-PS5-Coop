@@ -226,7 +226,7 @@ local function think()                          -- antes del cuadro: lo que habr
     -- Su inteligencia apagada era tambien la que le decia hacia donde mirar. Sin esto la mirada queda fija en un
     -- punto del mapa y al apuntar tuerce el cuerpo y el arma.
     if not C.yaw or not C.tr2 then return end
-    local d = C.hold and Vector3f.new(sin(C.yaw + C.off_yaw), 0, cos(C.yaw + C.off_yaw)) or C.dir or C.tr2:call("get_AxisZ")
+    local d = C.hold and Vector3f.new(sin(C.yaw), 0, cos(C.yaw)) or C.dir or C.tr2:call("get_AxisZ")
     C.ord:call("set_WatchDir", d)
     C.ord:call("set_CharDir", d)
     C.ord:call("set_MoveDir", C.dir or d)
@@ -245,7 +245,7 @@ local function lean()                           -- la altura a la que apuntan lo
     local up = C.p2:call("get_UserVariablesUpdater")
     if not up then return end
     local act, com = up:call("get_ActionVariablesHub"), up:call("get_CommonVariablesHub")
-    act:call("set_Pitch", C.hold and (C.pitch + C.off_pitch) * tilt.sign * 180 / pi or 0)
+    act:call("set_Pitch", C.hold and C.pitch * tilt.sign * 180 / pi or 0)
     -- La animacion de disparo se repite sola con R2 apretado si esta variable esta en verdadero. En el jugador la pone el
     -- juego; en un acompanante nadie la escribe y sale un tiro por vez.
     if C.auto ~= C.auto_set then act:call("set_CanRapidFire", C.auto == true) C.auto_set = C.auto end
@@ -261,7 +261,6 @@ local function insist()                         -- despues: si el juego no llego
     if C.act == ATTACK and C.did == 0 then C.refused = (C.refused or 0) + 1
     elseif C.did ~= C.act then C.ord:set_field(PRE, C.act) end
 end
-C.off_yaw, C.off_pitch = 0, 0
 local prev = 0
 local gun = { t = 0, list = nil, k = 0, shots = 0 }
 local WT = sdk.find_type_definition(N .. "EquipmentDefine")
@@ -315,7 +314,6 @@ end
 -- El juego guarda dos lugares para el arma en la mano: el de los personajes que se manejan y el de los acompanantes.
 -- El jugador 2 usa los movimientos de los que se manejan, asi que va el primero. L2 + izquierda o derecha lo cambia.
 local GRIP = { [true] = "acompanante", [false] = "jugador" }
-local grip = { best = {} }
 local function set_grip(u)
     gun.arm:set_field("EnableUnique0Equiped", u)
     gun.arm:call("setupJointConstraint()")
@@ -351,29 +349,27 @@ local function off_hand()                       -- distancia de la mano izquierd
     local t = x * z.x + y * z.y + w * z.z
     return sqrt((x - z.x * t) ^ 2 + (y - z.y * t) ^ 2 + (w - z.z * t) ^ 2)
 end
+local function obj(v) return type(v) == "userdata" and v or nil end
+local function gaze()                           -- la orden de mirar a un punto que usan la cabeza y los brazos
+    local w = obj(C.p2:call("get_LookAt"))
+    w = w and obj(w:get_field("WorkList"))
+    return w and w:call("get_Count") > 0 and obj(w:call("get_Item", 0)) or nil
+end
 local function pose()                           -- para el informe: que animaciones usa mientras apunta
-    local m, names = C.p2:call("get_Motion"), {}
+    local m, names = obj(C.p2:call("get_Motion")), {}
     for i = 0, m and min(7, m:call("getLayerCount") - 1) or -1 do
-        local l = m:call("getLayer", i)
-        local n = l and l:call("get_HighestWeightMotionNode")
+        local l = obj(m:call("getLayer", i))
+        local n = l and obj(l:call("get_HighestWeightMotionNode"))
         if n then names[#names + 1] = i .. ":" .. tostring(n:call("get_MotionName")) end
     end
     local bank = C.p2:call("get_TargetBankController")
-    bank = type(bank) == "userdata" and bank:call("get_CurrentTargetBankType") or bank
-    local w = C.p2:call("get_LookAt")
-    w = w and w:get_field("WorkList")
-    w = w and w:call("get_Count") > 0 and w:call("get_Item", 0)
+    bank = obj(bank) and bank:call("get_CurrentTargetBankType") or bank
+    local w = gaze()
     if w then log.info(string.format("mirada: activa %s, fuerza %s", tostring(w:call("get_IsActiveLookAt")), tostring(w:call("get_WorkBlendRate")))) end
     log.info(string.format("apuntando: agarre %s, cano %s, mano izquierda a %s, movimientos %s, grupo %s", GRIP[gun.arm:get_field("EnableUnique0Equiped") == true], tostring(straight()), tostring(off_hand()), table.concat(names, " "), tostring(bank)))
 end
-local function grip_step(down)
+local function grip_step()
     if not gun.ok or not gun.arm then return end
-    if down & (B.LEFT | B.RIGHT) ~= 0 and C.hold then
-        local u = gun.arm:get_field("EnableUnique0Equiped") ~= true
-        grip.best[gun.ty] = u
-        set_grip(u)
-        log.info("agarre a mano: " .. GRIP[u])
-    end
     gun.h = C.hold and (gun.h or 0) + 1 or 0
     if gun.h == 35 and (C.np or 0) < 8 then C.np = (C.np or 0) + 1 pose() end
 end
@@ -405,7 +401,7 @@ local function weapon_step()                    -- el arma tarda en cargarse: se
         gun.cat = WT:get_method("getCategory"):call(nil, gun.ty)
         try("movimientos", motions)
         try("agarres", places)
-        if gun.two then try("agarre", set_grip, grip.best[gun.ty] == true) end
+        if gun.two then try("agarre", set_grip, false) end
         log.info("@El jugador 2 tiene un arma. L2 apunta, R2 dispara, flecha arriba cambia de arma.")
         return
     end
@@ -469,43 +465,19 @@ local function point_at()
     end
     mark.on = true
 end
--- El arma no queda justo en la linea de la mirada: depende del personaje, del arma y de la animacion. Se mide hacia donde
--- apunta el cano y se corrige de a poco la direccion pedida, con el personaje quieto y la camara sin moverse.
-local fix = { by = {}, still = 0 }
-local LIMIT = { yaw = 0.7, pitch = 0.45 }
+-- Para el informe: cuanto se aparta el cano del punto que mira la camara. Se probo corregirlo girando el cuerpo y empeora: el
+-- juego ya alinea los brazos con ese punto, la correccion se acumula y el personaje queda torcido.
 local function turn(a) return (a + pi) % (2 * pi) - pi end
-local function correct(steady)
-    local f = fix.by[gun.ty]
-    if gun.ty and not f then f = { yaw = 0, pitch = 0, n = 0, bad = {} } fix.by[gun.ty] = f end
-    C.off_yaw, C.off_pitch = f and f.yaw or 0, f and f.pitch or 0
-    fix.still = steady and C.hold and fix.still + 1 or 0
-    if not gun.ok or not C.hold or gun.h < 25 or C.p2:call("get_IsJack") == true then return end
+local function measure()
+    if not gun.ok or not C.hold or (gun.h ~= 30 and gun.h ~= 90 and gun.h ~= 240) or (C.nm or 0) >= 24 then return end
     local j = gun.arm:call("get_MuzzleJoint")
     local to, far = target()
     if not j or not to then return end
-    fix.far = (fix.far or far) + (far - (fix.far or far)) * 0.1
-    local v, z, p = C.view2, j:call("get_AxisZ"), j:call("get_Position")
-    local d = max(4, fix.far)
-    local x, y, w = v.x + v.fx * d - p.x, v.y + v.fy * d - p.y, v.z + v.fz * d - p.z
-    local e = { yaw = turn(math.atan(x, w) - math.atan(z.x, z.z)), pitch = math.atan(y, sqrt(x * x + w * w)) - math.asin(max(-1, min(1, z.y))) }
-    if (gun.h == 30 or gun.h == 90 or gun.h == 240) and (fix.told or 0) < 24 then
-        fix.told = (fix.told or 0) + 1
-        log.info(string.format("punteria, cuadro %d: cano a %.1f grados al costado y %.1f en altura; correccion %.1f y %.1f; punto a %.1f m", gun.h, e.yaw * 180 / pi, e.pitch * 180 / pi, f.yaw * 180 / pi, f.pitch * 180 / pi, d))
-    end
-    if fix.still < 12 or C.n - (gun.last or -99) < 20 then return end
-    f.n = f.n + 1
-    for k, lim in pairs(LIMIT) do
-        if not f.bad[k] and abs(e[k]) > 0.015 then f[k] = max(-lim, min(lim, f[k] + e[k] * 0.03)) end
-    end
-    if f.n % 75 == 1 then                       -- si corregir no achica el error, esa correccion se abandona
-        for k in pairs(LIMIT) do
-            if f.was and not f.bad[k] and abs(e[k]) > 0.1 and abs(f[k]) > 0.15 and abs(e[k]) > abs(f.was[k]) * 0.9 then
-                f.bad[k], f[k] = true, 0
-                log.info("la correccion de " .. (k == "yaw" and "costado" or "altura") .. " no sirve: la dejo")
-            end
-        end
-        f.was = e
-    end
+    C.nm = (C.nm or 0) + 1
+    local z, p = j:call("get_AxisZ"), j:call("get_Position")
+    local x, y, w = to.x - p.x, to.y - p.y, to.z - p.z
+    log.info(string.format("punteria, cuadro %d: cano a %.1f grados al costado y %.1f en altura, punto a %.1f m", gun.h, turn(math.atan(x, w) - math.atan(z.x, z.z)) * 180 / pi,
+        (math.atan(y, sqrt(x * x + w * w)) - math.asin(max(-1, min(1, z.y)))) * 180 / pi, far))
 end
 sdk.hook(sdk.find_type_definition(N .. "implement.Gun"):get_method("executeFire"), function(args)
     local st = thread.get_hook_storage()
@@ -515,9 +487,7 @@ sdk.hook(sdk.find_type_definition(N .. "implement.Gun"):get_method("executeFire"
     try("punteria", function()
         local to, far = target()
         local par = gun.arm:call("get_FireBulletParam")
-        local w = C.p2:call("get_LookAt")
-        w = w and w:get_field("WorkList")
-        w = w and w:call("get_Count") > 0 and w:call("get_Item", 0)
+        local w = gaze()
         if gun.shots <= 6 then log.info(string.format("tiro %d: arma %d, tipo de tiro %s, punto a %s m, mira propia %s", gun.shots, gun.ty, tostring(par and par:get_field("_FireBulletType")), tostring(far), tostring(w and true))) end
         if not to or not par or not w then return end
         w:call("set_FixedLookAtPosition", to)
@@ -660,27 +630,26 @@ local function control()
     local m = min(1, sqrt(lx * lx + ly * ly))
     local hold = b & B.L2 ~= 0
     C.hold = hold
-    try("correccion", correct, m == 0 and abs(rx) + abs(ry) == 0)
+    try("medida", measure)
     local fx, fz = sin(yaw), cos(yaw)
-    local ax, az = sin(yaw + C.off_yaw), cos(yaw + C.off_yaw)
     if m > 0 then
         local dx, dz = fx * ly - fz * lx, fz * ly + fx * lx
         local l = sqrt(dx * dx + dz * dz)
         local v = Vector3f.new(dx / l, 0, dz / l)
         C.dir = v
         C.ctrl:call("setOverrideMoveDir", v)
-        C.ctrl:call("setOverrideCharDir", hold and Vector3f.new(ax, 0, az) or v)
+        C.ctrl:call("setOverrideCharDir", hold and Vector3f.new(fx, 0, fz) or v)
         C.order = hold and HOLD_WALK or (m > 0.8 and JOG or MOVE)
     else
         C.dir = nil
         C.ctrl:call("set_IsOverrideMoveDir", false)
-        if hold then C.ctrl:call("setOverrideCharDir", Vector3f.new(ax, 0, az)) else C.ctrl:call("set_IsOverrideCharDir", false) end
+        if hold then C.ctrl:call("setOverrideCharDir", Vector3f.new(fx, 0, fz)) else C.ctrl:call("set_IsOverrideCharDir", false) end
         C.order = hold and HOLD or IDLE
     end
     C.act = (hold and b & B.R2 ~= 0) and ATTACK or (b & B.SQUARE ~= 0 and RELOAD or 0)
     if down & B.UP ~= 0 or (not C.armed and C.n % 15 == 0 and C.p2:call("get_isStarted") == true) then C.armed = true try("arma", weapon) end
     if C.n % 15 == 0 then try("poner arma", weapon_step) end
-    try("agarre", grip_step, down)
+    try("agarre", grip_step)
     try("mirar", point_at)
     try("disparo", trigger, b, down)
     try("golpes", wounds)
@@ -979,6 +948,156 @@ local function aim_camera()
     if cam.fov then cam.c:call("set_FOV", cam.fov) end
 end
 
+---------------------------------------------------------------- pies
+-- Los pies se apoyan con via.motion.IkLeg: tira rayos al suelo y los sube a lo que toca. El juego ajusta distinto a un
+-- acompanante, que se ve de lejos, y al jugador. Se anotan las diferencias y al jugador 2 se le ponen los ajustes del 1.
+local LEGS = { "via.motion.IkLeg", "via.motion.IkLeg2" }
+local FEET = {}
+for n in ([[GroundContactUpDistance GroundContactDownDistance GroundFilter GroundDetailFilter WallLimitAngle FootRollLimit GroundAdjustTwoRayCast
+    SkipIkIfNoHitDetail RayCastInterval RayCastSkipByDistance RayCastSkipDistance RayCastSkipDetail AdjustFootDamping AdjustFootBottomRate
+    AdjustFootUpwardRate AdjustFootContactUpwardRate ForceContactUpwardAdjust AdjustFootRotRate DistanceLimitRate CenterDampingRate
+    CenterAdjustRate CenterAdjustUpwardRate FootLockInterpolationFrame FootSkipFrame]]):gmatch("%S+") do FEET[n] = true end
+local step = { t = 0, k = 0 }
+local function show(v) return obj(v) and string.format("%x", addr(v)) or tostring(v) end
+local function near(a, b)
+    if obj(a) and obj(b) then return addr(a) == addr(b) end
+    return a == b or type(a) == "number" and type(b) == "number" and abs(a - b) < 1e-4
+end
+local function other(from, to, tag)             -- anota en que se diferencian dos componentes iguales
+    local d = {}
+    for _, a in ipairs(settings(from:get_type_definition())) do
+        local v, w = a[1]:call(from), a[1]:call(to)
+        local n = a[1]:get_name():gsub("^get_?", "")
+        if type(v) ~= "userdata" or n:find("Filter$") then
+            if not near(v, w) then d[#d + 1] = n .. " " .. show(v) .. "/" .. show(w) end
+        end
+    end
+    if #d == 0 then log.info(tag .. ": iguales en los dos jugadores") end
+    for i = 1, #d, 8 do log.info(tag .. ", jugador 1/jugador 2: " .. table.concat(d, ", ", i, min(i + 7, #d))) end
+end
+local function feet()
+    if not C.p2 or C.p2:call("get_isStarted") ~= true then return end
+    local a, b = C.p1:call("get_GameObject"), C.p2:call("get_GameObject")
+    step.k = step.k + 1
+    if step.k == 1 then
+        for _, t in ipairs({ N .. "IkController", N .. "PressController" }) do
+            local x, y = comp(a, t), comp(b, t)
+            if x and y then try("pies", other, x, y, t) end
+        end
+    end
+    for _, t in ipairs(LEGS) do
+        local x, y = comp(a, t), comp(b, t)
+        if step.k == 1 then log.info(string.format("%s: jugador 1 %s, jugador 2 %s", t, tostring(x ~= nil), tostring(y ~= nil))) end
+        if x and y then
+            local first, k = not step[t], 0
+            if first then step[t] = true other(x, y, t) end
+            for _, s in ipairs(settings(x:get_type_definition())) do
+                local n = s[1]:get_name():gsub("^get_?", "")
+                if FEET[n] and (first or not n:find("Filter$")) then
+                    local v = s[1]:call(x)
+                    -- la distancia se mide desde la camara del jugador 1
+                    if n == "RayCastSkipByDistance" then v = false end
+                    if v ~= nil and not near(v, s[1]:call(y)) then s[2]:call(y, v) k = k + 1 end
+                end
+            end
+            if k > 0 and (step.told or 0) < 6 then step.told = (step.told or 0) + 1 log.info("ajustes de los pies pasados al jugador 2: " .. k) end
+        end
+        if t == LEGS[1] then step.legs = { x and x:add_ref(), y and y:add_ref() } end
+    end
+end
+-- Para el informe: cuanto suben los pies sobre el lugar donde esta parado y cual es el salto mas brusco de un cuadro a otro.
+local function measure_feet()
+    if (step.logs or 0) >= 24 then return end
+    step.m = step.m or {}
+    for i = 1, 2 do
+        local c, leg = i == 1 and C.p1 or C.p2, step.legs and step.legs[i]
+        local m = step.m[i]
+        if not alive(c) then return end
+        if m and m.id ~= addr(c) then m = nil end
+        if leg and not m then
+            local tr = c:call("get_GameObject"):call("get_Transform")
+            m = { id = addr(c), tr = tr:add_ref(), high = 0, jump = 0, n = 0, joints = {} }
+            for _, g in ipairs({ "get_LeftFootJointName", "get_RightFootJointName" }) do
+                local n = leg:call(g)
+                local j = n and tr:call("getJointByName", n)
+                if j then m.joints[#m.joints + 1] = j:add_ref() end
+            end
+            step.m[i] = m
+        end
+        if m then
+            local r = m.tr:call("get_Position").y
+            for k, j in ipairs(m.joints) do
+                local h = j:call("get_Position").y - r
+                m.high = max(m.high, h)
+                if m[k] then
+                    local d = abs(h - m[k])
+                    m.jump = max(m.jump, d)
+                    if d > 0.08 then m.n = m.n + 1 end
+                end
+                m[k] = h
+            end
+        end
+    end
+    step.t = step.t + 1
+    if step.t >= 900 then
+        step.t, step.logs = 0, (step.logs or 0) + 1
+        local a, b = step.m[1], step.m[2]
+        if a and b then
+            log.info(string.format("pies en 15 s: jugador 1 altura %.2f m, salto %.3f, bruscos %d; jugador 2 altura %.2f m, salto %.3f, bruscos %d", a.high, a.jump, a.n, b.high, b.jump, b.n))
+            for _, m in ipairs({ a, b }) do m.high, m.jump, m.n = 0, 0, 0 end
+        end
+    end
+end
+
+---------------------------------------------------------------- oido
+-- El juego escucha desde un solo lugar, la camara del jugador 1: el arma del jugador 2 suena lejos, de un costado o tapada
+-- por una pared. Con la pantalla dividida se escucha desde un punto entre las dos camaras, sin alejarse mucho de la 1.
+local EAR = N .. "SoundListenerController"
+local AWAY = 3                                  -- metros, como maximo
+local ear = { x = 0, y = 0, z = 0 }
+local function find_ear()
+    local sc = native("get_CurrentScene")
+    local all = sc and sc:call("findComponents(System.Type)", sdk.typeof(EAR))
+    local e = all and all:get_elements()[1]
+    local go = e and e:call("get_GameObject")
+    local main = main_camera()
+    ear.tr = nil
+    if not go or not main or addr(go) == addr(main) or e:get_type_definition():get_full_name() ~= EAR then
+        if not ear.told then ear.told = true log.info("oido: no encuentro un lugar de escucha propio, no lo muevo") end
+        return
+    end
+    ear.go, ear.tr = go:add_ref(), go:call("get_Transform"):add_ref()
+    if not ear.ok then ear.ok = true log.info("oido: " .. #all:get_elements() .. " lugar de escucha, tipo " .. tostring(e:get_field("ListenerType"))) end
+end
+local function shift(ax, ay, az, bx, by, bz)     -- desde a hacia b: la mitad del camino, con un tope
+    local x, y, z = bx - ax, by - ay, bz - az
+    local d = sqrt(x * x + y * y + z * z)
+    local k = d > 0 and min(0.5, AWAY / d) or 0
+    return x * k, y * k, z * k
+end
+local function listen()
+    if not cam.on or not C.view2 or not C.p2 then ear.last, ear.tr, ear.x, ear.y, ear.z = nil, nil, 0, 0, 0 return end
+    if C.n % 120 == 0 or not ear.tr and C.n % 15 == 0 then find_ear() end
+    if not ear.tr then return end
+    if ear.go:call("get_Valid") ~= true then ear.tr, ear.last = nil, nil return end
+    local p, v = ear.tr:call("get_Position"), C.view2
+    local base = { x = p.x, y = p.y, z = p.z }
+    -- si el juego no lo movio en este cuadro, lo que se lee es lo que se puso en el anterior
+    local l = ear.last
+    if l and abs(l.x - p.x) + abs(l.y - p.y) + abs(l.z - p.z) < 1e-3 then base = l.base end
+    local x, y, z = shift(base.x, base.y, base.z, v.x, v.y, v.z)
+    ear.x, ear.y, ear.z = ear.x + (x - ear.x) * 0.1, ear.y + (y - ear.y) * 0.1, ear.z + (z - ear.z) * 0.1
+    local q = { x = base.x + ear.x, y = base.y + ear.y, z = base.z + ear.z, base = base }
+    ear.tr:call("set_Position", Vector3f.new(q.x, q.y, q.z))
+    ear.last = q
+    if gun.shots ~= ear.shots and (ear.logs or 0) < 25 and C.n - (ear.at or -99) > 30 and gun.arm then
+        ear.shots, ear.at, ear.logs = gun.shots, C.n, (ear.logs or 0) + 1
+        local g = gun.arm:call("get_GameObject"):call("get_Transform"):call("get_Position")
+        local function dist(o) return sqrt((g.x - o.x) ^ 2 + (g.y - o.y) ^ 2 + (g.z - o.z) ^ 2) end
+        log.info(string.format("oido: el arma del jugador 2 suena a %.1f m, desde la camara 1 serian %.1f", dist(q), dist(base)))
+    end
+end
+
 ---------------------------------------------------------------- cada cuadro
 local ready = 0
 local function busy()                           -- escenas y momentos en que la pantalla tiene que ser una sola
@@ -1000,6 +1119,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
             spawn = { stage = "elegir", t = 0 }
             C.warned, C.armed, C.left, C.auto_set = nil, nil, nil, nil
             gun = { t = 0, k = 0, shots = 0 }
+            step = { t = 0, k = 0 }
         end
         if ready == 12 then __partida() __dibujo.play = true end
     end
@@ -1019,9 +1139,14 @@ re.on_application_entry("LateUpdateBehavior", function()
         try("pantalla", split, ready >= 16 and C.p1 ~= nil and C.tr2 ~= nil and not try("escena", busy), C.menu)
     end
     try("camara 2", aim_camera)
+    try("oido", listen)
+    if C.p2 and C.p1 and ready >= 16 then
+        if C.n % 60 == 0 then try("pies", feet) end
+        try("medir pies", measure_feet)
+    end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 10. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 11. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))

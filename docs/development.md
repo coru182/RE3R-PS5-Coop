@@ -50,7 +50,13 @@ The payload never reads code from an encrypted game: it first checks the install
 - Turning off the companion's behaviour tree also stops the action that refreshes `ActionOrderer.WatchDir`, so the character keeps aiming at a fixed heading. `coop3.lua` writes that direction every frame.
 - Companions take the vertical aim angle (`f_Pitch`) from player 1's camera. It is overwritten after `UpdateBehavior` with the angle of player 2's camera.
 - The head and arms follow a `LookAtForceTargetOrderParam` given to `NpcManager` while player 2 aims, removed on release. The order applies to every companion in the scene.
-- A weapon has two places in the hand: `Equiped` for playable characters and `Unigue0Equiped` for companions, 25 degrees apart. Player 2 uses the playable characters' animations, so it gets the first one. L2 + left/right changes it by hand.
-- The barrel still ends up a few degrees off, depending on the character, weapon and animation. While player 2 aims without moving, `coop3.lua` measures the angle between the barrel and the crosshair and slowly corrects the requested direction. A correction that does not reduce the error is dropped. `tests/test_aim3.lua` checks this against a fake character (`make test-aim3`, needs a Lua 5.4 interpreter).
+- A weapon has two places in the hand: `Equiped` for playable characters and `Unigue0Equiped` for companions, 25 degrees apart. Player 2 uses the playable characters' animations, so it gets the first one.
+- The game already lines the arms up with the crosshair to within a few degrees. Turning the body to correct the rest makes it worse: the correction builds up and twists the character. `coop3.lua` only logs the error.
 - The shooting animation only repeats while `b_CanRapidFire` is true. The game writes that variable for the player and never for companions, so they fire once per order. `coop3.lua` sets it for rifles while R2 is held. If that is not enough it asks the gun for each shot, and then repeats the attack order. The rate of fire comes from the shooting animation, which refuses the attack order until the next shot is allowed (`SurvivorRejectPrecedeOrdersTrack`), so a refused order must not be written back. There is also a minimum of 5 frames between shots.
 - Enemies react to a hit by weapon, body part and accumulated stagger. The code that decides it does not look at who fired. `coop3.lua` logs the first hits of both players to compare them.
+
+### Feet and sound
+
+- Feet are placed by `via.motion.IkLeg`, which casts rays to the ground. `coop3.lua` logs how the settings of a companion differ from the player's and copies the player's. Skipping rays by distance is turned off, because the distance is measured from player 1's camera. The log also shows how high and how abruptly the feet of both players move.
+- The game has one listening point, moved to player 1's camera by `SoundListenerController`. With the screen split it is placed between both cameras, at most 3 metres from the first one.
+- `tests/test_aim3.lua` checks automatic fire, foot settings and the listening point against fake objects (`make test-aim3`, needs a Lua 5.4 interpreter).

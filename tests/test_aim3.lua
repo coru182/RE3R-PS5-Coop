@@ -1,68 +1,34 @@
--- Correccion de la punteria y fuego automatico de ingame/coop3.lua contra un personaje de mentira.
+-- Fuego automatico, pies y lugar de escucha de ingame/coop3.lua contra objetos de mentira.
 -- Uso: lua tests/test_aim3.lua ingame/coop3.lua
 local src = io.open(arg[1]):read("a")
 local function cut(from, to) local a = assert(src:find(from, 1, true), from) return src:sub(a, assert(src:find(to, a, true), to) - 1) end
-local CODE = "local C, gun, B, target, log, sin, cos, abs, sqrt, max, min, pi = ...\n" .. cut("local fix = { by", "sdk.hook(") .. cut("local RIFLE = 2", "local jack\n") .. "\nreturn correct, trigger, fix"
+local CODE = "local C, gun, B, log, max, min = ...\n" .. cut("local RIFLE = 2", "-- Para el informe: que le hace") .. "\nreturn trigger"
+local BODY = "local C, gun, N, log, sdk, comp, addr, alive, try, settings, obj, native, main_camera, cam, Vector3f, max, min, abs, sqrt = ...\n"
+    .. cut("local LEGS = {", "---------------------------------------------------------------- cada cuadro") .. "\nreturn feet, measure_feet, listen, ear"
 local bad = 0
 local function check(ok, what) if not ok then bad = bad + 1 end print((ok and "OK  " or "MAL ") .. what) end
 local function world(w)
-    local C, gun = { n = 0, off_yaw = 0, off_pitch = 0, yaw = 1, pitch = 0.1 }, { ok = true, ty = 21, cat = w.cat or 2, shots = 0, h = 0 }
-    local B, pi = { L2 = 1, R2 = 2 }, math.pi
+    local C, gun = { n = 0 }, { ok = true, ty = 21, cat = w.cat or 2, shots = 0 }
     local lines, shoot = {}, nil
-    local yaw, pitch = 1, 0
     local eq = { call = function(_, m) if m == "requestFire" and w.asks then shoot = true end return true end }
     C.p2 = { call = function(_, m) if m == "get_Equipment" then return eq end return false end }
-    local joint = { call = function(_, m)
-        if m == "get_Position" then return { x = 0, y = 1.4, z = 0 } end
-        return { x = math.sin(yaw) * math.cos(pitch), y = math.sin(pitch), z = math.cos(yaw) * math.cos(pitch) }
-    end }
-    gun.arm = { call = function() return joint end }
-    local function target() local v = C.view2 return { x = v.x + v.fx * 25 }, 25 end
-    local correct, trigger, fix = load(CODE, "aim")(C, gun, B, target, { info = function(s) lines[#lines + 1] = s end }, math.sin, math.cos, math.abs, math.sqrt, math.max, math.min, pi)
+    local trigger = assert(load(CODE, "tiro"))(C, gun, { L2 = 1, R2 = 2 }, { info = function(s) lines[#lines + 1] = s end }, math.max, math.min)
     local tick, was = 99, 0
     local function step(b)
         C.n = C.n + 1
         C.hold = b & 1 ~= 0
-        gun.h = C.hold and gun.h + 1 or 0
-        C.view2 = { x = 0.4, y = 1.5, z = -1, fx = math.sin(C.yaw) * math.cos(C.pitch), fy = math.sin(C.pitch), fz = math.cos(C.yaw) * math.cos(C.pitch) }
         C.act = b & 2 ~= 0 and 4 or 0
-        correct(true)
         trigger(b)
-        yaw = yaw + (C.yaw + C.off_yaw + w.yaw - yaw) * 0.15
-        pitch = pitch + ((w.deaf and 0 or C.pitch + C.off_pitch) + w.pitch - pitch) * 0.15
         tick = tick + 1
         local edge = C.act == 4 and was ~= 4
         if edge and tick > 6 or w.loop and C.auto and C.act == 4 and tick >= (w.every or 7) then shoot = true end
         was = C.act
         if shoot then shoot = nil tick = 0 gun.shots, gun.last = gun.shots + 1, C.n end
     end
-    local function err()
-        local v = C.view2
-        local a = math.atan(v.x + v.fx * 25, v.z + v.fz * 25) - yaw
-        return math.abs((a + pi) % (2 * pi) - pi) * 180 / pi, math.abs(math.atan(v.y + v.fy * 25 - 1.4, 25) - pitch) * 180 / pi
-    end
-    return step, err, C, gun, table.concat, lines, fix
-end
-do
-    local step, err, C = world({ yaw = -0.25, pitch = -0.12 })
-    for _ = 1, 40 do step(1) end
-    local a0 = err()
-    local worst = 0
-    for i = 1, 260 do step(1) if i > 160 then worst = math.max(worst, (err())) end end
-    local a, b = err()
-    check(a0 > 9 and a < 1.5 and b < 1.5 and worst < 2, string.format("corrige: de %.1f a %.1f grados al costado, %.1f en altura", a0, a, b))
-    C.yaw = -3
-    for _ = 1, 200 do step(1) end
-    check(err() < 2, "sigue bien al girar la camara")
-end
-do
-    local step, _, C, _, cat, lines = world({ yaw = 0.2, pitch = -0.3, deaf = true })
-    for _ = 1, 600 do step(1) end
-    check(C.off_pitch == 0 and cat(lines, "\n"):find("altura no sirve") and math.abs(C.off_yaw) > 0.1, "abandona la correccion que no hace nada")
+    return step, C, gun, table.concat, lines
 end
 for _, c in ipairs({ { "la animacion", { loop = true } }, { "pedido al arma", { asks = true } }, { "orden repetida", {} } }) do
-    c[2].yaw, c[2].pitch = 0, 0
-    local step, _, _, gun, cat, lines = world(c[2])
+    local step, _, gun, cat, lines = world(c[2])
     for _ = 1, 30 do step(1) end
     for _ = 1, 180 do step(3) end
     local first = gun.shots
@@ -72,15 +38,74 @@ for _, c in ipairs({ { "la animacion", { loop = true } }, { "pedido al arma", { 
     check(held == first and gun.shots - held >= 12 and cat(lines, "\n"):find("anda con " .. c[1]), string.format("automatico con %s: %d tiros en 2 s", c[1], gun.shots - held))
 end
 do
-    local step, _, _, gun = world({ yaw = 0, pitch = 0, loop = true, every = 1 })
+    local step, _, gun = world({ loop = true, every = 1 })
     for _ = 1, 30 do step(1) end
     for _ = 1, 120 do step(3) end
     check(gun.shots >= 20 and gun.shots <= 25, "la cadencia no pasa de un tiro cada 5 cuadros: " .. gun.shots .. " en 2 s")
 end
 do
-    local step, _, C, gun = world({ yaw = 0, pitch = 0, cat = 0, loop = true, asks = true })
+    local step, C, gun = world({ cat = 0, loop = true, asks = true })
     for _ = 1, 30 do step(1) end
     for _ = 1, 120 do step(3) end
     check(gun.shots == 1 and not C.auto, "la pistola sigue tirando de a uno")
+end
+-- Dos personajes con sus ajustes de pies, y un lugar de escucha que el juego vuelve a poner en la camara 1.
+local function scene()
+    local lines, S = {}, { cam1 = { x = 0, y = 1.6, z = 0 }, game = true }
+    local C, gun = { n = 0, view2 = { x = 2, y = 1.6, z = 0 } }, { shots = 0 }
+    local names = { "GroundFilter", "RayCastInterval", "RayCastSkipByDistance", "WallLimitAngle", "BlendRate" }
+    local list = {}
+    for i, n in ipairs(names) do
+        list[i] = { { get_name = function() return "get_" .. n end, call = function(_, o) return o.v[n] end }, { call = function(_, o, v) o.v[n] = v o.sets = (o.sets or 0) + 1 end } }
+    end
+    local function leg(v) local o = { v = v, get_type_definition = function() end, call = function() return "pie" end } o.add_ref = function() return o end return o end
+    S.leg1 = leg({ GroundFilter = "a", RayCastInterval = 1, RayCastSkipByDistance = true, WallLimitAngle = 40.0, BlendRate = 1.0 })
+    S.leg2 = leg({ GroundFilter = "b", RayCastInterval = 4, RayCastSkipByDistance = true, WallLimitAngle = 70.0, BlendRate = 0.5 })
+    S.foot = { 0.1, 0.1 }
+    local function who(i)
+        local tr = { call = function(_, m)
+            if m == "get_Position" then return { x = 0, y = 0, z = 0 } end
+            return { add_ref = function(j) return j end, call = function() return { x = 0, y = S.foot[i], z = 0 } end }
+        end }
+        tr.add_ref = function() return tr end
+        local go = { call = function() return tr end, leg = S["leg" .. i] }
+        return { id = i, call = function(_, m) if m == "get_GameObject" then return go end return true end }
+    end
+    C.p1, C.p2 = who(1), who(2)
+    S.at = { x = 0, y = 1.6, z = 0 }
+    local tr = { call = function(_, m, v) if v then S.at = v else return S.at end end }
+    tr.add_ref = function() return tr end
+    local go = { call = function(_, m) if m == "get_Valid" then return true end return tr end }
+    go.add_ref = function() return go end
+    local e = { call = function() return go end, get_field = function() return 1 end, get_type_definition = function() return { get_full_name = function() return "offline.SoundListenerController" end } end }
+    local all = { get_elements = function() return { e } end }
+    local feet, measure, listen = assert(load(BODY, "cuerpo"))(C, gun, "offline.", { info = function(s) lines[#lines + 1] = s end }, { typeof = function(t) return t end },
+        function(g, t) return t == "via.motion.IkLeg" and g.leg or nil end, function(o) return o and o.id or o == go and 7 or 0 end, function(c) return c ~= nil end, function(_, f, ...) return f(...) end,
+        function() return list end, function(v) return type(v) == "table" and v or nil end, function() return { call = function() return all end } end, function() return { id = 9 } end, { on = true },
+        { new = function(x, y, z) return { x = x, y = y, z = z } end }, math.max, math.min, math.abs, math.sqrt)
+    S.tick = function() C.n = C.n + 1 if S.game then S.at = { x = S.cam1.x, y = S.cam1.y, z = S.cam1.z } end listen() end
+    return S, C, feet, measure, lines
+end
+do
+    local S, _, feet, measure, lines = scene()
+    feet()
+    local v = S.leg2.v
+    check(v.GroundFilter == "a" and v.RayCastInterval == 1 and v.WallLimitAngle == 40 and v.RayCastSkipByDistance == false and v.BlendRate == 0.5, "los pies del jugador 2 quedan con los ajustes del 1")
+    local n = S.leg2.sets
+    for _ = 1, 5 do feet() end
+    check(S.leg2.sets == n and S.leg1.v.RayCastSkipByDistance == true, "no los vuelve a escribir y no toca al jugador 1")
+    for i = 1, 900 do S.foot[2] = i % 100 == 0 and 0.4 or 0.1 measure() end
+    check(table.concat(lines, "\n"):find("jugador 1 altura 0.10 m, salto 0.000, bruscos 0; jugador 2 altura 0.40 m, salto 0.300, bruscos 34"), "mide los saltos bruscos de los pies")
+end
+do
+    local S, C = scene()
+    for _ = 1, 200 do S.tick() end
+    check(math.abs(S.at.x - 1) < 0.01, "se escucha desde el medio de las dos camaras")
+    S.game = false
+    for _ = 1, 200 do S.tick() end
+    check(math.abs(S.at.x - 1) < 0.01, "si el juego no lo mueve, no se va corriendo solo")
+    S.game, C.view2.x = true, 40
+    for _ = 1, 200 do S.tick() end
+    check(math.abs(S.at.x - 3) < 0.01, "con los jugadores lejos no se aparta mas de 3 metros")
 end
 os.exit(bad == 0 and 0 or 1)
