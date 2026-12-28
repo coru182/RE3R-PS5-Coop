@@ -685,7 +685,7 @@ do  -- municion y objetos
     C.p2 = { call = function(_, m) if m == "get_IsJack" then return grab end return eq end }
     local p = { x = 0, y = 0, z = 0 }
     C.tr2 = { call = function() return p end }
-    local KINDS, GAIN = { [21] = { 34 }, [11] = { 32 }, [1] = { 31 } }, { [2] = 400 }
+    local KINDS, GAIN = { [21] = { 34 }, [11] = { 32 }, [1] = { 31 } }, { [2] = 400, [3] = 800 }
     local order = {}
     local function item(id, n, z, o)
         o = o or {} o.here = true
@@ -701,7 +701,9 @@ do  -- municion y objetos
     local hud = { WHITE = 1, AMBER = 2, words = function(s) texts[#texts + 1] = s end, button = function() end, ring = function() end, square = function() end, mark = function() end, tone = function() return 1 end, wide = function(s, px) return #s * px * 0.5 end }
     local pics = {}
     local draw = { filled_rect = function() end, ellipse = function() end, filled_quad = function() end, icon = function(k, id) pics[#pics + 1] = k .. ":" .. id end }
-    local im = { call = function(_, m, a) return m == "getMainWeaponBulletIDList" and KINDS[a] or m == "getItemType" and (GAIN[a] and 1 or 0) or m == "getItemEffectiveValue" and GAIN[a] or m == "getItemName" and "cosa " .. a or m == "getWeaponName" and "arma de " .. a or m == "getWeaponDetail" and "texto <b>largo</b>\r\ndel arma " .. a or m == "getItemDetail" and "texto de cosa " .. a end }
+    local function made(id, n) return { call = function(_, m) return m == "get_ItemResult_1" and id or m == "get_ItemCount_1" and n or m == "get_ItemCountRandom_1" and 0 or false end } end
+    local MIX = { ["2:2"] = made(3, 1), ["2:40"] = made(3, 1), ["41:41"] = made(31, 8), ["41:42"] = made(32, 4) }
+    local im = { call = function(_, m, a, b) return m == "getMainWeaponBulletIDList" and KINDS[a] or m == "enableCombineListedItem" and MIX[a .. ":" .. b] ~= nil or m == "combineListedItem" and MIX[a .. ":" .. b] or m == "getItemType" and (GAIN[a] and 1 or 0) or m == "getItemEffectiveValue" and GAIN[a] or m == "getItemName" and "cosa " .. a or m == "getWeaponName" and "arma de " .. a or m == "getWeaponDetail" and "texto <b>largo</b>\r\ndel arma " .. a or m == "getItemDetail" and "texto de cosa " .. a end }
     local bul = { call = function(_, m, a) if m == "getInfinity" then return false end return ({ [21] = 30, [11] = 4, [1] = 15 })[a] end }
     local sdk = { hook = function(m, a, b) hooks[m] = { a, b } end, find_type_definition = function() return { get_method = function(_, m) return m end } end, to_int64 = function(v) return v end, to_ptr = function(v) return v end, typeof = function(n) return n end }
     local disk = {}
@@ -749,23 +751,35 @@ do  -- municion y objetos
     run(0) run(4) check(C.note.s == "SIN CURAS", "sin curas avisa")
     local function keys(b) local d = b & ~prev local nb = C.bag_keys(b, d) prev = b return nb, C.keys_down end
     local function show() texts, pics = {}, {} C.bag_draw() return table.concat(texts, "/") end
-    bag.heal = { { v = 400, id = 2 }, { v = 400, id = 2 }, { v = 800, id = 3 } } life.now = 100 keys(0) keys(16)
+    local function tap(...) for _, b in ipairs({ ... }) do keys(0) keys(b) end end
+    local UP, DOWN, LEFT, RIGHT, OK, NO, SQ, TRI = 1, 2, 4, 8, 32, 128, 64, 16
+    bag.heal = { { v = 400, id = 2 }, { v = 400, id = 2 }, { v = 800, id = 3 } } life.now = 100 tap(TRI)
     local seen = show()
-    check(bag.open == 3 and seen:find("INVENTARIO") and seen:find("arma de 1/cosa 31 x15/texto largo del arma 1", 1, true) and seen:find("FINE") == nil and seen:find("DANGER"), "Triangulo abre el inventario en el arma que tiene, con su reserva, su texto y el estado")
-    table.sort(pics) check(table.concat(pics, " ") == "1:2 1:3 1:31 1:32 1:34 2:1 2:11 2:21", "un dibujo por arma, por tipo de bala y por tipo de cura")
-    keys(0) local nb, nd = keys(4 | 2048) check(bag.open == 2 and nb == 2048 and nd == 2048, "la cruceta mueve el cursor y no le llega al juego")
-    keys(0) keys(32) check(gun.ty == 11, "X cambia de arma")
-    keys(0) keys(8) keys(0) keys(8) check(bag.open == 4 and show():find("cosa 34/Para arma de 21", 1, true), "sobre las balas dice para que arma son") keys(0) keys(32)
-    check(gun.ty == 11 and life.now == 100, "y X no hace nada")
-    keys(0) keys(1) check(bag.open == 8, "arriba desde la primera fila cae en la ultima") keys(0) keys(2) check(bag.open == 4, "y abajo vuelve") keys(0) keys(2) keys(0) keys(32) check(life.now == 900 and #bag.heal == 2, "y sobre una cura usa esa")
-    show() keys(0) near1 = 9 keys(64) check(hp == 500 and #bag.heal == 2 and C.note.s:find("LEJOS"), "Cuadrado sobre una cura es para el jugador 1, que tiene que estar cerca")
-    keys(0) near1 = 1 local _, sq = keys(64) check(hp == 900 and life.heal == 900 and #bag.heal == 1 and sq & 64 == 0, "al lado lo cura, sin curar tambien al 2 ni recargar")
-    keys(0) hp = 1200 keys(64) check(#bag.heal == 1, "y si no le falta vida no la gasta")
+    check(bag.open and bag.cur == 2 and seen:find("INVENTARIO") and seen:find("arma de 1/texto largo del arma 1", 1, true) and seen:find("DANGER"), "Triangulo abre el inventario en el arma que tiene, con su texto y el estado")
+    table.sort(pics) check(table.concat(pics, " ") == "1:2 1:2 1:3 1:31 1:32 1:34 2:1 2:1 2:11 2:11 2:21 2:21", "un dibujo por casillero, cada cura en el suyo, y las armas en la cruceta")
+    keys(0) local nb, nd = keys(LEFT | 2048) check(bag.cur == 1 and nb == 2048 and nd == 2048, "la cruceta mueve el cursor y no le llega al juego")
+    tap(OK) check(bag.mode == "menu" and show():find("Equipar/", 1, true) and gun.ty ~= 11, "X abre el menu de esa cosa") tap(NO) check(not bag.mode and bag.open, "Circulo lo cierra sin salir")
+    tap(OK, OK) check(gun.ty == 11 and not bag.mode, "y Equipar cambia de arma")
+    bag.mag[21] = 5 bag.left[34] = 40 tap(LEFT, OK) check(bag.menu.list[1][1] == "Equipar", "sobre un arma guardada ofrece equiparla") tap(DOWN, OK) check(bag.mode == "mezclar", "Combinar pide la otra cosa")
+    show() tap(RIGHT, OK) check(bag.mode == "mezclar" and C.note.s:find("NO SE PUEDEN"), "dos armas no se combinan")
+    local cell for i = 0, bag.total - 1 do if bag.grid[i] and bag.grid[i].ammo == 34 then cell = i end end
+    while bag.cur ~= cell do tap(RIGHT) end tap(OK) check(bag.mag[21] == 30 and bag.left[34] == 15 and not bag.mode and bag.cur == 0, "un arma con sus balas queda cargada")
+    local function at(id) for i = 0, bag.total - 1 do if type(bag.grid[i]) == "table" and bag.grid[i].heal == id then return i end end end
+    bag.cur = at(2) tap(OK) check(bag.menu.list[1][1] == "Usar", "sobre una cura ofrece usarla") tap(DOWN, DOWN, OK, RIGHT, OK) check(#bag.heal == 2 and bag.heal[1].id == 3 and bag.heal[2].id == 3 and bag.heal[2].v == 800, "dos plantas dan la mezcla que dice el juego")
+    bag.left[41] = 2 tap(0) keys(0) bag.cur = bag.total - 1 local pow for i = 0, bag.total - 1 do if bag.grid[i] and bag.grid[i].stuff == 41 then pow = pow or i end end
+    check(pow and bag.grid[pow + 1].stuff == 41, "la polvora ocupa un casillero cada una") local had = bag.left[31] or 0 bag.cur = pow tap(OK, OK, RIGHT, OK) check(bag.left[31] == had + 8 and bag.left[41] == 0, "y dos hacen balas")
+    bag.cur = 0 tap(OK, DOWN, DOWN, OK) check(bag.mode == "mezclar" or bag.mode == "cruceta", "el acceso rapido esta en el menu")
+    bag.mode, bag.to = "cruceta", 1 tap(LEFT, OK) check(bag.pads[4] == "a21" and not bag.mode, "la flecha elegida queda con esa arma") bag.cur = at(3) tap(OK, DOWN, DOWN, DOWN, OK, UP, OK) check(bag.pads[1] == "o3", "una cura tambien se puede asignar")
+    show() tap(RIGHT) keys(0)
+    bag.heal = { { v = 400, id = 2 }, { v = 400, id = 2 } } keys(0) bag.cur = at(2) near1 = 9 hp = 500 tap(SQ) check(hp == 500 and #bag.heal == 2 and C.note.s:find("LEJOS"), "Cuadrado sobre una cura es para el jugador 1, que tiene que estar cerca")
+    keys(0) near1 = 1 local _, sq = keys(SQ) check(hp == 900 and life.heal == 900 and #bag.heal == 1 and sq & 64 == 0, "al lado lo cura, sin curar tambien al 2 ni recargar")
+    hp = 1200 tap(SQ) check(#bag.heal == 1, "y si no le falta vida no la gasta")
+    tap(NO) check(not bag.open, "Circulo sale") gun.ty = 11 local _, q = 0, nil keys(0) nb, nd = keys(LEFT) check(gun.ty == 21 and nb == 0 and nd == 0, "afuera la flecha saca el arma asignada") show()
+    keys(0) nb, nd = keys(256 | DOWN) check(nb & DOWN ~= 0 and nd & DOWN ~= 0, "con L1 la cruceta hace lo de siempre") keys(0)
     C.keep() C.keep() check(disk.n == 1, "guarda lo que tiene solo cuando cambia")
     do local old, m, l = C.bag, C.bag.mag[21], C.bag.left[34] start() check(C.bag ~= old and C.bag.mag[21] == m and C.bag.left[34] == l and C.bag.first[34] and #C.bag.heal == 1, "y al volver a cargar lo tiene igual")
         local good = disk["player2.json"] disk["player2.json"] = { version = 1, left = 5 } start() check(next(C.bag.left) == nil and #C.bag.heal == 0, "un archivo roto no molesta") disk["player2.json"] = good start() bag = C.bag end
-    keys(0) keys(16)
-    keys(0) keys(512) check(not bag.open and C.keys_down & 512 ~= 0, "apuntar lo cierra")
+    tap(16) keys(0) keys(512) check(not bag.open and C.keys_down & 512 ~= 0, "apuntar lo cierra")
     keys(0) keys(16) keys(0) keys(16) check(not bag.open and not show():find("INVENTARIO"), "Triangulo otra vez tambien") keys(0)
     gun.ty, gun.cat = 11, 1 for _, k in ipairs({ 21, 11, 1 }) do bag.mag[k] = 0 end bag.left = {} C.near, prev = nil, 0
     run(64) check(bag.left[31] == 15 and C.note.s:find("CARGADOR"), "sin una bala en ninguna arma recibe un cargador de pistola") run(0) run(64) check(bag.left[31] == 15 and C.note.s == "SIN BALAS", "y uno solo")

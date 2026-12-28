@@ -2,9 +2,21 @@
 
 Numbers match the build `re3coop.elf` shows when it starts. There are no releases yet.
 
-## 27
+## 28
 
 Not yet confirmed on console.
+
+- Player 2's inventory is built from the game's own interface: slots, equipped mark, shortcut cross, health readout and description. If a piece cannot be used, the mod draws it in the same place. L3 switches between the two while the inventory is open.
+- Cross opens a command menu for the selected item: equip, use, heal player 1, combine and shortcut. Herbs and gunpowder combine by the game's own recipes, and ammo combines with its weapon to load it.
+- Player 2 can pick up gunpowder and the herbs that do not heal by themselves.
+- The D-pad uses the assigned shortcuts, which are kept between sessions. Its previous actions now need L1.
+- Player 2's ammo counter only shows while aiming, shooting or reloading, and shortly after.
+- Items show the game's item card when player 2 is near and when they are picked up, instead of a text message.
+- Button icons on world objects no longer look squeezed for up to a second when they appear.
+
+## 27
+
+Inventory and kept items confirmed on console. Healing player 1 is not yet confirmed.
 
 - Player 2's inventory now looks like the game's own: a grid with the game's item pictures, counts, name, description and health readout.
 - With a healing item selected, Square heals player 1 when they are close.

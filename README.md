@@ -66,8 +66,8 @@ Tested on the opening section of the game.
 | Player 2 taking damage, breaking free, being helped up | Works on console |
 | Interface and menus | Works on console |
 | Player 2 opening doors | Works on console |
-| Player 2 reloading, limited ammo | Works on console. Inventory screen redrawn in 27, not yet confirmed |
-| Player 2 picking up ammo and healing items | Works. Weapons and key items are left for player 1. Healing player 1 and keeping items between sessions are new in 27, not yet confirmed |
+| Player 2 reloading, limited ammo | Works on console. Inventory rebuilt in 28 with the game's own interface, not yet confirmed |
+| Player 2 picking up ammo and healing items | Works. Weapons and key items are left for player 1. Items are kept between sessions. Healing player 1, combining and D-pad shortcuts are not yet confirmed |
 | Players far apart | Lights are steady. The game unloads the area player 2 is left in, so they return to player 1 when that happens; works on console. Player 2 could stop walking after a story scene; fixed in 24, not yet confirmed |
 | Cutscenes, bosses, long sessions | Lightly tested or untested |
 
@@ -108,10 +108,11 @@ Player 1 plays with the game's normal controls. These are player 2's:
 | Aim / fire | **L2** / **R2** |
 | Reload | **Square** |
 | Pick up an item | **Cross** |
-| Use a healing item | **D-pad left** |
-| Switch weapon | **D-pad up** |
-| Inventory | **Triangle**. D-pad to choose, **Cross** to equip or heal, **Square** to heal player 1 when close. The game does not pause |
-| Come back next to player 1 | **D-pad down** |
+| Weapon and item shortcuts | **D-pad**. Assign them from the inventory |
+| Use a healing item | **L1 + D-pad left** |
+| Next weapon | **L1 + D-pad up** |
+| Inventory | **Triangle**. D-pad to choose, **Cross** for the commands (equip, use, combine, shortcut), **Circle** to go back, **Square** to heal player 1 when close, **L3** to switch between the game's interface pieces and the mod's own drawing. The game does not pause |
+| Come back next to player 1 | **L1 + D-pad down** |
 | Break free from a grab | Tap **Cross** |
 | Open a door | Walk into it |
 

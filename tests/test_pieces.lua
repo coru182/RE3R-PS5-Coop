@@ -1,0 +1,106 @@
+-- Las piezas del juego para la mitad del jugador 2, con un arbol de mentira: armado, lugar en la mitad, estados y numeros.
+local ok, all = true, 0
+local function check(v, s) all = all + 1 if not v then ok = false end print((v and "OK  " or "MAL ") .. s) end
+local by, last = {}, 0x1000
+local function mem() last = last + 0x1000 return last end
+local BASE = { ["via.gui.Panel"] = "via.gui.Control", ["via.gui.View"] = "via.gui.Control", ["via.gui.Control"] = "via.gui.TransformObject" }
+local function thing(ty, name)
+    local o = { ty = ty, name = name, at = mem(), m = {}, p = { x = 0, y = 0, z = 0 }, kids = {}, sets = {} }
+    by[o.at] = o
+    function o:get_type_definition() return { is_a = function(_, t) local k = ty while k do if k == t then return true end k = BASE[k] end return false end, get_name = function() return ty:match("[^.]+$") end } end
+    function o:add_ref() return o end
+    function o:get_address() return o.at end
+    function o:read_qword(a) return o.m[a] or 0 end
+    function o:read_byte(a) return o.m[a] or 0 end
+    function o:write_byte(a, v) o.m[a] = v end
+    function o:read_float(a) return o.m[a] or 0 end
+    function o:write_float(a, v) o.m[a] = v end
+    function o:call(f, a, b)
+        if f == "get_Name" then return o.name elseif f == "get_Position" then return o.p elseif f == "set_Position" then o.p = a
+        elseif f == "getPlayStateNamesCount" then return #(o.states or {}) elseif f == "getPlayStateNames(System.UInt64)" then return o.states[a + 1]
+        elseif f == "get_PlayState" then return o.now elseif f == "set_PlayState" then o.now, o.count = a, (o.count or 0) + 1
+        elseif f == "set_ForceInvisible" then o.gone = a elseif f == "set_Message" then o.text = a
+        elseif f == "get_Size" or f == "get_FontSize" then return { get_field = function() return 10 end } elseif f == "get_FontSlot" then return 0
+        else error("metodo inesperado " .. f) end
+    end
+    return o
+end
+local function add(o, spec)                         -- { nombre, tipo, estados, hijos }
+    local before
+    for _, s in ipairs(spec) do
+        local c = thing("via.gui." .. s[2], s[1])
+        c.states = s[3] c.m[0x4C] = 8
+        if before then before.m[0x38] = c.at else o.m[0x118] = c.at end
+        before = c
+        o.kids[s[1]] = c
+        add(c, s[4] or {})
+    end
+end
+local NUM = { "c_num", "Panel", { "DISABLE", "DIGIT_1", "DIGIT_2" }, { { "c_num_cr", "Panel", { "DEFAULT", "EMPTY", "FULL" }, { { "m_num", "Text" } } } } }
+local function slot(name)
+    return { name, "Panel", { "BLANK", "BLANK_SELECT", "DEFAULT", "DEFAULT_W", "SELECT", "SELECT_W" }, {
+        { "c_item", "Panel", nil, { { "icon_item", "Texture" }, NUM, { "c_equip", "Panel", { "DEFAULT", "EQUIPE" } }, { "c_info", "Panel", { "DEFAULT" } } } },
+        { "c_shortcut", "Panel", { "DEFAULT", "TOP", "LEFT", "RIGHT", "BOTTOM" } }, { "c_cover_compoe", "Panel", { "DEFAULT", "COMPOSABLE" } }, { "c_combine_flash", "Panel", { "COMBINE" } },
+        { "c_slot", "Panel", nil, { { "blur", "BlurFilter" } } } } }
+end
+local grid = {} for i = 0, 19 do grid[i + 1] = slot(string.format("c_slot_item%02d", i)) end
+local TREE = {
+    EsInventorySlotBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_position_move", "Panel", nil, { { "mode", "Panel", nil, { { "c_pointer_move", "Panel", { "FADE_IN" } }, { "c_command", "Panel" }, { "c_list", "Panel", nil, grid } } } } } } } },
+    EsRemainingBulletBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_type", "Panel", { "TYPE0", "TYPE1" }, { { "c_type0", "Panel", { "DEFAULT", "FULL", "EMPTY" }, { { "m_num0", "Text" }, { "m_num1", "Text" } } } } } } } },
+    EsInventoryVitalBehavior = { { "main", "Panel", { "FADE_IN" }, { { "otra", "Panel" } } } },
+}
+local lines, made, live = {}, {}, true
+local GO = {}
+local function gui(ty)
+    local g = thing("via.gui.GUI", ty)
+    local base = g.call
+    function g:call(f, a) if f == "get_Ready" then return true elseif f == "get_Asset" then return ty elseif f == "get_Segment" then return 6 elseif f == "get_View" then return g.view
+        elseif f == "set_Asset" then g.view = thing("via.gui.View", "v") add(g.view, TREE[a]) g.m[0x80] = 3840
+            for i = 0, 9 do g.m[0x90 + i * 16], g.m[0x94 + i * 16] = 1, 1 end for i = 0, 8 do g.m[0x1D0 + i * 16], g.m[0x1D4 + i * 16] = i // 3 * 960, i % 3 * 540 end
+        elseif f:find("^set_") then g.sets[f] = a else return base(g, f, a) end end
+    return g
+end
+local function object(name, g) local o = { name = name } function o:add_ref() return o end
+    function o:call(f, a) if f == "get_Name" then return name elseif f == "getComponent(System.Type)" then return g elseif f == "createComponent(System.Type)" then g = gui("mia") o.g = g return g elseif f == "set_DrawSelf" then o.drawn = a elseif f == "get_Valid" then return live end end
+    return o end
+local sources = {} for ty in pairs(TREE) do local go = object("Gui" .. ty, gui(ty)) sources["offline.gui." .. ty] = { call = function() return go end } end
+local scene = { call = function(_, f, t) return { get_elements = function() return { sources[t] } end } end }
+local pics = {}
+sdk = { typeof = function(t) return t end, get_native_singleton = function() return 1 end, call_native_func = function() return scene end, to_ptr = function(v) return v end, to_managed_object = function(v) return by[v] end,
+    find_type_definition = function() return { get_method = function() return { call = function(_, _, name) local o = object(name) made[name] = o return o end } end } end,
+    get_managed_singleton = function() return { call = function(_, f, o, id) o.pic = f .. id pics[#pics + 1] = id end } end }
+log = { info = function(s) lines[#lines + 1] = s end } Vector3f = { new = function(x, y, z) return { x = x, y = y, z = z } end }
+local _, e = pcall(dofile, "ingame/piezas.lua") if e then print(e) end
+local P = __piezas
+for _ = 1, 70 do P.step(true) end
+local A = made.re3coop_ps5_ammo
+check(A and A.g.sets.set_RenderOutputID == 2 and A.g.sets.set_Segment == 6 and A.drawn == false, "la copia va a la salida del jugador 2, en la misma capa, y espera escondida")
+check(P.bad.vital and not P.get("vital") and P.vital("FINE") == nil, "la que no tiene las partes esperadas no se usa")
+check(P.ammo(15, 30, true) == true and A.drawn == true, "el contador se ve cuando se lo pide")
+local top = A.g.view.kids.main local t0 = top.kids.c_type.kids.c_type0
+check(top.now == "FADE_IN" and t0.now == "FULL" and t0.kids.m_num0.text == "15" and t0.kids.m_num1.text == "30", "con sus numeros y el color de lleno")
+local n = t0.count P.step(true) P.ammo(15, 30, true) check(t0.count == n, "sin repetir lo que ya esta puesto")
+P.step(true) P.ammo(0, 30, false, true) check(t0.now == "EMPTY" and top.now == "FADE_OUT", "vacio y yendose")
+local function where(g, x, y, k)                    -- la cuenta del motor: anclaje + escala x (punto - anclaje)
+    local r = 0x90 + 4 * 16 local ax, ay = g.m[0x1D0 + k * 16], g.m[0x1D4 + k * 16]
+    return (ax + g.m[r] * (x - ax)) / 2, ay + g.m[r + 4] * (y - ay)
+end
+local x, y = where(A.g, 1920, 1080, 8) check(math.abs(x - 960) < 0.1 and math.abs(y - 1080) < 0.1, "la esquina de abajo a la derecha queda en la de su mitad")
+P.step(true) P.step(true) check(A.drawn == false, "si nadie lo pide, se esconde")
+local gun, herb = { arm = 1, ty = 21, id = 21, key = "a21", n = 30, full = true, wide = true, pad = 4 }, { heal = 2, id = 2, n = 1, hide = true }
+for i = 0, 19 do local s = made.re3coop_ps5_slots.g.view.kids.main.kids.c_position_move.kids.mode.kids.c_list.kids[string.format("c_slot_item%02d", i)] s.p = { x = 792 + i % 4 * 112, y = 228 + i // 4 * 112 } end
+local view = { list = { [0] = gun, [1] = "tapado", [2] = herb }, total = 12, cursor = 2, gun = 21, fits = {} }
+P.step(true) check(P.slots(view) == true, "los casilleros se arman")
+local G = made.re3coop_ps5_slots.g local mode = G.view.kids.main.kids.c_position_move.kids.mode local L = mode.kids.c_list.kids
+local a, b, c, d = L.c_slot_item00, L.c_slot_item01, L.c_slot_item02, L.c_slot_item03
+check(a.now == "DEFAULT_W" and a.kids.c_item.kids.c_equip.now == "EQUIPE" and a.kids.c_shortcut.now == "LEFT" and a.kids.c_item.kids.icon_item.pic == "setWeaponIconTexture21", "el arma en la mano: doble, con la E, su flecha y su dibujo")
+check(a.kids.c_item.kids.c_num.now == "DIGIT_2" and a.kids.c_item.kids.c_num.kids.c_num_cr.now == "FULL" and a.kids.c_item.kids.c_num.kids.c_num_cr.kids.m_num.text == "30", "y sus balas en verde")
+check(b.gone == true and c.now == "SELECT" and c.kids.c_item.kids.c_num.gone == true and d.now == "BLANK" and d.kids.c_item.gone == true and L.c_slot_item12.gone == true, "tapado, elegido, vacio y sobrante")
+check(mode.kids.c_pointer_move.p.x == 224 and mode.kids.c_pointer_move.p.y == 0, "la flecha va al elegido") check(c.kids.c_slot.kids.blur.gone == true, "sin el desenfoque, que es de la otra camara")
+x, y = where(G, 742, 178, 4) local x2 = where(G, 1178, 178, 4) check(math.abs(x - 70.1) < 0.2 and math.abs(y - 153.1) < 0.2 and x2 < 446, "la grilla entra a la izquierda de su mitad")
+view.mix, view.cursor, view.fits = 2, 0, { [0] = false } P.step(true) P.slots(view) check(a.kids.c_cover_compoe.gone == false and a.now == "SELECT_W" and c.kids.c_cover_compoe.gone == true, "mezclando, lo que no va queda tapado")
+P.on = false P.step(true) check(P.slots(view) == nil and P.ammo(1, 1) == nil, "apagadas, dibuja el otro archivo") P.on = true
+P.step(false) P.step(false) check(made.re3coop_ps5_slots.drawn == false, "con la pausa se esconden")
+local q = c.kids.c_item c.kids.c_item.call = nil view.list[2] = nil P.step(true) check(P.slots(view) == nil and P.bad.slots, "un error deja afuera esa pieza y nada mas") P.step(true) check(P.ammo(1, 1) == true, "las otras siguen")
+live = false P.step(true) check(P.h.ammo == nil, "si se van con la escena, se arman de nuevo")
+print(all .. " comprobaciones") os.exit(ok and 0 or 1)
