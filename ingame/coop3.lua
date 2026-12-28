@@ -402,8 +402,8 @@ end
 -- El tiro de escopeta de este personaje levanta el arma casi a la vertical. La mira del cuerpo, que mantiene el cano
 -- sobre el punto, lo compensa doblandolo entero. Se le baja la fuerza a la capa que lleva ese movimiento, solo al apuntar.
 local SHOT_LAYER, SHOTGUN = 4, 1
-local KICK = { 0.3, 0, 0 }                      -- fuerza en cada nivel; en el ultimo ademas se saltea el movimiento
-local kick = { level = { [32] = 1 }, lost = 0, told = 0 }
+local KICK = { 0.6, 0.3, 0, 0 }                      -- fuerza en cada nivel; en el ultimo ademas se saltea el movimiento
+local kick = { level = { [32] = 2 }, lost = 0, told = 0 }
 local function kick_layers(m)                   -- para el informe: todo lo que mueve al cuerpo en ese cuadro
     local out = {}
     for i = 0, m:call("getLayerCount") - 1 do
@@ -571,6 +571,11 @@ sdk.hook(sdk.find_type_definition(N .. "implement.Gun"):get_method("executeFire"
     local st = thread.get_hook_storage()
     st.par = nil
     if not gun.arm or sdk.to_int64(args[2]) ~= gun.arm_addr then return end
+    if (gun.cat == 1 or gun.ty == 31 or gun.ty == 32) and gun.shots > 0 and C.n - gun.last < 20 then
+        gun.extra = (gun.extra or 0) + 1
+        if gun.extra <= 5 then log.info(string.format("arma %d: tiro repetido a los %d cuadros, lo salteo", gun.ty, C.n - gun.last)) end
+        return sdk.PreHookResult.SKIP_ORIGINAL
+    end
     gun.shots, gun.last = gun.shots + 1, C.n
     try("punteria", function()
         local to, far = target()
@@ -616,6 +621,10 @@ local function burst()
         C.act = 0
     end
 end
+-- La escopeta y los magnums salen de a un tiro. Mientras le llega la orden de atacar, el juego le reinicia el tiro de
+-- escopeta a este personaje cada 3 cuadros: salian hasta 5 por apretada y la animacion nunca llegaba a verse.
+local function one_shot() return gun.cat == 1 or gun.ty == 31 or gun.ty == 32 end
+local GAP = 40                                  -- cuadros entre dos tiros de esas armas
 local function trigger(b, down)
     C.auto = gun.ok and gun.cat == RIFLE and C.hold and b & B.R2 ~= 0
     if not gun.ok or not C.p2 then return end
@@ -639,6 +648,10 @@ local function trigger(b, down)
         end
     end
     if C.p2:call("get_IsJack") == true then return end
+    if one_shot() then
+        if gun.shots == gun.base and gun.shots > 0 and C.n - gun.last < GAP then C.act, gun.since = 0, C.n return end     -- el pedido espera su turno
+        if gun.shots > gun.base then C.act = 0 end
+    end
     if C.n - gun.since == 5 and (C.nq or 0) < 6 then C.nq = (C.nq or 0) + 1 log.info("a los 5 cuadros de disparar, movimientos " .. moves()) end
     if gun.shots > gun.base and not gun.mine then
         if not gun.natural then gun.natural = true log.info("dispara con su propia animacion") end
@@ -1679,7 +1692,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 15. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 16. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))

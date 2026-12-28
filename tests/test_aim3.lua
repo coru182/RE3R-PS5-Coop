@@ -53,6 +53,30 @@ do
     for _ = 1, 120 do step(3) end
     check(gun.shots == 1 and not C.auto, "la pistola sigue tirando de a uno")
 end
+do  -- la escopeta: el juego repite el tiro cada 3 cuadros mientras le llega la orden de atacar
+    local C, gun = { n = 0 }, { ok = true, ty = 11, cat = 1, shots = 0 }
+    local eq = { call = function() return true end }
+    C.p2 = { call = function(_, m) return m == "get_Equipment" and eq end }
+    local trigger = assert(load(CODE, "tiro"))(C, gun, { L2 = 1, R2 = 2 }, { info = function() end }, math.max, math.min, function() return "" end)
+    local least, before = 999, nil
+    local function run(k, b)
+        for _ = 1, k do
+            C.n = C.n + 1
+            C.hold, C.act = true, b & 2 ~= 0 and 4 or 0
+            trigger(b)
+            if C.act == 4 and C.n - (gun.last or -99) >= 3 then
+                if before then least = math.min(least, C.n - before) end
+                gun.shots, gun.last, before = gun.shots + 1, C.n, C.n
+            end
+        end
+    end
+    run(30, 1) run(120, 3)
+    check(gun.shots == 1, "la escopeta tira una sola vez por apretada")
+    run(5, 1) run(10, 3)
+    check(gun.shots == 2, "y vuelve a tirar en la siguiente")
+    run(5, 1) run(60, 3)
+    check(gun.shots == 3 and least >= 40, "si se aprieta antes de tiempo, el tiro espera su turno")
+end
 -- Dos personajes con sus ajustes de pies, y un lugar de escucha que el juego vuelve a poner en la camara 1.
 local function scene()
     local lines, S = {}, { cam1 = { x = 0, y = 1.6, z = 0 }, game = true }
@@ -324,10 +348,10 @@ do  -- retroceso: la fuerza de la capa del tiro solo se baja con el arma que lo 
         run(5)
         return L, C, gun, run, shoot, lines
     end
-    local L, C, _, run, shoot = range(1, 11, function(l) return 1 - l.rate end)
-    check(L.rate == 0.3, "con la escopeta baja la fuerza antes del primer tiro")
-    shoot() check(L.rate == 0, "si sigue torcida la baja mas")
-    shoot() shoot() check(L.rate == 0 and L.jumps == 0, "y si alcanza se queda ahi")
+    local L, C, _, run, shoot = range(1, 11, function(l) return 1 - l.rate / 2 end)
+    check(L.rate == 0.6, "con la escopeta baja la fuerza antes del primer tiro")
+    shoot() check(L.rate == 0.3, "si sigue torcida la baja mas")
+    shoot() shoot() check(L.rate == 0.3 and L.jumps == 0, "y si alcanza se queda ahi")
     C.jack = true run(1) check(L.rate == 1, "en un agarre la devuelve")
     C.jack = nil run(1) C.hold = false run(70) check(L.rate == 1, "al bajar el arma la devuelve")
     L, _, _, _, shoot = range(1, 11, function() return 0.1 end)
