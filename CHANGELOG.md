@@ -2,9 +2,20 @@
 
 Numbers match the build `re3coop.elf` shows when it starts. There are no releases yet.
 
-## 29
+## 30
 
 Not yet confirmed on console.
+
+- The command menu is visible again. In 29 it opened, but outside player 2's half: slot positions are relative to their list.
+- The D-pad cross animates like player 1's: it fades in, highlights the pressed slot without covering its icon, and fades out one second after the last press. Empty directions light up too.
+- Items keep their slot. **Square** moves an item and swaps it with what is there. Healing player 1 is now in the command menu only.
+- Assigning a shortcut shows the game's label for what will happen. Choosing the direction an item already has clears it.
+- The help line and the button hints use the game's own piece, with its button icons.
+- No more on-screen notification every time player 2 changes weapon.
+
+## 29
+
+On console the command menu was not visible, and the pressed slot of the cross was covered by a solid color. The game's texts load and the cross fits. The rest is not yet confirmed.
 
 - Enemies chasing player 2 can attack when player 1 is in another area of the map. The game only lets enemies in player 1's area attack. They also notice player 2 from farther away.
 - Doors open about half a second after player 2 pushes them, stay open while player 2 is in the doorway, and can be pushed again right away if they close.

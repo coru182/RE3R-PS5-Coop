@@ -797,14 +797,15 @@ do  -- municion y objetos
     while bag.cur ~= cell do tap(RIGHT) end tap(OK) check(bag.mag[21] == 30 and bag.left[34] == 15 and not bag.mode and bag.cur == 0, "un arma con sus balas queda cargada")
     local function at(id) for i = 0, bag.total - 1 do if type(bag.grid[i]) == "table" and bag.grid[i].heal == id then return i end end end
     bag.cur = at(2) tap(OK) check(bag.menu.list[1][1] == "Usar", "sobre una cura ofrece usarla") tap(DOWN, DOWN, OK, RIGHT, OK) check(#bag.heal == 2 and bag.heal[1].id == 3 and bag.heal[2].id == 3 and bag.heal[2].v == 800, "dos plantas dan la mezcla que dice el juego")
-    bag.left[41] = 2 tap(0) keys(0) bag.cur = bag.total - 1 local pow for i = 0, bag.total - 1 do if bag.grid[i] and bag.grid[i].stuff == 41 then pow = pow or i end end
-    check(pow and bag.grid[pow + 1].stuff == 41, "la polvora ocupa un casillero cada una") local had = bag.left[31] or 0 bag.cur = pow tap(OK, OK, RIGHT, OK) check(bag.left[31] == had + 8 and bag.left[41] == 0, "y dos hacen balas")
+    bag.left[41] = 2 tap(0) keys(0) bag.cur = bag.total - 1 local pow, pow2 for i = 0, bag.total - 1 do if type(bag.grid[i]) == "table" and bag.grid[i].stuff == 41 then pow, pow2 = pow or i, i end end
+    check(pow and pow2 ~= pow, "la polvora ocupa un casillero cada una") local had = bag.left[31] or 0 bag.cur = pow tap(OK, OK) bag.cur = pow2 tap(OK) check(bag.left[31] == had + 8 and bag.left[41] == 0, "y dos hacen balas")
     bag.cur = 0 tap(OK, DOWN, DOWN, OK) check(bag.mode == "mezclar" or bag.mode == "cruceta", "el acceso rapido esta en el menu")
     bag.mode, bag.to = "cruceta", 1 tap(LEFT, OK) check(bag.pads[4] == "a21" and not bag.mode, "la flecha elegida queda con esa arma") bag.cur = at(3) tap(OK, DOWN, DOWN, DOWN, OK, UP, OK) check(bag.pads[1] == "o3", "una cura tambien se puede asignar")
     show() tap(RIGHT) keys(0)
-    bag.heal = { { v = 400, id = 2 }, { v = 400, id = 2 } } keys(0) bag.cur = at(2) near1 = 9 hp = 500 tap(SQ) check(hp == 500 and #bag.heal == 2 and C.note.s:find("LEJOS"), "Cuadrado sobre una cura es para el jugador 1, que tiene que estar cerca")
-    keys(0) near1 = 1 local _, sq = keys(SQ) check(hp == 900 and life.heal == 900 and #bag.heal == 1 and sq & 64 == 0, "al lado lo cura, sin curar tambien al 2 ni recargar")
-    hp = 1200 tap(SQ) check(#bag.heal == 1, "y si no le falta vida no la gasta")
+    bag.heal = { { v = 400, id = 2 }, { v = 400, id = 2 } } keys(0) bag.cur = at(2) near1 = 9 hp = 500 tap(OK, DOWN, OK) check(hp == 500 and #bag.heal == 2 and C.note.s:find("LEJOS"), "desde el menu se la da al jugador 1, que tiene que estar cerca")
+    keys(0) near1 = 1 tap(OK, DOWN, OK) check(hp == 900 and life.heal == 900 and #bag.heal == 1, "al lado lo cura, sin curar tambien al 2")
+    keys(0) bag.cur = at(2) local _, sq = keys(SQ) check(bag.mode == "mover" and sq & 64 == 0, "Cuadrado mueve y no recarga") tap(NO)
+    hp = 1200 bag.cur = at(2) tap(OK, DOWN, OK) check(#bag.heal == 1, "y si no le falta vida no la gasta")
     tap(NO) check(not bag.open, "Circulo sale") gun.ty = 11 local _, q = 0, nil keys(0) nb, nd = keys(LEFT) check(gun.ty == 21 and nb == 0 and nd == 0, "afuera la flecha saca el arma asignada") show()
     keys(0) nb, nd = keys(256 | DOWN) check(nb & DOWN ~= 0 and nd & DOWN ~= 0, "con L1 la cruceta hace lo de siempre") keys(0)
     C.keep() C.keep() check(disk.n == 1, "guarda lo que tiene solo cuando cambia")

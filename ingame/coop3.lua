@@ -95,7 +95,7 @@ local function adopt(cond, how)
         log.info("inteligencia: " .. tostring(th and th:get_type_definition():get_full_name()) .. ", arbol " .. tostring(bt ~= nil))
         if bt then bt:call("set_Enabled", false) end
     end)
-    log.info("@Aparecio " .. (NAMES[C.type2] or "el acompanante") .. ". Movelo con el segundo control.")
+    log.info("Aparecio " .. (NAMES[C.type2] or "el acompanante") .. ". Movelo con el segundo control.")
     spawn.stage = "listo"
 end
 local function nothing(why)
@@ -488,7 +488,7 @@ local function weapon_step()                    -- el arma tarda en cargarse: se
         try("movimientos", motions)
         try("agarres", places)
         if gun.two then try("agarre", set_grip, false) end
-        log.info("@El jugador 2 tiene un arma. L2 apunta, R2 dispara, flecha arriba cambia de arma.")
+        log.info("El jugador 2 tiene un arma: " .. gun.ty)          -- sin aviso en pantalla: pasa en cada cambio
         return
     end
     if gun.t % 4 == 1 and arm then C.p2:call("setEquip", gun.ty, 0) gun.set = gun.set + 1 end
@@ -2918,6 +2918,9 @@ C.bag_setup = function()
         for _, h in ipairs(bag.heal) do o.heal[#o.heal + 1] = { h.id, floor(h.v) } end
         o.pads = {}
         for i = 1, 4 do if bag.pads[i] then o.pads[#o.pads + 1] = { i, bag.pads[i] } end end
+        o.where, o.paired = {}, bag.paired == true
+        for k, i in pairs(bag.where or {}) do o.where[#o.where + 1] = { k, floor(i) } end
+        table.sort(o.where, function(x, y) return x[1] < y[1] end)
         return o
     end
     local function unpack_file()
@@ -2928,6 +2931,8 @@ C.bag_setup = function()
         for _, id in ipairs(o.first) do bag.first[id] = true end
         for _, v in ipairs(o.heal) do bag.heal[#bag.heal + 1] = { id = v[1], v = v[2] } end
         for _, v in ipairs(o.pads or {}) do bag.pads[v[1]], bag.paired = v[2], true end
+        bag.paired, bag.where = bag.paired or o.paired == true or nil, {}
+        for _, v in ipairs(o.where or {}) do bag.where[v[1]] = floor(v[2]) end
         bag.kept = json.dump_string(pack())
         told(string.format("cosas del jugador 2 guardadas de antes: %d armas, %d tipos de bala, %d curas", #o.mag, #o.left, #o.heal))
     end
@@ -2948,8 +2953,9 @@ C.bag_setup = function()
     local PADS = B.UP | B.DOWN | B.LEFT | B.RIGHT
     local KEYS = B.TRIANGLE | B.SQUARE | PADS | X | L3
     local DIR = { B.UP, B.RIGHT, B.DOWN, B.LEFT }
-    local COLS, SEEN, LEAST = 4, 5, 12              -- casilleros por fila, filas a la vista, y casilleros que se ven siempre
+    local COLS, SEEN, LEAST = 4, 5, 8              -- casilleros por fila, filas a la vista, y casilleros que se ven siempre
     local FULL_TIME = 90
+    local CROSS_TIME, CROSS_BYE = 60, 14            -- la cruceta del juego: 60 cuadros desde que se aprieta, y lo que tarda en irse
     local function pieces() return __piezas end     -- las del juego, si se pudieron armar
     local function arm_name(ty)
         local ok, s = pcall(function() return single("gamemastering.ItemManager"):call("getWeaponName", ty, 0) end)
@@ -2961,10 +2967,12 @@ C.bag_setup = function()
     end
     -- Textos del menu, del juego y en el idioma de la consola: los identificadores que el juego guarda en via.gui.MsgID.
     local MSG = {
-        title = "42efbf9d7e873049965f3fc04b9e349a", ok = "5ea264ffc88c414ca33f8c1753df21f7", back = "0f1d30c4d75dff44b326191b492168cb", close = "49d371fd6e906d43a6b883745d5b3724",
+        title = "42efbf9d7e873049965f3fc04b9e349a", ok = "5ea264ffc88c414ca33f8c1753df21f7", back = "4924a468d5789a4f9eb7ec58431b147f", close = "af70ae88b1074f4ea2b845e4de90d23f",
         use = "16b1b40b5bff8b4f971fe2d9fd6e4a37", equip = "f3096a14d5225f4e9feb40ed5e1b152f", mix = "28c4cdcc7448ce4d881efba6a106ca1e", pad = "bb0e231e44cc5f42ab84587374faae48",
         use_help = "3f8cb9bd9a78dd46889fa8578cad5116", equip_help = "c344dd847fcd2b43a09c457314668d1e", mix_help = "f85c1324ec949648804023e1c7b709b6", pad_help = "76430b361f94184c8bdbd030ea526c53",
         mixing = "f95231aaa53fe04c86d397886f9f180b", padding = "99d8f518d3171b439f793fc55ff3fe98",
+        move = "6b5f4bcfa921b4438411c4f0d06725a1", moving = "caa5b4b502e7fd48b144d97bd0349d6e",
+        pad_new = "373eaa4d0dc36d4698660e361901e2ad", pad_swap = "52067166c62f414f8a0aa49c98840722", pad_move = "4c09e0647328684294e61981ed6ea2c0", pad_erase = "74cc595fff502a468ed0ee214c43bf7c",
     }
     local function say(k, own)                      -- own: lo que se pone si el juego no lo tiene
         bag.say = bag.say or {}
@@ -2975,12 +2983,23 @@ C.bag_setup = function()
                 for i = 0, 15 do id:write_byte(i, tonumber(MSG[k]:sub(i * 2 + 1, i * 2 + 2), 16)) end
                 return sdk.find_type_definition("via.gui.message"):get_method("get(System.Guid)"):call(nil, id)
             end)
-            s = ok and s and plain(tostring(s)) or ""
-            e = { game = s ~= "" and s or nil, t = (e and e.t or 0) + 1, at = C.n }
+            local raw = ok and s and tostring(s) or ""
+            s = plain(raw)
+            e = { game = s ~= "" and s or nil, raw = raw, t = (e and e.t or 0) + 1, at = C.n }
             bag.say[k] = e
-            told(string.format("texto %s: %s", k, e.game or ok and "vacio" or "no se pudo pedir"))
+            told(string.format("texto %s: %s", k, raw ~= "" and raw or ok and "vacio" or "no se pudo pedir"))
         end
         return e.game or own
+    end
+    local function buttons(...)                     -- los textos de botones tal cual, que traen su dibujo; nada si a alguno le falta
+        local o = {}
+        for _, k in ipairs({ ... }) do
+            say(k)
+            local s = bag.say[k].raw
+            if not s:find("<", 1, true) then return end
+            o[#o + 1] = s
+        end
+        return table.concat(o, "    ")
     end
     local function about(q)                         -- la descripcion que trae el juego, y tal cual para la pieza original
         bag.about = bag.about or {}
@@ -3050,17 +3069,80 @@ C.bag_setup = function()
         end
         return out
     end
-    local function layout()                         -- cada cosa en su casillero; lo grande ocupa dos de la misma fila
-        local g, at = {}, 0
-        for _, q in ipairs(rows()) do
-            if q.wide and at % COLS == COLS - 1 then at = at + 1 end
-            g[at] = q
-            if q.wide then g[at + 1] = "tapado" at = at + 1 end
-            at = at + 1
+    -- Cada cosa se queda en su casillero, como en el del juego: lo nuevo va al primer lugar libre, y lo grande ocupa dos de la
+    -- misma fila. bag.where guarda el lugar por nombre y numero de orden ("o2#1", "o2#2": dos iguales).
+    local function layout()
+        local g, last, list, n, live = {}, 0, rows(), {}, {}
+        bag.where = bag.where or {}
+        local where = bag.where
+        local function free(i, wide) return not g[i] and (not wide or i % COLS < COLS - 1 and not g[i + 1]) end
+        local function put(q, i)
+            g[i], where[q.uid] = q, i
+            if q.wide then g[i + 1] = "tapado" end
+            last = max(last, i + (q.wide and 1 or 0))
         end
-        bag.grid, bag.total = g, max(LEAST, (at + COLS - 1) // COLS * COLS)
+        for _, q in ipairs(list) do
+            n[q.key] = (n[q.key] or 0) + 1
+            q.uid = q.key .. "#" .. n[q.key]
+            live[q.uid] = true
+        end
+        for k in pairs(where) do if not live[k] then where[k] = nil end end
+        for _, q in ipairs(list) do
+            local i = where[q.uid]
+            if i and free(i, q.wide) then put(q, i) live[q.uid] = false end
+        end
+        for _, q in ipairs(list) do
+            if live[q.uid] then
+                local i = 0
+                while not free(i, q.wide) do i = i + 1 end
+                put(q, i)
+            end
+        end
+        bag.grid, bag.total = g, max(LEAST, (last // COLS + 1) * COLS)
         bag.cur = max(0, min(bag.cur or 0, bag.total - 1))
         if g[bag.cur] == "tapado" then bag.cur = bag.cur - 1 end
+    end
+    local function vacate(q)                        -- se gasto esa: las iguales que siguen no cambian de lugar
+        local key, i = q.uid:match("^(.*)#(%d+)$")
+        i = floor(tonumber(i))
+        while bag.where[key .. "#" .. i + 1] do bag.where[key .. "#" .. i] = bag.where[key .. "#" .. i + 1] i = i + 1 end
+        bag.where[key .. "#" .. i] = nil
+    end
+    local function relocate(from, to)               -- mover: lo que habia ahi pasa al lugar que queda libre
+        local g, a = bag.grid, bag.grid[from]
+        if type(a) ~= "table" then return false end
+        if from == to then return true end
+        if a.wide and to % COLS == COLS - 1 then to = to - 1 end
+        if g[to] == "tapado" and to - 1 ~= from then to = to - 1 end
+        local used, out = {}, {}
+        for i = 0, bag.total - 1 do used[i] = g[i] ~= nil end
+        used[from] = false
+        if a.wide then used[from + 1] = false end
+        for i = to, to + (a.wide and 1 or 0) do
+            local b = g[i] == "tapado" and g[i - 1] or g[i]
+            if b and b ~= a and not (out[1] and out[1][1] == b) then
+                local at = g[i] == "tapado" and i - 1 or i
+                out[#out + 1] = { b }
+                used[at] = false
+                if b.wide then used[at + 1] = false end
+            end
+            used[i] = true
+        end
+        for _, o in ipairs(out) do
+            local w = o[1].wide
+            for _, i in ipairs({ from, from + 1, from - 1 }) do
+                if i >= 0 and not used[i] and i // COLS == from // COLS and (not w or i % COLS < COLS - 1 and not used[i + 1]) then
+                    o[2], used[i] = i, true
+                    if w then used[i + 1] = true end
+                    break
+                end
+            end
+            if not o[2] then return false end       -- no entra: no se mueve nada
+        end
+        for _, o in ipairs(out) do bag.where[o[1].uid] = o[2] end
+        bag.where[a.uid], bag.cur = to, to
+        layout()
+        return true
     end
     local function on() local q = bag.grid[bag.cur] return type(q) == "table" and q or nil end
     local function seek(key) for i = 0, bag.total - 1 do if type(bag.grid[i]) == "table" and bag.grid[i].key == key then return i end end end
@@ -3084,6 +3166,7 @@ C.bag_setup = function()
         if r then return r end
     end
     local function spend(q)
+        vacate(q)
         if q.heal then for i, h in ipairs(bag.heal) do if h.id == q.id then table.remove(bag.heal, i) return end end end
         bag.left[q.id] = (bag.left[q.id] or 0) - 1
     end
@@ -3096,11 +3179,15 @@ C.bag_setup = function()
             told(string.format("combina balas %d con el arma %d: entran %d", ammo.id, arm.ty, n))
             key = arm.key
         else
+            local place = bag.where[b.uid]
             spend(a) spend(b)
             local n = r.n + (r.more > 0 and math.random(0, r.more) or 0)
             gain(r.id, n)
             told(string.format("combina %d con %d: sale %d x%d", a.id, b.id, r.id, n))
             key = "o" .. r.id
+            local had = 1
+            while bag.where[key .. "#" .. had] do had = had + 1 end
+            if place then bag.where[key .. "#" .. had] = place end      -- queda donde estaba la otra
         end
         layout()
         bag.cur = seek(key) or bag.cur
@@ -3142,8 +3229,10 @@ C.bag_setup = function()
             local what = m.list[m.at][2]
             bag.mode = nil
             if what == "equipar" then if not C.loading then C.pick(q.arm) end
-            elseif what == "usar" then drink(q.heal)
-            elseif what == "dar" then give(q.heal)
+            elseif what == "usar" or what == "dar" then
+                local n = #bag.heal
+                if what == "usar" then drink(q.heal) else give(q.heal) end
+                if #bag.heal < n then vacate(q) end
             elseif what == "mezclar" then bag.mode, bag.from = "mezclar", bag.cur
             elseif what == "cruceta" then bag.mode, bag.to = "cruceta", q.pad or 1 end
         elseif bag.mode == "mezclar" then
@@ -3159,15 +3248,22 @@ C.bag_setup = function()
             elseif yes then
                 local old
                 for i = 1, 4 do if bag.pads[i] == q.key then old = i end end
-                if old then bag.pads[old] = bag.pads[bag.to] end
-                bag.pads[bag.to] = q.key
-                bag.mode = nil
-                told(string.format("acceso rapido %d: %s", bag.to, q.key))
+                if old == bag.to then bag.pads[old] = nil                   -- elegir la que ya tiene la borra
+                else
+                    if old then bag.pads[old] = bag.pads[bag.to] end
+                    bag.pads[bag.to] = q.key
+                end
+                bag.mode, bag.done, bag.done_t = nil, bag.to, C.n
+                told(string.format("acceso rapido %d: %s", bag.to, bag.pads[bag.to] or "borrado"))
             end
+        elseif bag.mode == "mover" then
+            if no then bag.mode, bag.cur = nil, bag.from
+            elseif yes or down & B.SQUARE ~= 0 then if relocate(bag.from, bag.cur) then bag.mode = nil end
+            elseif down & PADS ~= 0 then move(down) end
         elseif down & PADS ~= 0 then move(down)
         elseif yes and q then bag.mode, bag.menu = "menu", { list = commands(q), at = 1 }
         elseif no or down & B.TRIANGLE ~= 0 then bag.open = nil
-        elseif down & B.SQUARE ~= 0 and q and q.heal then give(q.heal) end
+        elseif down & B.SQUARE ~= 0 and q then bag.mode, bag.from = "mover", bag.cur end
     end
     local function quick(down)                      -- fuera del inventario, la cruceta saca lo asignado
         for i = 1, 4 do
@@ -3319,14 +3415,15 @@ C.bag_setup = function()
         draw.filled_rect(960, 0, 960, 1080, hud.tone(0x080808, a * 0.62))
         hud.words(say("title", "INVENTARIO"), X0 + 187, 84, hud.WHITE, a, 32, true)
         rule(X0 - 12, 134, 400, a * 0.7)
+        local moving = bag.mode == "mover"
         local view = {}
         for i = 0, n - 1 do view[i] = bag.grid[i + from] end
-        if not (p and p.slots({ list = view, total = n, cursor = bag.cur - from, gun = gun.ty, mix = mixing and bag.from - from or nil, fits = fits, menu = bag.mode == "menu" and bag.menu or nil, flash = flash, flash_new = flash ~= nil and C.n - bag.flash_t <= 1 })) then
+        if not (p and p.slots({ list = view, total = n, cursor = bag.cur - from, gun = gun.ty, mix = mixing and bag.from - from or nil, fits = fits, carry = moving and bag.from - from or nil, carried = moving and bag.grid[bag.from] or nil, menu = bag.mode == "menu" and bag.menu or nil, flash = flash, flash_new = flash ~= nil and C.n - bag.flash_t <= 1 })) then
             for pass = 1, 2 do                      -- el elegido al final, para que su borde quede arriba
                 for i = 0, n - 1 do
                     local q, here = view[i], i == bag.cur - from
                     if q ~= "tapado" and here == (pass == 2) then
-                        cell(X0 + i % COLS * STEP, Y0 + i // COLS * STEP, q, here or mixing and i == bag.from - from or i == flash, a, mixing and q and not fits[i] and i ~= bag.from - from)
+                        cell(X0 + i % COLS * STEP, Y0 + i // COLS * STEP, q, here or (mixing or moving) and i == bag.from - from or i == flash, a, mixing and q and not fits[i] and i ~= bag.from - from)
                     end
                 end
             end
@@ -3337,7 +3434,15 @@ C.bag_setup = function()
             draw.filled_rect(X0 + 385, Y0 + h * bag.top / total, 3, h * SEEN / total, hud.tone(0xE0E0E0, a * 0.8))
         end
         local list, set = pads(), bag.mode == "cruceta"
-        if not (p and p.quick({ list = list, here = set and bag.to or nil, set = set })) then cross(list, set and bag.to, set, a, 1700, 330) end
+        local label
+        if set and on() then                        -- que va a pasar con esa flecha, con las palabras del juego
+            local key, other = on().key, false
+            for i = 1, 4 do other = other or bag.pads[i] == key end
+            if bag.pads[bag.to] == key then label = say("pad_erase", "Borrar") elseif other then label = say("pad_move", "Cambiar")
+            elseif list[bag.to] then label = say("pad_swap", "Reemplazar") else label = say("pad_new", "Asignar") end
+        end
+        local done = not set and bag.done and C.n - bag.done_t < 20 and bag.done or nil
+        if not (p and p.quick({ list = list, here = set and bag.to or nil, set = set, done = done, label = label })) then cross(list, set and bag.to, set, a, 1700, 330) end
         if bag.mode == "menu" and not (p and p.commands()) then menu(a) end
         pulse(a)
         local q = on()
@@ -3348,13 +3453,17 @@ C.bag_setup = function()
             rule(1448, 800, 440, a * 0.7)
             for i, s in ipairs(wrap(short, 21, 420)) do if i <= 5 then hud.words(s, 1460, 784 + i * 27, 0xD0D0D0, a, 21) end end
         end
-        local help = C.note and C.note.s or bag.mode == "menu" and bag.menu.list[bag.menu.at][3] or mixing and say("mixing", "Elegi con que combinarlo.") or set and say("padding", "Elegi una flecha y confirma.") or nil
-        if help then draw.filled_rect(960, 940, 960, 40, hud.tone(0x202020, a * 0.6)) hud.words(help, 1440, 944, 0xD8D8D8, a, 23, true) end
+        local help = C.note and C.note.s or bag.mode == "menu" and bag.menu.list[bag.menu.at][3] or mixing and say("mixing", "Elegi con que combinarlo.")
+            or moving and say("moving", "Elegi a donde moverlo.") or set and say("padding", "Elegi una flecha y confirma.") or nil
+        local keys
+        if bag.mode then keys = buttons("ok", "back") elseif q then keys = buttons("move", "ok", "close") else keys = buttons("close") end
+        if keys and p and p.guide(help, keys) then return end
+        if help then hud.words(help, 1440, 944, 0xD8D8D8, a, 23, true) end
         local x = 1880                              -- los botones, de derecha a izquierda
         local function key(s, f) x = x - hud.wide(s, 24) hud.words(s, x, 1000, hud.WHITE, a, 24) x = x - 26 f(x, 1016, 0.62, a) x = x - 40 end
-        key(bag.mode and say("back", "Volver") or say("close", "Cerrar"), hud.ring)
+        key(bag.mode and say("back", "Cancelar") or say("close", "Cerrar"), hud.ring)
         if q or bag.mode then key(say("ok", "Confirmar"), hud.button) end
-        if q and q.heal and not bag.mode then key(say("use", "Usar") .. ": " .. (C.name1 or "JUGADOR 1"), hud.square) end
+        if q and not bag.mode then key(say("move", "Mover"), hud.square) end
     end
     function C.items(down)                          -- cada cuadro
         C.near, C.seen = nil, nil
@@ -3455,9 +3564,10 @@ C.bag_setup = function()
         if bag.open and bag.grid and gun.list then panel() return end
         counter()
         local pt = C.n - (bag.pad_t or -999)
-        if pt < FULL_TIME then                      -- la cruceta, un momento despues de usarla
-            local v = { list = pads(), here = bag.pad_i, hud = true, bye = pt > FULL_TIME - 25 }
-            if not (pieces() and pieces().quick(v)) then cross(v.list, v.here, false, min(1, (FULL_TIME - pt) / 20), 1716, 540) end
+        if pt < CROSS_TIME + CROSS_BYE then                      -- la cruceta, un momento despues de usarla
+            local v = { list = pads(), here = bag.pad_i, hud = true, hit = pt <= 1 and bag.pad_hit ~= bag.pad_t, bye = pt >= CROSS_TIME }
+            bag.pad_hit = bag.pad_t
+            if not (pieces() and pieces().quick(v)) then cross(v.list, v.here, false, min(1, (CROSS_TIME + CROSS_BYE - pt) / CROSS_BYE), 1716, 540) end
         end
         local got = bag.got
         if got then
@@ -3536,7 +3646,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 29. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 30. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         local now = os.clock()

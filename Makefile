@@ -53,6 +53,8 @@ test-coop3: re3coop_pc
 LUA_BIN ?= lua
 test-pieces:
 	$(LUA_BIN) tests/test_pieces.lua
+test-bag:
+	$(LUA_BIN) tests/test_bag.lua
 test-aim3:
 	$(LUA_BIN) tests/test_aim3.lua ingame/coop3.lua
-.PHONY: clean test3 test-hook3 test-coop3 test-aim3 test-pieces
+.PHONY: clean test3 test-hook3 test-coop3 test-aim3 test-pieces test-bag

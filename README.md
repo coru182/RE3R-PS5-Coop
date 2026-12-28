@@ -112,7 +112,7 @@ Player 1 plays with the game's normal controls. These are player 2's:
 | Weapon and item shortcuts | **D-pad**. Assign them from the inventory |
 | Use a healing item | **L1 + D-pad left** |
 | Next weapon | **L1 + D-pad up** |
-| Inventory | **Triangle**. D-pad to choose, **Cross** for the commands (equip, use, combine, shortcut), **Circle** to go back, **Square** to heal player 1 when close, **L3** to switch between the game's interface pieces and the mod's own drawing. The game does not pause |
+| Inventory | **Triangle**. D-pad to choose, **Cross** for the commands (equip, use, combine, shortcut), **Circle** to go back, **Square** to move an item, **L3** to switch between the game's interface pieces and the mod's own drawing. The game does not pause |
 | Come back next to player 1 | **L1 + D-pad down** |
 | Break free from a grab | Tap **Cross** |
 | Open a door | Walk into it |

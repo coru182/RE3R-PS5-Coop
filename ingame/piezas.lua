@@ -11,8 +11,9 @@ local SRC = {
     quick = { ty = "EsShortcutBehavior", need = "c_shortcut/c_slot_top/icon_item" },
     ammo = { ty = "EsRemainingBulletBehavior", need = "main/c_type/c_type0/m_num0" },
     card = { ty = "EsGetItemInfoBehavior", need = "main/c_item_icon/c_item_icon_comp/icon_item" },
+    guide = { ty = "GeneralGuideBehavior", from = "TextButton" },        -- la ayuda y los botones: su lugar sale del propio juego
 }
-local ORDER = { "ammo", "card", "quick", "slots", "vital", "caption" }
+local ORDER = { "ammo", "card", "quick", "slots", "vital", "caption", "guide" }
 P.ORDER = ORDER
 local FITTED, FIT, SAFE, ANCHORS = 0x80, 0x90, 0x130, 0x1D0             -- via.gui.GUI, igual que en coop3.lua
 local NODE_ALL, NODE_DIRTY, CHILD, NEXT = 0x4C, 0x4E, 0x118, 0x38
@@ -152,13 +153,24 @@ local function blur(o, left)                        -- lo que desenfoca el fondo
     end
     return left
 end
+local function route(o)                             -- los nombres desde la vista hasta esa parte
+    local s
+    for _ = 1, 12 do
+        if not o or is(o, "via.gui.View") then return s end
+        local name = tostring(o:call("get_Name"))
+        s = s and name .. "/" .. s or name
+        o = o:call("get_Parent")
+    end
+end
 local function build(k)
     local sc = scene()
     local all = sc and sc:call("findComponents(System.Type)", sdk.typeof(N .. SRC[k].ty))
+    local need = SRC[k].need
     for _, b in ipairs(all and all:get_elements() or {}) do
         local go = b:call("get_GameObject")
         local g = comp(go, GUI)
         local asset = g and g:call("get_Ready") == true and g:call("get_Asset")
+        if asset and SRC[k].from then need = route(b:get_field(SRC[k].from)) asset = need and asset end
         if asset then
             local mine = sdk.find_type_definition("via.GameObject"):get_method("create(System.String, via.Folder)"):call(nil, "re3coop_ps5_" .. k, go:call("get_Folder"))
             if not mine then return nil end
@@ -171,7 +183,7 @@ local function build(k)
             gui:call("set_RenderOutputID", 2)
             gui:call("set_Asset", asset)
             say(string.format("%s: copia de %s, segmento %s", k, tostring(go:call("get_Name")), tostring(seg)))
-            return { k = k, go = mine, g = gui, parts = {}, t = P.n, shown = true }
+            return { k = k, go = mine, g = gui, need = need, parts = {}, t = P.n, shown = true }
         end
     end
 end
@@ -204,6 +216,7 @@ end
 local PLACE = {
     slots = { k = 0.86, x = -568, y = 0 }, quick = { k = 0.84, x = -574, y = -123.6 }, hud = { k = 0.72, x = -422.4, y = 151.2 },
     vital = { k = 0.8, x = 0, y = 172 }, caption = { k = 0.86, x = -145, y = 119 }, ammo = { k = 0.72, x = -422.4, y = 302.4 }, card = { k = 0.72, x = 0, y = 0 },
+    guide = { k = 0.8, x = -288, y = 192 },
 }
 P.PLACE = PLACE
 local function prepare(h)                           -- escondida hasta tener su forma
@@ -217,7 +230,7 @@ local function prepare(h)                           -- escondida hasta tener su 
         if not v then return false end
         h.view = v:add_ref()
         h.top = node(h.view, CHILD)
-        if not h.top or not find(h.view, SRC[h.k].need) then bad(h.k, "no tiene las partes esperadas") pcall(notes, h) return false end
+        if not h.top or not find(h.view, h.need) then bad(h.k, "no tiene las partes esperadas") pcall(notes, h) return false end
         h.top:add_ref()
         h.top:call("set_ForceInvisible", true)
         h.go:call("set_DrawSelf", true)
@@ -310,22 +323,53 @@ local function commands(h, menu, x, y)
             if pic and m.pic and pic.uv ~= m.pic then pic.uv = m.pic pic.o:call("set_UVPatternNo", m.pic) end
         end
     end
-    move(h, list, x, y)
+    move(h, list, x, y)                             -- va por fuera de la lista de casilleros
     state(h, list .. "/c_command_bg", "size_" .. #menu.list)
     show(h, COMMAND, true)
     if h.menu ~= menu then h.menu = menu again(h, COMMAND, "FADE_IN", "DEFAULT") end
     return true
 end
--- v: list = casilleros (nada = vacio, "tapado" = lo ocupa el de al lado), total, cursor, gun = arma en la mano, mix = mezclando
+local function pos(e) local q = e.o:call("get_Position") return q.x, q.y end
+local DUP = LIST .. "c_dup_slot_move"
+local function carried(h, q, x, y)                  -- moviendo: la copia de lo agarrado va con el elegido
+    show(h, DUP, q ~= nil)
+    if not q then h.dup = nil return end
+    local e, w, p = at(h, DUP), q.wide and "_W" or "", DUP .. "/c_dup_slot"
+    if not e then return end
+    if not e.px then e.px, e.py = pos(e) end
+    move(h, DUP, e.px + x, e.py + y)
+    if h.dup ~= q.key then h.dup = q.key again(h, p, "FADE_IN" .. w, "DEFAULT" .. w, "DEFAULT") end
+    state(h, p .. "/c_slot", "DEFAULT" .. w, "DEFAULT")
+    state(h, p .. "/c_item", q.wide and "ITEM_W" or "DEFAULT", "DEFAULT")
+    icon(h, p .. "/c_item/icon_item", q.arm and 2 or 1, q.id)
+    count(h, p .. "/c_item/c_num", q)
+    state(h, p .. "/c_item/c_equip", "DEFAULT")
+    show(h, p .. "/c_shortcut", false)
+end
+-- v: list = casilleros (nada = vacio, "tapado" = lo ocupa el de al lado), total, cursor, gun = arma en la mano, mix = de donde se mezcla, carry = de donde se mueve
 local function slots(v)
-    local h = P.use("slots")
+    local h = P.h.slots
+    h = P.use("slots", h and h.place)
     if not h then return end
+    local lines = v.total > 8 and "LINE" .. (v.total + 3) // 4 or "DEFAULT"     -- el juego muestra dos filas, y las otras con su estado
+    local whole = at(h, LIST:sub(1, -2))
+    if not whole.px then whole.px, whole.py = pos(whole) end
+    for _, p in ipairs({ "main/c_position_move/mode", LIST:sub(1, -2) }) do
+        local e = at(h, p)
+        if next(names(e)) then state(h, p, lines, "DEFAULT") end
+    end
+    local lx, ly = pos(whole)                       -- con mas filas el juego puede correr la lista: aca queda donde estaba
+    if math.abs(lx - whole.px - (h.lx or 0)) + math.abs(ly - whole.py - (h.ly or 0)) > 0.5 then
+        h.lx, h.ly = lx - whole.px, ly - whole.py
+        local o = PLACE.slots
+        h.place = { k = o.k, x = o.x - h.lx * o.k, y = o.y - h.ly * o.k }
+        say(string.format("slots: con %s la lista va a %.0f,%.0f", lines, lx, ly))
+    end
     if h.fresh then
         for _, p in ipairs({ "main", "main/c_position_move", "main/c_position_move/mode" }) do
             if names(at(h, p) or { names = {} }).FADE_IN then again(h, p, "FADE_IN") end
         end
         for _, p in ipairs({ "c_notice", "c_hitarea", "empty_board" }) do show(h, "main/c_position_move/mode/" .. p, false) end
-        show(h, LIST .. "c_dup_slot_move", false)
     end
     for i = 0, 19 do
         local p = LIST .. string.format("c_slot_item%02d", i)
@@ -335,7 +379,9 @@ local function slots(v)
             local w = q and q.wide and "_W" or ""
             local a = not q and (here and "BLANK_SELECT" or "BLANK") or (here and "SELECT" or "DEFAULT") .. w
             state(h, p, a, "DEFAULT")
-            if names(at(h, p .. "/c_slot") or { names = {} })[a] then state(h, p .. "/c_slot", a) end
+            local base = (q and "DEFAULT" or "BLANK") .. (q and w or "")
+            if v.mix == i or v.carry == i then state(h, p .. "/c_slot", (here and "DECIDE_FOCUS" or "DECIDE_UNFOCUS") .. w, base)      -- lo que se agarro
+            else state(h, p .. "/c_slot", base, "DEFAULT") end
             if at(h, p .. "/c_cursor") then
                 local c = at(h, p .. "/c_cursor")
                 local f = (here and "FOCUS" or "UNFOCUS") .. w
@@ -358,13 +404,20 @@ local function slots(v)
     local a, b = at(h, LIST .. "c_slot_item00"), at(h, LIST .. string.format("c_slot_item%02d", v.cursor))
     local p = "main/c_position_move/mode/c_pointer_move"
     if a and b then
-        if not a.px then local q = a.o:call("get_Position") a.px, a.py = q.x, q.y end
-        if not b.px then local q = b.o:call("get_Position") b.px, b.py = q.x, q.y end
+        a.px, a.py = pos(a)
+        b.px, b.py = pos(b)
         move(h, p, b.px - a.px, b.py - a.py)
         state(h, p, "FADE_IN", "DEFAULT")
     end
     local q = v.list[v.cursor]
-    P.menu = v.menu ~= nil and b ~= nil and commands(h, v.menu, b.px + 82 + (q and q.wide and 112 or 0), b.py + 22)
+    carried(h, v.carry and v.carried or nil, b and b.px - a.px or 0, b and b.py - a.py or 0)
+    P.menu = false
+    if v.menu and b then
+        local x, y = lx + b.px + 82 + (q and q.wide and 112 or 0), ly + b.py + 22
+        local sx, sy = h.p.x + h.p.k * x, h.p.y + h.p.k * y
+        if sx > 20 and sx < 760 and sy > 0 and sy < 900 then P.menu = commands(h, v.menu, x, y)
+        elseif not h.out then h.out = true say(string.format("slots: el menu quedaria fuera de la mitad, en %.0f,%.0f; se dibuja aparte", sx, sy)) end
+    end
     if not P.menu then h.menu = nil show(h, COMMAND, false) end
     return true
 end
@@ -393,24 +446,70 @@ local function caption(name, text)
     return true
 end
 local SIDE = { "c_slot_top", "c_slot_right", "c_slot_bottom", "c_slot_left" }
-local function quick(v)                             -- list[1..4]: lo asignado; here: el elegido; set: asignando; hud: fuera del inventario
+-- Como la del jugador 1: aparece de a poco, la flecha apretada se enciende sin tapar el dibujo, la que deja de estarlo se apaga,
+-- y se va de a poco. El relleno de color es solo para cuando se asigna algo desde el inventario.
+-- v: list[1..4] = lo asignado, here = la elegida, hit = recien apretada, set = asignando, done = recien asignada, label = cartel
+local function quick(v)
     local h = P.use("quick", v.hud and PLACE.hud or PLACE.quick)
     if not h then return end
-    if h.fresh then again(h, "c_shortcut", "FADE_IN", "DEFAULT") end
+    if h.fresh then again(h, "c_shortcut", "FADE_IN", "DEFAULT") h.lit = nil end
     if v.bye then state(h, "c_shortcut", "FADE_OUT") else state(h, "c_shortcut", "FADE_IN", "DEFAULT") end
     state(h, "c_shortcut/c_key", v.set and "REGISTER" or "DEFAULT", "DEFAULT")
+    h.lit = h.lit or {}
     for i = 1, 4 do
         local p, q = "c_shortcut/" .. SIDE[i], v.list[i]
-        local w = q and q.wide and "_W" or ""
-        local a = v.here == i and (v.set and "SELECT" or "DECIDE") or "DEFAULT"
-        if not q and a == "DECIDE" then a = "DEFAULT" end
-        state(h, p, a .. (q and w or "_BLANK"), a, "DEFAULT")
+        local w = not q and "_BLANK" or q.wide and "_W" or ""
+        local a = "DEFAULT"
+        if v.done == i and q then a = "DECIDE" h.lit[i] = true
+        elseif v.here == i then a = "FOCUS" h.lit[i] = true
+        elseif h.lit[i] then a = "UNFOCUS" end
+        if h.fresh or v.hit and v.here == i then again(h, p, a .. w, a, "DEFAULT") else state(h, p, a .. w, a, "DEFAULT") end
         state(h, p .. "/c_slot", not q and "BLANK" or (a == "DECIDE" and "DECIDE" or "DEFAULT") .. w, "DEFAULT")
         show(h, p .. "/icon_item", q ~= nil)
         if q then icon(h, p .. "/icon_item", q.arm and 2 or 1, q.id) end
         count(h, p .. "/c_num", q)
         show(h, p .. "/c_shortcut", false)
     end
+    local tip = "c_shortcut/c_assist_move"
+    local on = v.label ~= nil and v.label ~= "" and v.here ~= nil
+    show(h, tip, on)
+    if on then
+        local q = v.list[v.here]
+        state(h, tip .. "/c_assist_position", PAD[v.here] .. (q and q.wide and "_W" or ""), PAD[v.here])
+        write(h, tip .. "/c_assist_position/c_assist_comp/m_text", v.label)
+    end
+    return true
+end
+local function guide(help, keys)                    -- la ayuda en el medio y los botones a la derecha, con sus dibujos
+    local h = P.use("guide")
+    if not h then return end
+    local base, btn = h.need:match("^(.*)/([^/]+)$")
+    if not base then error("la ayuda no tiene donde ir: " .. h.need) end
+    if h.fresh then
+        again(h, base, "FADE_IN", "DEFAULT")
+        local c, n = h.view, 0                      -- del mismo recurso, el resto no va
+        for part in base:gmatch("[^/]+") do
+            local k = node(c, CHILD)
+            c = nil
+            while k and n < 200 do
+                n = n + 1
+                if tostring(k:call("get_Name")) == part then c = k else k:call("set_ForceInvisible", true) end
+                k = node(k, NEXT)
+            end
+            if not c then break end
+        end
+        local k = c and node(c, CHILD)
+        while k and n < 200 do                      -- la franja de atras tampoco: en el inventario el juego no la muestra
+            n = n + 1
+            if not is(k, "via.gui.Text") then k:call("set_ForceInvisible", true) end
+            k = node(k, NEXT)
+        end
+    end
+    local e = at(h, h.need)
+    if not e.px then e.px, e.py = pos(e) end
+    move(h, h.need, e.px - 319, e.py)               -- de la derecha de la pantalla entera a la de su mitad
+    write(h, h.need, keys)
+    write(h, base .. "/m_guide", help or "")
     return true
 end
 local function ammo(mag, rest, full, bye)
@@ -449,5 +548,6 @@ function P.commands() return P.menu == true and get("slots") ~= nil end      -- 
 function P.vital(k) return safe("vital", vital, k) end
 function P.caption(n, t) return safe("caption", caption, n, t) end
 function P.quick(v) return safe("quick", quick, v) end
+function P.guide(...) return safe("guide", guide, ...) end
 function P.ammo(...) return safe("ammo", ammo, ...) end
 function P.card(...) return safe("card", card, ...) end

@@ -47,7 +47,7 @@ Los pasos 2 a 4 se repiten cada vez que abrís el juego. El trazado de rayos se 
 | Accesos rápidos a armas y curas | **Cruceta**. Se asignan desde el inventario |
 | Usar una cura | **L1 + flecha izquierda** |
 | Arma siguiente | **L1 + flecha arriba** |
-| Inventario | **Triángulo**. Cruceta para elegir, **X** para los comandos (equipar, usar, combinar, acceso rápido), **Círculo** para volver, **Cuadrado** para curar al jugador 1 si está cerca, **L3** para alternar entre las piezas del juego y el dibujo del mod. El juego no se pausa |
+| Inventario | **Triángulo**. Cruceta para elegir, **X** para los comandos (equipar, usar, combinar, acceso rápido), **Círculo** para volver, **Cuadrado** para mover un objeto, **L3** para alternar entre las piezas del juego y el dibujo del mod. El juego no se pausa |
 | Volver al lado del jugador 1 | **L1 + flecha abajo** |
 | Soltarse de un agarre | Tocar **X** varias veces |
 | Abrir una puerta | Caminar contra ella |

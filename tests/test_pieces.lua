@@ -16,7 +16,7 @@ local function thing(ty, name)
     function o:read_float(a) return o.m[a] or 0 end
     function o:write_float(a, v) o.m[a] = v end
     function o:call(f, a, b)
-        if f == "get_Name" then return o.name elseif f == "get_Position" then return o.p elseif f == "set_Position" then o.p = a
+        if f == "get_Name" then return o.name elseif f == "get_Parent" then return o.up elseif f == "get_Position" then return o.p elseif f == "set_Position" then o.p = a
         elseif f == "getPlayStateNamesCount" then return #(o.states or {}) elseif f == "getPlayStateNames(System.UInt64)" then return o.states[a + 1]
         elseif f == "get_PlayState" then return o.now elseif f == "set_PlayState" then o.now, o.count = a, (o.count or 0) + 1
         elseif f == "set_UVPatternNo" then o.uv = a elseif f == "set_ForceInvisible" then o.gone = a elseif f == "set_Message" then o.text = a
@@ -31,7 +31,7 @@ local function add(o, spec)                         -- { nombre, tipo, estados, 
         local c = thing("via.gui." .. s[2], s[1])
         c.states = s[3] c.m[0x4C] = 8
         if before then before.m[0x38] = c.at else o.m[0x118] = c.at end
-        before = c
+        before, c.up = c, o
         o.kids[s[1]] = c
         add(c, s[4] or {})
     end
@@ -43,11 +43,18 @@ local function slot(name)
         { "c_shortcut", "Panel", { "DEFAULT", "TOP", "LEFT", "RIGHT", "BOTTOM" } }, { "c_cover_compoe", "Panel", { "DEFAULT", "COMPOSABLE" } }, { "c_combine_flash", "Panel", { "COMBINE" } },
         { "c_slot", "Panel", nil, { { "blur", "BlurFilter" } } } } }
 end
+local SLOT = { "DEFAULT", "BLANK", "DECIDE_FOCUS", "DECIDE_UNFOCUS", "DEFAULT_W", "DECIDE_FOCUS_W", "DECIDE_UNFOCUS_W" }
+local CROSS = { "DEFAULT", "FOCUS_BLANK", "DEFAULT_BLANK", "UNFOCUS_BLANK", "FOCUS", "UNFOCUS", "DECIDE", "DEFAULT_W", "FOCUS_W", "UNFOCUS_W", "DECIDE_W" }
+local function arrow(name) return { name, "Panel", CROSS, { { "c_slot", "Panel", { "DEFAULT", "BLANK", "DECIDE", "DEFAULT_W", "DECIDE_W" } }, { "icon_item", "Texture" }, NUM, { "c_shortcut", "Panel", { "DEFAULT" } } } } end
 local function item(name) return { name, "Panel", { "DEFAULT", "FOCUS", "SELECT", "UNFOCUS" }, { { "icon_command", "Texture" }, { "m_command", "Text" } } } end
-local grid = {} for i = 0, 19 do grid[i + 1] = slot(string.format("c_slot_item%02d", i)) end
+local grid = {} for i = 0, 19 do grid[i + 1] = slot(string.format("c_slot_item%02d", i)) grid[i + 1][4][5][3] = SLOT end
+grid[21] = { "c_dup_slot_move", "Panel", { "DEFAULT" }, { slot("c_dup_slot") } } grid[21][4][1][3] = { "DEFAULT", "FADE_IN", "DEFAULT_W", "FADE_IN_W" }
 local TREE = {
-    EsInventorySlotBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_position_move", "Panel", nil, { { "mode", "Panel", nil, { { "c_pointer_move", "Panel", { "FADE_IN" } }, { "c_command", "Panel", { "DEFAULT", "FADE_IN" }, { { "list_command", "Panel", nil, { { "c_command_bg", "Panel", { "size_1", "size_2", "size_3" } }, item("si_command00"), item("si_command01"), item("si_command02") } } } }, { "c_list", "Panel", nil, grid } } } } } } } },
+    EsInventorySlotBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_position_move", "Panel", nil, { { "mode", "Panel", { "DEFAULT", "LINE3" }, { { "c_pointer_move", "Panel", { "FADE_IN" } }, { "c_command", "Panel", { "DEFAULT", "FADE_IN" }, { { "list_command", "Panel", nil, { { "c_command_bg", "Panel", { "size_1", "size_2", "size_3" } }, item("si_command00"), item("si_command01"), item("si_command02") } } } }, { "c_list", "Panel", { "DEFAULT", "LINE3" }, grid } } } } } } } },
     EsRemainingBulletBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_type", "Panel", { "TYPE0", "TYPE1" }, { { "c_type0", "Panel", { "DEFAULT", "FULL", "EMPTY" }, { { "m_num0", "Text" }, { "m_num1", "Text" } } } } } } } },
+    EsShortcutBehavior = { { "c_shortcut", "Panel", { "DEFAULT", "FADE_IN", "FADE_OUT" }, { arrow("c_slot_top"), arrow("c_slot_right"), arrow("c_slot_bottom"), arrow("c_slot_left"), { "c_key", "Panel", { "DEFAULT", "REGISTER" } },
+        { "c_assist_move", "Panel", nil, { { "c_assist_position", "Panel", { "TOP", "TOP_W", "LEFT", "LEFT_W" }, { { "c_assist_comp", "Panel", nil, { { "m_text", "Text" } } } } } } } } } },
+    GeneralGuideBehavior = { { "main", "Panel", nil, { { "c_header", "Panel" }, { "c_guide", "Panel", { "DEFAULT", "FADE_IN", "FADE_OUT" }, { { "m_guide", "Text" }, { "m_btn", "Text" }, { "sheet1", "Panel" } } }, { "c_blur", "Panel" } } } },
     EsInventoryVitalBehavior = { { "main", "Panel", { "FADE_IN" }, { { "otra", "Panel" } } } },
 }
 local lines, made, live = {}, {}, true
@@ -64,7 +71,9 @@ end
 local function object(name, g) local o = { name = name } function o:add_ref() return o end
     function o:call(f, a) if f == "get_Name" then return name elseif f == "getComponent(System.Type)" then return g elseif f == "createComponent(System.Type)" then g = gui("mia") o.g = g return g elseif f == "set_DrawSelf" then o.drawn = a elseif f == "get_Valid" then return live end end
     return o end
-local sources = {} for ty in pairs(TREE) do local go = object("Gui" .. ty, gui(ty)) sources["offline.gui." .. ty] = { call = function() return go end } end
+local sources = {} for ty in pairs(TREE) do local go = object("Gui" .. ty, gui(ty)) 
+    local g = go.call(go, "getComponent(System.Type)") g:call("set_Asset", ty)
+    sources["offline.gui." .. ty] = { call = function() return go end, get_field = function(_, n) assert(n == "TextButton") return g.view.kids.main.kids.c_guide.kids.m_btn end } end
 local scene = { call = function(_, f, t) return { get_elements = function() return { sources[t] } end } end }
 local pics = {}
 sdk = { typeof = function(t) return t end, get_native_singleton = function() return 1 end, call_native_func = function() return scene end, to_ptr = function(v) return v end, to_managed_object = function(v) return by[v] end,
@@ -89,7 +98,7 @@ end
 local x, y = where(A.g, 1920, 1080, 8) check(math.abs(x - 960) < 0.1 and math.abs(y - 1080) < 0.1, "la esquina de abajo a la derecha queda en la de su mitad")
 P.step(true) P.step(true) check(A.drawn == false, "si nadie lo pide, se esconde")
 local gun, herb = { arm = 1, ty = 21, id = 21, key = "a21", n = 30, full = true, wide = true, pad = 4 }, { heal = 2, id = 2, n = 1, hide = true }
-for i = 0, 19 do local s = made.re3coop_ps5_slots.g.view.kids.main.kids.c_position_move.kids.mode.kids.c_list.kids[string.format("c_slot_item%02d", i)] s.p = { x = 792 + i % 4 * 112, y = 228 + i // 4 * 112 } end
+for i = 0, 19 do local s = made.re3coop_ps5_slots.g.view.kids.main.kids.c_position_move.kids.mode.kids.c_list s.p = { x = 732, y = 168 } s = s.kids[string.format("c_slot_item%02d", i)] s.p = { x = 60 + i % 4 * 112, y = 60 + i // 4 * 112 } end   -- como en el juego: contados desde la lista
 local view = { list = { [0] = gun, [1] = "tapado", [2] = herb }, total = 12, cursor = 2, gun = 21, fits = {} }
 P.step(true) check(P.slots(view) == true, "los casilleros se arman")
 local G = made.re3coop_ps5_slots.g local mode = G.view.kids.main.kids.c_position_move.kids.mode local L = mode.kids.c_list.kids
@@ -105,11 +114,29 @@ view.menu = { list = { { "Use", pic = 2 }, { "Combine", pic = 6 } }, at = 2 } P.
 local i0, i1 = W.kids.si_command00, W.kids.si_command01
 check(P.commands() and K.gone == false and K.now == "FADE_IN" and W.kids.c_command_bg.now == "size_2" and W.kids.si_command02.gone == true, "el menu del juego, con su fondo para dos ordenes")
 check(i0.kids.m_command.text == "Use" and i0.kids.icon_command.uv == 2 and i1.kids.icon_command.uv == 6 and i1.now == "FOCUS" and i0.now ~= "FOCUS" and i1.p.y == 49, "cada orden con su texto, su dibujo y la elegida marcada")
-check(W.p.x == 792 + 224 + 82 and W.p.y == 250, "al lado del casillero elegido")
+check(W.p.x == 732 + 60 + 224 + 82 and W.p.y == 250, "al lado del casillero elegido")
+x, y = where(G, W.p.x - 28, W.p.y, 4) x2 = where(G, W.p.x + 228, W.p.y, 4) check(x > 0 and x2 < 960 and y > 0, "y entero dentro de la mitad del jugador 2")
+check(mode.now == "LINE3" and mode.kids.c_list.now == "LINE3", "con tres filas, el estado de tres filas")
 i0.now = "FOCUS" P.step(true) P.slots(view) check(i0.now == "UNFOCUS", "si la lista marca otra sola, se corrige")
 view.menu = { list = { { "a" }, { "b" }, { "c" }, { "d" } }, at = 1 } P.step(true) P.slots(view) check(not P.commands() and K.gone == true, "si no entran todas, lo dibuja el otro archivo")
 view.menu = nil
 view.mix, view.cursor, view.fits = 2, 0, { [0] = false } P.step(true) P.slots(view) check(a.kids.c_cover_compoe.gone == false and a.now == "SELECT_W" and c.kids.c_cover_compoe.gone == true, "mezclando, lo que no va queda tapado")
+view.mix, view.cursor, view.carry, view.carried = nil, 3, 0, gun P.step(true) P.slots(view)
+local D = L.c_dup_slot_move check(D.gone == false and D.p.x == 336 and D.kids.c_dup_slot.now == "FADE_IN_W" and D.kids.c_dup_slot.kids.c_item.kids.icon_item.pic == "setWeaponIconTexture21" and a.kids.c_slot.now == "DECIDE_UNFOCUS_W", "moviendo: la copia va con el elegido y el de origen queda marcado")
+view.carry, view.carried = nil, nil P.step(true) P.slots(view) check(D.gone == true and a.kids.c_slot.now == "DEFAULT_W", "y al soltarlo no queda nada")
+local v = { list = { gun, nil, herb }, here = 1, hit = true, hud = true } P.step(true) check(P.quick(v) == true, "la cruceta se arma")
+local Q = made.re3coop_ps5_quick.g.view.kids.c_shortcut local T, R = Q.kids.c_slot_top, Q.kids.c_slot_right
+check(Q.now == "FADE_IN" and T.now == "FOCUS_W" and T.kids.c_slot.now == "DEFAULT_W" and T.kids.icon_item.gone == false and R.now == "DEFAULT_BLANK", "aparece de a poco, con la apretada encendida y su dibujo a la vista")
+v.here = 2 P.step(true) P.quick(v) check(T.now == "UNFOCUS_W" and R.now == "FOCUS_BLANK" and R.kids.c_slot.now == "BLANK", "al apretar otra se apaga la de antes; una vacia tambien se enciende")
+n = R.count v.hit = false P.step(true) P.quick(v) check(R.count == n, "sin volver a empezar en cada cuadro") v.hit = true P.step(true) P.quick(v) check(R.count == n + 1, "pero si, si se la aprieta de nuevo")
+v.bye = true P.step(true) P.quick(v) check(Q.now == "FADE_OUT", "y se va de a poco") check(Q.kids.c_assist_move.gone == true, "sin cartel fuera del inventario")
+v = { list = { gun, nil, herb }, here = 1, set = true, label = "Erase" } P.step(true) P.quick(v)
+local As = Q.kids.c_assist_move check(Q.kids.c_key.now == "REGISTER" and As.gone == false and As.kids.c_assist_position.now == "TOP_W" and As.kids.c_assist_position.kids.c_assist_comp.kids.m_text.text == "Erase", "asignando, el cartel del juego al lado de la elegida")
+P.step(true) P.quick({ list = { gun, nil, herb }, done = 1 }) check(T.now == "DECIDE_W" and As.gone == true, "y el relleno de color solo al confirmar")
+local U = made.re3coop_ps5_guide.g.view.kids.main U.kids.c_guide.kids.m_btn.p = { x = 1820, y = 1005 } P.step(true) check(P.guide("Move it.", "<A> Ok") == true, "la ayuda y los botones, por el lugar que dice el juego")
+local bt = U.kids.c_guide.kids.m_btn x, y = where(made.re3coop_ps5_guide.g, bt.p.x, bt.p.y, 4)
+check(bt.text == "<A> Ok" and U.kids.c_guide.kids.m_guide.text == "Move it." and x > 900 and x < 940 and math.abs(y - 996) < 1, "con sus textos, a la derecha de su mitad")
+check(U.kids.c_header.gone == true and U.kids.c_blur.gone == true and U.kids.c_guide.gone ~= true and U.kids.c_guide.kids.sheet1.gone == true and bt.gone ~= true, "y sin el resto de ese recurso")
 P.on = false P.step(true) check(P.slots(view) == nil and P.ammo(1, 1) == nil, "apagadas, dibuja el otro archivo") P.on = true
 P.step(false) P.step(false) check(made.re3coop_ps5_slots.drawn == false, "con la pausa se esconden")
 local q = c.kids.c_item c.kids.c_item.call = nil view.list[2] = nil P.step(true) check(P.slots(view) == nil and P.bad.slots, "un error deja afuera esa pieza y nada mas") P.step(true) check(P.ammo(1, 1) == true, "las otras siguen")
