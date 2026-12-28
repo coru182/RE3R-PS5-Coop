@@ -292,6 +292,10 @@ local function arsenal()
             end
         end)
     end)
+    -- las armas sin movimientos para este personaje las sostiene como si no tuviera nada: solo si no hay otra
+    local good = {}
+    for _, a in ipairs(out) do if a.r < 10 then good[#good + 1] = a end end
+    if #good > 0 then out = good end
     table.sort(out, function(a, b) return a.r < b.r end)
     for k = 1, #all, 12 do log.info("armas del personaje: " .. table.concat(all, " ", k, math.min(#all, k + 11))) end
     return out
@@ -379,6 +383,19 @@ end
 local function grip_step()
     if not gun.ok or not gun.arm then return end
     gun.h = C.hold and (gun.h or 0) + 1 or 0
+    -- KFL y BH son los movimientos de cuchillo y manos vacias: con un arma de fuego hay que bajar los brazos y volver a apuntar
+    if gun.h == 25 and gun.redo < 2 then
+        local m = moves()
+        if m:find("KFL_Hold") or m:find("_BH%d") then
+            gun.redo, gun.calm = gun.redo + 1, C.n + 15
+            if (C.nr or 0) < 12 then C.nr = (C.nr or 0) + 1 log.info("sostiene mal el arma " .. gun.ty .. ", vuelve a apuntar: " .. m) end
+        end
+    end
+    local d = C.n - (gun.last or -999)
+    if gun.cat ~= 2 and (d == 10 or d == 30 or d == 60) and (C.nk or 0) < 24 then
+        C.nk = (C.nk or 0) + 1
+        log.info(string.format("arma %d, %d cuadros despues del tiro: cano %s, movimientos %s", gun.ty, d, tostring(straight()), moves()))
+    end
     if gun.h == 35 and (C.np or 0) < 8 then C.np = (C.np or 0) + 1 pose() end
 end
 local function look()                           -- para el informe: como quedo el arma en la mano
@@ -405,7 +422,7 @@ local function weapon_step()                    -- el arma tarda en cargarse: se
     local eq = C.p2:call("get_Equipment")
     local arm = eq and eq:call("getWeapon(offline.EquipmentDefine.WeaponType)", gun.ty)
     if arm and C.p2:call("get_EquipWeaponType") == gun.ty and C.p2:call("get_IsEquipWeapon") == true then
-        gun.ok, gun.t, gun.arm, gun.arm_addr = true, 0, arm:add_ref(), addr(arm)
+        gun.ok, gun.t, gun.arm, gun.arm_addr, gun.calm, gun.redo = true, 0, arm:add_ref(), addr(arm), C.n + 20, 0
         gun.cat = WT:get_method("getCategory"):call(nil, gun.ty)
         try("movimientos", motions)
         try("agarres", places)
@@ -643,7 +660,8 @@ local function control()
     end
     local yaw = C.yaw or 0
     local m = min(1, sqrt(lx * lx + ly * ly))
-    local hold = b & B.L2 ~= 0
+    -- Mientras cambia de arma baja los brazos: si sigue apuntando se queda con los movimientos del arma anterior.
+    local hold = b & B.L2 ~= 0 and not (gun.ty and not gun.ok) and C.n >= (gun.calm or 0)
     C.hold = hold
     try("medida", measure)
     local fx, fz = sin(yaw), cos(yaw)
@@ -1280,7 +1298,7 @@ end
 local function ears_on()                        -- una vez por segundo: que componentes mirar
     if not C.p2 or not C.p1 or C.p2:call("get_isStarted") ~= true then heard.at, heard.gun1, heard.hand = {}, nil, nil return end
     local at, g1, g2 = {}, C.p1:call("get_GameObject"), C.p2:call("get_GameObject")
-    local function add(o, who, where) if obj(o) then at[addr(o)] = { who = who, where = where, o = o:add_ref() } end return obj(o) end
+    local function add(o, who, where) if obj(o) and not at[addr(o)] then at[addr(o)] = { who = who, where = where, o = o:add_ref() } end return obj(o) end
     local e1 = obj(C.p1:call("get_Equipment"))
     local w1, w2 = e1 and obj(e1:call("get_EquipWeapon")), mine()
     local h1, h2 = add(comp(g1, HAND), 1, "mano"), comp(g2, HAND)
@@ -1455,6 +1473,95 @@ local function bang()                           -- cada cuadro
     end
 end
 
+---------------------------------------------------------------- a quien persiguen
+-- Los enemigos solo miran al jugador 1: el sensor de vista del juego no revisa a los acompanantes, y en algunas partes se los
+-- obliga a buscarlo. Aca cada uno persigue al jugador que tiene mas cerca. Los pedidos del juego de buscar al jugador 1 que le
+-- llegan a un enemigo asignado al jugador 2 se cambian de destino.
+local SIGHT, DAMAGE = 5, 2
+local hunt = { list = {}, k = 0, logs = 0 }
+local function told_hunt(s) if hunt.logs < 30 then hunt.logs = hunt.logs + 1 log.info(s) end end
+sdk.hook(sdk.find_type_definition(N .. "EnemyHateController"):get_method("find"), function(args)
+    local h = hunt.list[sdk.to_int64(args[2])]
+    if not h or hunt.own or not hunt.g1 then return end
+    local who, why = sdk.to_int64(args[3]), sdk.to_int64(args[4]) & 0xFF
+    if why == DAMAGE then                       -- el que le pega se lleva la atencion por un rato
+        local to = who == hunt.a1 and 1 or who == hunt.a2 and 2 or nil
+        if to then h.want, h.lock = to, C.n + 240 end
+    elseif h.who == 2 and who == hunt.a1 then
+        hunt.turned = (hunt.turned or 0) + 1
+        args[3] = sdk.to_ptr(hunt.a2)
+    end
+end)
+local function choose(h, d1, d2, seen)          -- a cual de los dos: el mas cercano, sin cambiar a cada rato
+    if h.lock and C.n < h.lock then return h.want end
+    if h.who == 2 then return (d2 > 16 or d1 < d2 * 0.7) and 1 or 2 end
+    return d2 < 12 and d2 < d1 * 0.8 and seen() and 2 or 1
+end
+local function hunting()                        -- cada 10 cuadros, un tercio de los enemigos por vez
+    if not C.p2 or not C.p1 or C.p2:call("get_isStarted") ~= true then hunt.g1, hunt.list = nil, {} return end
+    local g1, g2 = C.p1:call("get_GameObject"), C.p2:call("get_GameObject")
+    hunt.g1, hunt.g2, hunt.a1, hunt.a2 = g1:add_ref(), g2:add_ref(), addr(g1), addr(g2)
+    local a, b = g1:call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
+    local busy1, busy2 = C.p1:call("get_IsJack") == true, C.p2:call("get_IsJack") == true
+    hunt.k = (hunt.k + 1) % 3
+    local on2, all = 0, 0
+    local live = {}
+    each(single("EnemyManager"):call("get_ActiveEnemyList"), function(e, i)
+        local hc = obj(e:call("get_HateController"))
+        if not hc or e:call("get_IsLive") ~= true then return end
+        local id = addr(hc)
+        local h = hunt.list[id]
+        if not h then
+            local t = obj(e:call("get_Think"))
+            local kind = t and t:get_type_definition():get_full_name() or ""
+            h = { who = 1, kind = kind:match("[^.]+$") or "?", boss = kind:find("Em[79]%d%d%d") ~= nil }     -- Nemesis y los jefes siguen con el jugador 1
+            hunt.list[id] = h
+        end
+        live[id], all = true, all + 1
+        if h.who == 2 then on2 = on2 + 1 end
+        if h.boss or i % 3 ~= hunt.k then return end
+        local tr = e:call("get_GameObject"):call("get_Transform")
+        local p = tr:call("get_Position")
+        if abs(p.y - b.y) > 2.5 and h.who == 1 then return end
+        local d1, d2 = sqrt((p.x - a.x) ^ 2 + (p.z - a.z) ^ 2), sqrt((p.x - b.x) ^ 2 + (p.z - b.z) ^ 2)
+        if (busy1 and d1 < 2) or (busy2 and d2 < 2) then return end      -- en medio de un agarre no se toca nada
+        local awake = hc:call("get_IsFindTarget") == true
+        local want = choose(h, d1, d2, function()
+            local z = tr:call("get_AxisZ")
+            local front = ((b.x - p.x) * z.x + (b.z - p.z) * z.z) / max(0.1, d2)
+            if not awake and d2 > 2.5 and (front < 0.3 or d2 > 8) then return false end
+            return free_part(p.x, p.y + 1.4, p.z, b.x - p.x, b.y - p.y, b.z - p.z) >= 0.85
+        end)
+        if want == h.who and (want == 1 or C.n < (h.again or 0)) then return end
+        hunt.own = true
+        local ok, err = pcall(function()
+            hc:call("find", want == 2 and g2 or g1, SIGHT)
+            if want ~= h.who then hc:call("lose", want == 2 and g1 or g2) end
+        end)
+        hunt.own = nil
+        if not ok then error(err) end
+        h.again = C.n + 60
+        if want ~= h.who then
+            told_hunt(string.format("%s persigue al jugador %d: a %.1f m del 1 y %.1f m del 2, ya buscaba %s", h.kind, want, d1, d2, tostring(awake)))
+            h.who = want
+        end
+    end)
+    for id in pairs(hunt.list) do if not live[id] then hunt.list[id] = nil end end
+    if C.n % 600 < 10 and all > 0 and (hunt.sums or 0) < 20 then
+        hunt.sums = (hunt.sums or 0) + 1
+        log.info(string.format("enemigos: %d, detras del jugador 2 %d, pedidos desviados %d", all, on2, hunt.turned or 0))
+    end
+end
+local function free_grab()                      -- si un agarre al jugador 2 no termina solo, se lo suelta
+    if not C.p2 or C.p2:call("get_IsJackFromEnemy") ~= true then hunt.held = nil return end
+    hunt.held = hunt.held or C.n
+    if C.n - hunt.held < 600 then return end
+    hunt.held = C.n
+    local j = obj(C.p2:call("get_JackDominator"))
+    told_hunt("el agarre del jugador 2 ya dura 10 segundos: lo suelto, " .. tostring(j ~= nil))
+    if j then j:call("rejectSelf") end
+end
+
 ---------------------------------------------------------------- cada cuadro
 local ready = 0
 local function busy()                           -- escenas y momentos en que la pantalla tiene que ser una sola
@@ -1475,6 +1582,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
             C.p2, C.ctrl, C.ord, C.tr2, C.ord_addr = nil, nil, nil, nil, nil
             voice.seq, voice.fsm = nil, nil
             heard.at, heard.gun1, heard.hand, heard.tag2, heard.seen, heard.made, heard.wait, heard.asked, heard.mute, heard.last = {}, nil, nil, nil, nil, nil, nil, nil, nil, 0
+            hunt.g1, hunt.list, hunt.held = nil, {}, nil
             spawn = { stage = "elegir", t = 0 }
             C.warned, C.armed, C.left, C.auto_set = nil, nil, nil, nil
             gun = { t = 0, k = 0, shots = 0 }
@@ -1503,11 +1611,12 @@ re.on_application_entry("LateUpdateBehavior", function()
         if C.n % 60 == 0 then try("pies", feet) end
         if C.n % 60 == 30 then try("sonido", voices) try("ruido", ears_on) end
         try("ruido del tiro", bang)
+        if C.n % 10 == 5 then try("persecucion", hunting) try("agarre largo", free_grab) end
         try("medir pies", measure_feet)
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 13. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 14. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))

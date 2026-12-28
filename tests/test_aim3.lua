@@ -5,7 +5,8 @@ local function cut(from, to) local a = assert(src:find(from, 1, true), from) ret
 local CODE = "local C, gun, B, log, max, min, moves = ...\n" .. cut("local RIFLE = 2", "-- Para el informe: que le hace") .. "\nreturn trigger"
 local BODY = "local C, gun, N, log, sdk, comp, addr, alive, try, settings, obj, native, main_camera, cam, Vector3f, max, min, abs, sqrt, thread = ...\n"
     .. cut("local LEGS = {", "---------------------------------------------------------------- ruido del disparo") .. "\nreturn feet, measure_feet, listen, voices"
-local NOISE = "local C, gun, heard, N, log, sdk, comp, addr, try, each, obj, mine = ...\n" .. cut("local HAND, TAG = ", "---------------------------------------------------------------- cada cuadro") .. "\nreturn bang, ears_on"
+local NOISE = "local C, gun, heard, N, log, sdk, comp, addr, try, each, obj, mine = ...\n" .. cut("local HAND, TAG = ", "---------------------------------------------------------------- a quien persiguen") .. "\nreturn bang, ears_on"
+local HUNT = "local C, N, log, sdk, addr, each, obj, free_part, single, abs, sqrt, max = ...\n" .. cut("local SIGHT, DAMAGE = ", "---------------------------------------------------------------- cada cuadro") .. "\nreturn hunting, free_grab, hunt"
 local ORDER = "local C, ATTACK = ...\nlocal PET, PRE = 'pet', 'pre'\n" .. cut("local function insist()", "local prev = 0") .. "\nreturn insist"
 local bad = 0
 local function check(ok, what) if not ok then bad = bad + 1 end print((ok and "OK  " or "MAL ") .. what) end
@@ -196,7 +197,8 @@ local function range(o)                         -- que: "nada" al 2 no le llega 
         local wgo = thing({ ["offline.WwiseContainerApp"] = boxes[i] })
         local arm = thing({}) arm.call = function(_, m) return m == "get_GameObject" and wgo or boxes[i] end
         local go = thing({ ["offline.WwiseTagWeaponTrigger_v2"] = hands[i] })
-        go.call = function() hands[i] = hand(i) go["offline.WwiseTagWeaponTrigger_v2"] = hands[i] return hands[i] end
+        -- pedir la clase general tambien encuentra la del arma, que es hija de ella
+        go.call = function() hands[i] = hand(i) go["offline.WwiseTagWeaponTrigger_v2"], go["offline.WwiseTagTrigger_v2"] = hands[i], hands[i] return hands[i] end
         local eq = thing({}) eq.call = function() return arm end
         return { arm = arm, call = function(_, m) if m == "get_GameObject" then return go elseif m == "get_Equipment" then return eq elseif m == "get_EquipWeaponType" then return i == 1 and 1 or 21 end return true end }
     end
@@ -235,5 +237,72 @@ do
     for _ = 1, 150 do step() end
     for i = 1, 420 do step(false, i % 7 == 1) end
     check(n[2] >= 40, "sin tiros del jugador 1 usa el nombre de la tabla: " .. n[2] .. " ruidos en 60 tiros")
+end
+-- Enemigos de mentira: cada uno guarda a quien busca; el ultimo pedido de buscar gana, como en el juego.
+local function street(foes)
+    local lines, pre = {}, nil
+    local C = { n = 0 }
+    local function body(id, x, z)
+        local tr = { x = x, z = z } tr.call = function(_, m) return m == "get_AxisZ" and { x = tr.zx or 0, y = 0, z = tr.zz or 1 } or { x = tr.x, y = 0, z = tr.z } end
+        local go = { id = id, tr = tr, call = function() return tr end } go.add_ref = function() return go end
+        return go
+    end
+    local g1, g2 = body(1, 0, 0), body(2, 10, 0)
+    local function person(g) return { jack = false, call = function(p, m) if m == "get_GameObject" then return g elseif m == "get_IsJack" or m == "get_IsJackFromEnemy" then return p.jack elseif m == "get_JackDominator" then return { call = function() p.jack = false p.freed = true end } end return true end } end
+    C.p1, C.p2, C.tr2 = person(g1), person(g2), g2.tr
+    local list = {}
+    for i, f in ipairs(foes) do
+        local g = body(10 + i, f.x, f.z or 0) g.tr.zx, g.tr.zz = f.zx, f.zz
+        local hc = { id = 100 + i } f.hc = hc
+        function hc.call(_, m, who, why)
+            if m == "get_IsFindTarget" then return f.target ~= nil end
+            if m == "find" then
+                local args = { 0, hc.id, who.id, why }
+                pre(args) f.target = args[3] f.finds = (f.finds or 0) + 1
+            elseif m == "lose" and f.target == who.id then f.target = nil end
+        end
+        f.go = g
+        list[i] = { call = function(_, m) if m == "get_HateController" then return hc elseif m == "get_GameObject" then return g elseif m == "get_Think" then return { get_type_definition = function() return { get_full_name = function() return f.kind or "offline.enemy.em0000.Em0000Think" end } end } end return true end }
+    end
+    local sdk = { hook = function(_, f) pre = f end, to_int64 = function(v) return v end, to_ptr = function(v) return v end, find_type_definition = function() return { get_method = function() end } end }
+    local wall = {}
+    local step, grab, hunt = assert(load(HUNT, "persecucion"))(C, "offline.", { info = function(l) lines[#lines + 1] = l end }, sdk, function(v) return v and v.id or 0 end,
+        function(l, f) for i, v in ipairs(l) do if f(v, i - 1) then return v end end end, function(v) return type(v) == "table" and v or nil end, function() return wall.on and 0.3 or 1 end, function() return { call = function() return list end } end, math.abs, math.sqrt, math.max)
+    local function run(n, forced)               -- forced: el juego los obliga a buscar al jugador 1 en cada cuadro
+        for _ = 1, n do
+            C.n = C.n + 1
+            if forced then for _, f in ipairs(foes) do f.hc:call("find", g1, 5) end end
+            if C.n % 10 == 5 then step() grab() end
+        end
+    end
+    return run, g1, g2, wall, C, lines, hunt
+end
+do
+    local f = { { x = 2, target = 1 }, { x = 8, target = 1 }, { x = 9, kind = "offline.escape.enemy.em9000.EsEm9000Think", target = 1 }, { x = 14, zx = 1, zz = 0 }, { x = 14, zx = -1, zz = 0 } }
+    local run, g1, g2 = street(f)
+    run(60, false)
+    check(f[1].target == 1 and f[2].target == 2 and f[3].target == 1, "cada enemigo persigue al mas cercano y los jefes al jugador 1")
+    check(f[4].target == nil and f[5].target == 2, "el que no lo busca solo reacciona si lo tiene enfrente")
+    run(120, true)
+    check(f[1].target == 1 and f[2].target == 2 and f[3].target == 1, "aunque el juego los obligue a buscar al jugador 1")
+    g2.tr.x = -30
+    run(60, true)
+    check(f[2].target == 1 and f[5].target == 1, "si el jugador 2 se aleja vuelven al 1")
+end
+do
+    local f = { { x = 8, target = 1 } }
+    local run, g1, _, wall, C = street(f)
+    wall.on = true
+    run(60, true)
+    check(f[1].target == 1, "con una pared en el medio no cambia")
+    wall.on = false
+    run(60, true)
+    f[1].hc:call("find", g1, 2)
+    run(30, false)
+    check(f[1].target == 1, "si el jugador 1 le pega, va por el jugador 1")
+    C.p2.jack = true
+    run(400) local early = C.p2.freed
+    run(260)
+    check(not early and C.p2.freed, "un agarre que no termina se suelta a los 10 segundos")
 end
 os.exit(bad == 0 and 0 or 1)
