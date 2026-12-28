@@ -319,6 +319,7 @@ local function commands(h, menu, x, y)
             if here and now ~= "FOCUS" and now ~= "SELECT" then e.o:call("set_PlayState", "FOCUS")
             elseif not here and now ~= "DEFAULT" and now ~= "UNFOCUS" then e.o:call("set_PlayState", "UNFOCUS") end
             write(h, p .. "/m_command", m[1])
+            show(h, p .. "/c_selector", false)  -- el "< 10 >" es para elegir cantidades, aca no se usa
             local pic = at(h, p .. "/icon_command")
             if pic and m.pic and pic.uv ~= m.pic then pic.uv = m.pic pic.o:call("set_UVPatternNo", m.pic) end
         end

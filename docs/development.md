@@ -62,6 +62,8 @@ The payload never reads code from an encrypted game: it first checks the install
 
 - `EnemySensor.checkSightSensor` only looks at the current player, so enemies never see a companion. Some sections also force them to find the player on every update (`get_ForceFindingPlayer`). They can still target any survivor: `EnemyHateController` keeps a list of targets and the latest `find` request wins.
 - `EnemyController.update` sets `ConditionStateBitFlag.SAME_AREA` only when the enemy is in player 1's map area, and attacks need it. The mod sets it after that update for enemies assigned to player 2.
+- `EnemyAreaRestriction.updateRestrictArea` checks the enemy's map area and player 1's against per-enemy lists, and a restricted enemy walks back and forgets its target. `EnemyManager.getLOD` lowers the update level with the distance to player 1. For enemies assigned to player 2, the mod clears the player half of the restriction and returns level 0.
+- Weapon change: `Equipment.set_MainType` records the new weapon, `ActionOrder.Precede.CHANGE_WEAPON` (16) asks for the animation, and `SurvivorChangeWeaponAction` calls `updateEquip`, which puts it in the hand. `NpcCondition.setEquip` skips the animation.
 - `coop3.lua` assigns each enemy to the closest player it can reach by sight, asks for that target with `find`, and redirects the game's own requests for player 1 while the enemy is assigned to player 2. Whoever hits an enemy gets its attention for a few seconds. `em7xxx` and `em9xxx` (bosses and Nemesis) stay with player 1. This works on console.
 
 ### Feet and sound

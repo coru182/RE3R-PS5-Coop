@@ -46,7 +46,7 @@ end
 local SLOT = { "DEFAULT", "BLANK", "DECIDE_FOCUS", "DECIDE_UNFOCUS", "DEFAULT_W", "DECIDE_FOCUS_W", "DECIDE_UNFOCUS_W" }
 local CROSS = { "DEFAULT", "FOCUS_BLANK", "DEFAULT_BLANK", "UNFOCUS_BLANK", "FOCUS", "UNFOCUS", "DECIDE", "DEFAULT_W", "FOCUS_W", "UNFOCUS_W", "DECIDE_W" }
 local function arrow(name) return { name, "Panel", CROSS, { { "c_slot", "Panel", { "DEFAULT", "BLANK", "DECIDE", "DEFAULT_W", "DECIDE_W" } }, { "icon_item", "Texture" }, NUM, { "c_shortcut", "Panel", { "DEFAULT" } } } } end
-local function item(name) return { name, "Panel", { "DEFAULT", "FOCUS", "SELECT", "UNFOCUS" }, { { "icon_command", "Texture" }, { "m_command", "Text" } } } end
+local function item(name) return { name, "Panel", { "DEFAULT", "FOCUS", "SELECT", "UNFOCUS" }, { { "icon_command", "Texture" }, { "m_command", "Text" }, { "c_selector", "Panel" } } } end
 local grid = {} for i = 0, 19 do grid[i + 1] = slot(string.format("c_slot_item%02d", i)) grid[i + 1][4][5][3] = SLOT end
 grid[21] = { "c_dup_slot_move", "Panel", { "DEFAULT" }, { slot("c_dup_slot") } } grid[21][4][1][3] = { "DEFAULT", "FADE_IN", "DEFAULT_W", "FADE_IN_W" }
 local TREE = {
@@ -113,6 +113,7 @@ check(K.gone == true and not P.commands(), "sin menu, el del juego esta escondid
 view.menu = { list = { { "Use", pic = 2 }, { "Combine", pic = 6 } }, at = 2 } P.step(true) P.slots(view)
 local i0, i1 = W.kids.si_command00, W.kids.si_command01
 check(P.commands() and K.gone == false and K.now == "FADE_IN" and W.kids.c_command_bg.now == "size_2" and W.kids.si_command02.gone == true, "el menu del juego, con su fondo para dos ordenes")
+check(i0.kids.c_selector.gone == true and i1.kids.c_selector.gone == true, "sin el selector de cantidad al lado de las ordenes")
 check(i0.kids.m_command.text == "Use" and i0.kids.icon_command.uv == 2 and i1.kids.icon_command.uv == 6 and i1.now == "FOCUS" and i0.now ~= "FOCUS" and i1.p.y == 49, "cada orden con su texto, su dibujo y la elegida marcada")
 check(W.p.x == 732 + 60 + 224 + 82 and W.p.y == 250, "al lado del casillero elegido")
 x, y = where(G, W.p.x - 28, W.p.y, 4) x2 = where(G, W.p.x + 228, W.p.y, 4) check(x > 0 and x2 < 960 and y > 0, "y entero dentro de la mitad del jugador 2")

@@ -59,16 +59,16 @@ Tested on the opening section of the game.
 | Area | State |
 |---|---|
 | Split screen, cameras, lighting | Works on console, with ray tracing off |
-| Player 2 moving, aiming, switching weapons | Works on console. |
+| Player 2 moving, aiming, switching weapons | Works on console. Weapon change animation: added in 31, not yet confirmed |
 | Player 2 firing rifles, pistols and the shotgun | Works on console |
 | Player 2's magnum | Untested |
-| Enemies chasing and grabbing player 2 | Works on console. Bosses and Nemesis stay with player 1. Attacking with player 1 in another area: added in 29, not yet confirmed |
-| Player 2 taking damage, breaking free, being helped up | Works on console |
+| Enemies chasing and grabbing player 2 | Works on console. Bosses and Nemesis stay with player 1. With player 1 far away: reworked in 31, not yet confirmed |
+| Player 2 taking damage, breaking free, being helped up | Works on console. Shooting an enemy to free the other player: added in 31, not yet confirmed |
 | Interface and menus | Works on console |
-| Player 2 opening doors | Works on console. Faster in 29, not yet confirmed |
-| Player 2's light bar, adaptive triggers and vibration | Added in 29, not yet confirmed |
+| Player 2 opening doors | Works on console |
+| Player 2's light bar, adaptive triggers and vibration | Works on console |
 | Player 2 reloading, limited ammo | Works on console. Inventory built from the game's own interface |
-| Player 2 picking up ammo and healing items | Works. Weapons and key items are left for player 1. Items are kept between sessions. Healing player 1, combining and D-pad shortcuts are not yet confirmed |
+| Player 2 picking up ammo and healing items | Works. Weapons and key items are left for player 1. Items are kept between sessions. Combining ammo with weapons and D-pad shortcuts work on console. Healing player 1 and combining plants are not yet confirmed |
 | Players far apart | Lights are steady. The game unloads the area player 2 is left in, so they return to player 1 when that happens; works on console. Player 2 could stop walking after a story scene; fixed in 24, not yet confirmed |
 | Cutscenes, bosses, long sessions | Lightly tested or untested |
 

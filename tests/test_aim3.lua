@@ -14,6 +14,7 @@ local LET = "local C, N, log, sdk, addr, obj, comp, sqrt = ...\n" .. cut("local 
 local LIFE = "local C, N, NPC, NAMES, log, sdk, thread, addr, obj, try, draw, abs, max, min, floor, sqrt, imgui = ...\n" .. cut("local FALL_HP, RAISE", "---------------------------------------------------------------- cada cuadro") .. "\nreturn life_step, life, hud.life, hud.cross"
 local SHAPE = "local C, log, try, sdk, native, addr, abs, min, max, Vector3f = ...\n" .. cut("local function shape_setup()", "local function whole(mro)")
 local DOORS = "local C, log, sdk, native, abs, sqrt = ...\n" .. cut("C.door_setup = function()", "---------------------------------------------------------------- jugador 2 que no camina")
+local SWAP = "local C, gun, N, log, obj, comp, moves = ...\n" .. cut("C.swaps, C.swap_logs = 0, 0", "local function pose()")
 local bad = 0
 local function check(ok, what) if not ok then bad = bad + 1 end print((ok and "OK  " or "MAL ") .. what) end
 local function world(w)
@@ -293,12 +294,16 @@ local function street(foes)
         end
         f.go = g
         f.flag, f.e = 0, 500 + i
+        f.area = { id = 700 + i, ban = true, let = false, call = function() return false end }
+        function f.area.add_ref(o) return o end
+        function f.area.get_field(o, n) return o[n:find("Restrict") and "ban" or "let"] end
+        function f.area.set_field(o, n, v) o[n:find("Restrict") and "ban" or "let"] = v end
         local flags = { add_ref = function(s) return s end, read_dword = function() return f.flag end, write_dword = function(_, at, v) assert(at == 0x10) f.flag = v end }
-        list[i] = { id = f.e, call = function(_, m) if m == "get_ConditionFlagsField" then return flags elseif m == "get_HateController" then return hc elseif m == "get_GameObject" then return g elseif m == "get_Think" then return { get_type_definition = function() return { get_full_name = function() return f.kind or "offline.enemy.em0000.Em0000Think" end } end } end return true end }
+        list[i] = { id = f.e, call = function(_, m) if m == "get_ConditionFlagsField" then return flags elseif m == "get_HateController" then return hc elseif m == "get_GameObject" then return g elseif m == "get_Think" then return { call = function() return f.area end, get_type_definition = function() return { get_full_name = function() return f.kind or "offline.enemy.em0000.Em0000Think" end } end } end return true end }
     end
     local up, down, kept
     thread = { get_hook_storage = function() return kept end }
-    local sdk = { hook = function(m, f, g) if m == "update" then up, down = f, g else pre = f end end, to_int64 = function(v) return v end, to_ptr = function(v) return v end, find_type_definition = function() return { get_method = function(_, m) return m end } end }
+    local sdk = { hook = function(m, f, g) if m == "update" then up, down = f, g elseif m == "getLOD" then C.lod = { f, g } elseif m == "updateRestrictArea()" then C.zone = { f, g } else pre = f end end, to_int64 = function(v) return v end, to_ptr = function(v) return v end, find_type_definition = function() return { get_method = function(_, m) return m == "getCategory" and { call = function() return C.cat() end } or m end } end }
     local wall = {}
     local step, grab, hunt = assert(load(HUNT, "persecucion"))(C, "offline.", { info = function(l) lines[#lines + 1] = l end }, sdk, function(v) return v and v.id or 0 end,
         function(l, f) for i, v in ipairs(l) do if f(v, i - 1) then return v end end end, function(v) return type(v) == "table" and v or nil end, function() return wall.on and 0.3 or 1 end, function() return { call = function() return list end } end, math.abs, math.sqrt, math.max)
@@ -314,16 +319,69 @@ local function street(foes)
 end
 do
     local f = { { x = 2, target = 1 }, { x = 8, target = 1 }, { x = 9, kind = "offline.escape.enemy.em9000.EsEm9000Think", target = 1 }, { x = 14, zx = 1, zz = 0 }, { x = 14, zx = -1, zz = 0 } }
-    local run, g1, g2 = street(f)
+    local run, g1, g2, _, C = street(f)
     run(60, false)
     check(f[1].target == 1 and f[2].target == 2 and f[3].target == 1, "cada enemigo persigue al mas cercano y los jefes al jugador 1")
     check(f[1].flag == 4 and f[2].flag == 6 and f[3].flag == 4, "a los que van por el jugador 2 se les deja la marca de su zona, y a los demas no")
     check(f[4].target == nil and f[5].target == 2, "el que no lo busca solo reacciona si lo tiene enfrente")
+    local lod = {}
+    for i = 1, 3 do
+        C.lod[1]({ 0, 1, f[i].e }) lod[i] = C.lod[2](2)
+        C.zone[1]({ 0, f[i].area.id }) C.zone[2]()
+    end
+    check(lod[1] == 2 and lod[2] == 0 and lod[3] == 2, "a los que van por el jugador 2 no se los atiende menos por estar lejos del 1")
+    check(f[1].area.ban and not f[2].area.ban and f[2].area.let and f[3].area.ban, "y se pueden mover aunque el jugador 1 este en otra zona")
     run(120, true)
     check(f[1].target == 1 and f[2].target == 2 and f[3].target == 1, "aunque el juego los obligue a buscar al jugador 1")
     g2.tr.x = -30
     run(60, true)
     check(f[2].target == 1 and f[5].target == 1, "si el jugador 2 se aleja vuelven al 1")
+end
+do
+    local f = { { x = 14, zx = 1, zz = 0 } }
+    local run, _, _, wall, C = street(f)
+    wall.on = true C.shot_at = 0 run(40)
+    check(f[1].target == nil, "atras de una pared no lo oye")
+    wall.on = false run(40)
+    check(f[1].target == 2, "el que esta de espaldas se da vuelta si tira cerca")
+end
+do                                              -- salvar al que esta agarrado
+    local f = { { x = 1, target = 1 } }
+    local run, _, _, _, C, lines = street(f)
+    run(30)
+    local hp, freed, cat = 500, 0, 0
+    local foe = { id = f[1].e, call = function() return { call = function() return hp end } end }
+    local dom = { call = function(_, m) if m == "rejectSelf" then freed = freed + 1 return end return { call = function() return foe end } end }
+    C.p1 = { jack = true, call = function(p, m) if m == "get_IsJackFromEnemy" then return p.jack elseif m == "get_JackDominator" then return dom end end }
+    C.p2 = { call = function(_, m) return m ~= "get_IsJackFromEnemy" and cat end }
+    C.cat = function() return cat end
+    for i = 1, 3 do C.rescue() hp = hp - 40 C.rescue() if i == 2 then check(freed == 0, "con dos tiros de pistola no la suelta") end end
+    check(freed == 1, "con el tercero si")
+    C.rescue() hp = hp - 40 C.rescue() check(freed == 1, "y no lo pide otra vez")
+    C.p1.jack = false C.rescue() C.p1.jack = true cat = 1 C.rescue() hp = hp - 200 C.rescue()
+    check(freed == 2, "con la escopeta alcanza uno")
+    foe.id = 999 C.p1.jack = false C.rescue() C.p1.jack = true C.rescue() hp = hp - 200 C.rescue()
+    check(freed == 2, "los jefes no sueltan")
+end
+do                                              -- cambio de arma: orden propia del juego, y sin animacion si no obedece
+    local function hand(obeys, ready)
+        local C, gun, N, sets, steps = { n = 100 }, { ty = 30, swap = { t = 100, old = 21 } }, "", {}, 0
+        local on, got, asked = 21, ready, 0
+        local eq = { call = function(_, m, v) if m == "getWeapon(offline.EquipmentDefine.WeaponType)" then return {} else sets[m] = v end end }
+        C.p2 = { call = function(_, m) if m == "get_Equipment" then return eq elseif m == "get_EquipWeaponType" then return on elseif m == "get_IsJack" then return C.jack == true end end }
+        local dm = { call = function(_, m) if m == "hasMotionResource" then return got end asked = asked + 1 end }
+        assert(load(SWAP, "cambio"))(C, gun, N, { info = function() end }, function(v) return type(v) == "table" and v or nil end, function() return dm end, function() return "0:x" end)
+        local orders = 0
+        local function run(n) for _ = 1, n do C.n = C.n + 1 local o = C.swap(function() steps = steps + 1 end) if o == 16 then orders = orders + 1 if obeys and sets.set_MainType then obeys = obeys - 1 if obeys <= 0 then on = 30 end end end end return orders, steps, asked end
+        return run, C, gun, sets, function() got = true end
+    end
+    local run, C, gun, sets, load_it = hand(2, false)
+    local o, st, asked = run(5) check(o == 0 and asked == 1 and not sets.set_MainType, "espera los movimientos del arma nueva con la vieja en la mano")
+    load_it() o, st = run(10) check(o == 2 and st == 1 and sets.set_MainType == 30 and not gun.swap and C.swaps == 1, "le da la orden de cambiar y sigue cuando el juego la puso en la mano")
+    run, C, gun = hand(nil, true) o, st = run(60)
+    check(st == 1 and not gun.swap and o >= 6 and o <= 12 and not C.plain, "si no obedece, la pone sin animacion")
+    gun.swap = { t = C.n, old = 21 } run(60) check(C.plain == true, "y a la segunda ya no lo intenta")
+    run, C, gun = hand(nil, true) run(3) C.jack = true o, st = run(1) check(st == 1 and not gun.swap, "un agarre lo corta")
 end
 do
     local f = { { x = 8, target = 1 } }

@@ -2,9 +2,19 @@
 
 Numbers match the build `re3coop.elf` shows when it starts. There are no releases yet.
 
-## 30
+## 31
 
 Not yet confirmed on console.
+
+- Enemies react to player 2 with player 1 far away. The game also stops enemies from moving depending on the area player 1 is in, and lets them think less the farther away player 1 is. Neither applies now to enemies chasing player 2.
+- Enemies that are not chasing anyone notice player 2 from behind too: when close, when player 2 jogs nearby, or when player 2 fires.
+- Player 2 changes weapon with the game's own weapon change order and its animation. If the order does nothing, the weapon is placed in the hand directly, as before.
+- Shooting an enemy that is grabbing the other player makes it let go: one shot with a shotgun, magnum or grenade launcher, three with a pistol, five with an automatic. Bosses do not let go.
+- The command menu no longer shows a leftover quantity selector next to the commands.
+
+## 30
+
+Confirmed on console: the command menu, the D-pad cross, moving items, assigning shortcuts, combining ammo with weapons, doors, and player 2's light bar, triggers and vibration. The command menu showed a quantity selector that did not belong there, changing weapon had no animation, and enemies ignored player 2 with player 1 far away. Combining plants is not yet confirmed.
 
 - The command menu is visible again. In 29 it opened, but outside player 2's half: slot positions are relative to their list.
 - The D-pad cross animates like player 1's: it fades in, highlights the pressed slot without covering its icon, and fades out one second after the last press. Empty directions light up too.
