@@ -4,7 +4,8 @@ local src = io.open(arg[1]):read("a")
 local function cut(from, to) local a = assert(src:find(from, 1, true), from) return src:sub(a, assert(src:find(to, a, true), to) - 1) end
 local CODE = "local C, gun, B, log, max, min, moves = ...\n" .. cut("local RIFLE = 2", "-- Para el informe: que le hace") .. "\nreturn trigger"
 local BODY = "local C, gun, N, log, sdk, comp, addr, alive, try, settings, obj, native, main_camera, cam, Vector3f, max, min, abs, sqrt, thread = ...\n"
-    .. cut("local LEGS = {", "---------------------------------------------------------------- cada cuadro") .. "\nreturn feet, measure_feet, listen, voices"
+    .. cut("local LEGS = {", "---------------------------------------------------------------- ruido del disparo") .. "\nreturn feet, measure_feet, listen, voices"
+local NOISE = "local C, gun, heard, N, log, sdk, comp, addr, try, each, obj, mine = ...\n" .. cut("local HAND, TAG = ", "---------------------------------------------------------------- cada cuadro") .. "\nreturn bang, ears_on"
 local ORDER = "local C, ATTACK = ...\nlocal PET, PRE = 'pet', 'pre'\n" .. cut("local function insist()", "local prev = 0") .. "\nreturn insist"
 local bad = 0
 local function check(ok, what) if not ok then bad = bad + 1 end print((ok and "OK  " or "MAL ") .. what) end
@@ -150,5 +151,89 @@ do
     C.act = 0
     insist()
     check(ord.pre == 0, "al soltar R2 deja de atacar")
+end
+-- Un juego de mentira donde los tiros suenan por etiqueta: la pistola del 1 anda sola y el cuerpo del 2 no trae la pieza.
+local function range(o)                         -- que: "nada" al 2 no le llega la etiqueta, "sola" le llega, "muda" la etiqueta no hace sonar
+    local lines, S, C, gun, heard = {}, {}, { n = 0 }, { shots = 0, ok = true, ty = 21 }, {}
+    local next_id, heardof = 0, { [1] = 0, [2] = 0 }
+    local function thing(t) next_id = next_id + 1 t.id = next_id t.add_ref = function() return t end return t end
+    local function list(t) return { items = t, call = function() return #t end } end
+    local function box(who, has)
+        local b = thing({})
+        b.call = function(_, m, v)
+            if m:find("^exists") then return has[v] == true end
+            heardof[who] = heardof[who] + 1
+            S["offline.WwiseContainerApp::onTriggered"].pre({ 0, b, 0, { call = function() return v end }, v, 0 })
+        end
+        return b
+    end
+    local rows = list({ { call = function(_, m) return m == "get_TagGroup" and "Arma" end, get_field = function() return list({ { call = function(_, m) return ({ get_TagFrom = "", get_TagTo = "Shoot", get_TriggerName = "play_shot" })[m] end, get_field = function() end } }) end } })
+    local boxes = { box(1, { [500] = true }), box(2, { [500] = true, play_shot = true }) }
+    local function hand(who)
+        local h = thing({ rows = who == 1 and rows or nil, cond = who == 1 and { { "Weapon", "WP0000" }, { "Owner", "Player" } } or {}, tag = 7 })
+        h.get_field = function(_, f)
+            if f == "TagGroupList" then return h.rows elseif f == "UserDataList" then return h.data or "datos" elseif f == "ConditionElementList" then
+                local t = {} for i, c in ipairs(h.cond) do t[i] = { get_field = function(_, k) return k == "ConditionGroup" and c[1] or c[2] end } end return list(t)
+            end
+            return nil
+        end
+        h.set_field = function(_, f, v) h.data = v end
+        h.call = function(_, m, a, b, c, d)
+            if m == "getTagHash" then return h.tag elseif m == "updateTag" then h.tag = b
+            elseif m == "loadFromUserData" then h.rows = h.data and rows
+            elseif m == "setCondition" then h.cond[#h.cond + 1] = { a, b }
+            elseif m:find("^setTag") then
+                S["offline.WwiseTagWeaponTrigger_v2::setTag(System.String, System.String, System.UInt32, System.UInt32)"].pre({ 0, h, a, b, c, d })
+                local from = h.tag
+                h.tag = d
+                if h.rows and from == 7 and not (o == "muda" and who == 2) then boxes[who]:call("trigger", 500) end
+            end
+        end
+        return h
+    end
+    local hands = { hand(1) }
+    local function who(i)
+        local wgo = thing({ ["offline.WwiseContainerApp"] = boxes[i] })
+        local arm = thing({}) arm.call = function(_, m) return m == "get_GameObject" and wgo or boxes[i] end
+        local go = thing({ ["offline.WwiseTagWeaponTrigger_v2"] = hands[i] })
+        go.call = function() hands[i] = hand(i) go["offline.WwiseTagWeaponTrigger_v2"] = hands[i] return hands[i] end
+        local eq = thing({}) eq.call = function() return arm end
+        return { arm = arm, call = function(_, m) if m == "get_GameObject" then return go elseif m == "get_Equipment" then return eq elseif m == "get_EquipWeaponType" then return i == 1 and 1 or 21 end return true end }
+    end
+    C.p1, C.p2 = who(1), who(2)
+    local types = { ["offline.EquipmentDefine.WeaponType"] = { WP0000 = 1, WP2000 = 21 } }
+    local sdk = { typeof = function(t) return t end, to_int64 = function(v) return v end, to_managed_object = function(v) return v end, hook = function(m, pre) S[m] = { pre = pre } end,
+        find_type_definition = function(t) return { get_method = function(_, m) return t .. "::" .. m end, get_fields = function()
+            local f = {} for n, v in pairs(types[t]) do f[#f + 1] = { is_static = function() return true end, get_data = function() return v end, get_name = function() return n end } end return f end } end }
+    local bang, look = assert(load(NOISE, "ruido"))(C, gun, heard, "offline.", { info = function(l) lines[#lines + 1] = l end }, sdk, function(g, t) return g[t] end, function(v) return v end,
+        function(n, f, ...) local ok, e = pcall(f, ...) if not ok then error(n .. ": " .. tostring(e)) end return e end,
+        function(l, f) for i, v in ipairs(l and l.items or {}) do if f(v, i - 1) then return v end end end, function(v) return type(v) == "table" and v or nil end, function() return C.p2.arm end)
+    local function step(a, b)                   -- un cuadro: tira el 1, tira el 2
+        C.n = C.n + 1
+        if C.n % 60 == 30 then look() end
+        if a then heard.fired = C.n hands[1].tag = 7 hands[1]:call("setTag", "Arma", "Shoot", 70, 71) end
+        if b then gun.shots = gun.shots + 1 if o == "sola" then hands[2].tag = 7 hands[2]:call("setTag", "Arma", "Shoot", 70, 71) end end
+        bang()
+    end
+    return step, heardof, lines, hands, C
+end
+for _, c in ipairs({ { "nada", 1, 1 }, { "sola", 1, 1 }, { "muda", 0.7, 1 } }) do
+    local step, n, lines, hands = range(c[1])
+    for _ = 1, 150 do step() end
+    for i = 1, 60 do step(i % 20 == 1) end
+    for i = 1, 420 do step(false, i % 7 == 1) end
+    for _ = 1, 10 do step() end
+    local out = table.concat(lines, "\n")
+    check(n[1] == 3 and n[2] >= 60 * c[2] - 1 and n[2] <= 60 * c[3] and not out:find("ERROR"), string.format("ruido del tiro, etiqueta '%s': %d ruidos en 60 tiros", c[1], n[2]))
+    if c[1] == "nada" then
+        local cond = {} for _, x in ipairs(hands[2].cond) do cond[x[1]] = x[2] end
+        check(cond.Weapon == "WP2000" and cond.Owner == "Player" and #hands[2].cond == 2, "la pieza nueva sabe que arma lleva")
+    end
+end
+do
+    local step, n, lines = range("nada")        -- el jugador 1 todavia no tiro nunca
+    for _ = 1, 150 do step() end
+    for i = 1, 420 do step(false, i % 7 == 1) end
+    check(n[2] >= 40, "sin tiros del jugador 1 usa el nombre de la tabla: " .. n[2] .. " ruidos en 60 tiros")
 end
 os.exit(bad == 0 and 0 or 1)

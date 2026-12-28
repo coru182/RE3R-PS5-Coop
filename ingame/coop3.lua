@@ -487,7 +487,9 @@ local function measure()
     log.info(string.format("punteria, cuadro %d: cano a %.1f grados al costado y %.1f en altura, punto a %.1f m", gun.h, turn(math.atan(x, w) - math.atan(z.x, z.z)) * 180 / pi,
         (math.atan(y, sqrt(x * x + w * w)) - math.asin(max(-1, min(1, z.y)))) * 180 / pi, far))
 end
+local heard = {}                                -- lo que suena con cada tiro (ver "ruido del disparo")
 sdk.hook(sdk.find_type_definition(N .. "implement.Gun"):get_method("executeFire"), function(args)
+    if heard.gun1 and sdk.to_int64(args[2]) == heard.gun1 then heard.fired = C.n end
     local st = thread.get_hook_storage()
     st.par = nil
     if not gun.arm or sdk.to_int64(args[2]) ~= gun.arm_addr then return end
@@ -1179,6 +1181,280 @@ local function voices()                         -- una vez por segundo: de quien
     end
 end
 
+---------------------------------------------------------------- ruido del disparo
+-- El juego hace sonar el tiro mandando una etiqueta (grupo y nombre) a un componente del cuerpo, WwiseTagWeaponTrigger_v2, que la
+-- busca en su tabla y suena en el arma. Los personajes del juego no lo traen. Se le agrega al jugador 2 con la tabla del jugador 1.
+-- Si aun asi no le llega nada, se repite en cada tiro lo que se vio en los tiros del jugador 1.
+local HAND, TAG = N .. "WwiseTagWeaponTrigger_v2", N .. "WwiseTagTrigger_v2"
+local SHOT = "setTag(System.String, System.String, System.UInt32, System.UInt32)"
+heard.at, heard.log, heard.know, heard.total, heard.shots1, heard.logs, heard.names, heard.last, heard.ids = {}, {}, {}, {}, 0, 0, {}, 0, {}
+local WAY = { "la etiqueta del jugador 1", "el sonido del jugador 1", "el nombre en la tabla" }
+local function text(v)
+    v = type(v) == "userdata" and v:call("ToString()") or v
+    return type(v) == "string" and v or nil
+end
+local function note(who, where, key, e)
+    local l = heard.log
+    e.n, e.who, e.where, e.key = C.n, who, where, key
+    l[#l + 1] = e
+    if #l > 60 then table.remove(l, 1) end
+    if who == 1 and where ~= "cuerpo" then heard.total[key] = (heard.total[key] or 0) + 1 end
+end
+local function on_tag(args)
+    local a = heard.at[sdk.to_int64(args[2])]
+    if not a or heard.own then return end
+    try("etiqueta", function()
+        local g, n = sdk.to_int64(args[5]) & 0xFFFFFFFF, sdk.to_int64(args[6]) & 0xFFFFFFFF
+        for h, i in pairs({ [g] = 3, [n] = 4 }) do
+            if not heard.names[h] then heard.names[h] = text(sdk.to_managed_object(args[i])) end
+        end
+        local from = a.who == 1 and a.o:call("getTagHash", g) or 0
+        note(a.who, a.where, "etiqueta " .. a.where .. " " .. (heard.names[g] or g) .. "=" .. (heard.names[n] or n), { g = g, name = n, from = from })
+    end)
+end
+for _, t in ipairs({ HAND, TAG }) do sdk.hook(sdk.find_type_definition(t):get_method(SHOT), on_tag) end
+sdk.hook(sdk.find_type_definition(N .. "WwiseContainerApp"):get_method("onTriggered"), function(args)
+    local a = heard.at[sdk.to_int64(args[2])]
+    if not a then return end
+    try("sonido hecho", function()
+        local r = obj(sdk.to_managed_object(args[4]))
+        local id = r and r:call("get_TriggerId") or sdk.to_int64(args[5]) & 0xFFFFFFFF
+        note(a.who, a.where, "sonido " .. a.where .. " " .. id, { id = id })
+    end)
+end)
+local function rows(o, f)                       -- recorre la tabla de un componente
+    each(o and obj(o:get_field("TagGroupList")), function(g)
+        each(obj(g:get_field("TagTriggerList")), function(t) f(text(g:call("get_TagGroup")), t) end)
+    end)
+end
+local function size(o) local l = o and obj(o:get_field("TagGroupList")) return l and l:call("get_Count") or 0 end
+local function looks_shot(s)
+    s = (s or ""):lower()
+    return (s:find("shot") or s:find("shoot") or s:find("fire")) and not (s:find("empty") or s:find("dry") or s:find("end") or s:find("stop") or s:find("shell")) and true or false
+end
+local function describe(name, o)                -- para el informe: las filas que parecen de disparo
+    local all, some = 0, {}
+    rows(o, function(g, t)
+        all = all + 1
+        local from, to, tr = text(t:call("get_TagFrom")), text(t:call("get_TagTo")), text(t:call("get_TriggerName"))
+        if #some < 16 and (looks_shot(tr) or looks_shot(to)) then
+            local cond = {}
+            each(obj(t:get_field("CondtionSettingList")), function(c)
+                local u, w = obj(c:get_field("UserData")), {}
+                each(u and obj(u:get_field("ConditionNameList")), function(v) if #w < 4 then w[#w + 1] = tostring(text(v)) end end)
+                cond[#cond + 1] = tostring(u and text(u:get_field("ConditionGroup"))) .. "=" .. table.concat(w, "/")
+            end)
+            some[#some + 1] = string.format("%s: %s>%s suena %s (%s)", tostring(g), tostring(from), tostring(to), tostring(tr), table.concat(cond, ", "))
+        end
+    end)
+    log.info(string.format("tabla de %s: %d filas, %d de disparo", name, all, #some))
+    for i = 1, #some, 3 do log.info("  " .. table.concat(some, " | ", i, math.min(#some, i + 2))) end
+end
+local function conditions(o)                    -- quien es y que arma lleva, segun el componente
+    local t, d = {}, {}
+    each(o and obj(o:get_field("ConditionElementList")), function(c)
+        local g, n = text(c:get_field("ConditionGroup")), text(c:get_field("ConditionName"))
+        if g and n then t[g] = n d[#d + 1] = g .. "=" .. n end
+    end)
+    return t, table.concat(d, " ")
+end
+local WTYPE
+local function weapon_name(ty)
+    if not WTYPE then
+        WTYPE = {}
+        for _, f in ipairs(sdk.find_type_definition(N .. "EquipmentDefine.WeaponType"):get_fields()) do
+            local v = f:is_static() and f:get_data(nil)
+            if type(v) == "number" then WTYPE[v] = f:get_name() end
+        end
+    end
+    return WTYPE[ty]
+end
+local function mirror(from, to, ty1, ty2)       -- le pone al componente del jugador 2 las condiciones que le faltan
+    local a, b = conditions(from), conditions(to)
+    local w1, w2 = weapon_name(ty1), weapon_name(ty2)
+    for g, n in pairs(a) do
+        if w1 and w2 and n:upper() == w1 then n = n == w1 and w2 or w2:lower() end
+        if b[g] == nil or (w2 and n:upper() == w2 and b[g] ~= n) then to:call("setCondition", g, n) end
+    end
+end
+local function ears_on()                        -- una vez por segundo: que componentes mirar
+    if not C.p2 or not C.p1 or C.p2:call("get_isStarted") ~= true then heard.at, heard.gun1, heard.hand = {}, nil, nil return end
+    local at, g1, g2 = {}, C.p1:call("get_GameObject"), C.p2:call("get_GameObject")
+    local function add(o, who, where) if obj(o) then at[addr(o)] = { who = who, where = where, o = o:add_ref() } end return obj(o) end
+    local e1 = obj(C.p1:call("get_Equipment"))
+    local w1, w2 = e1 and obj(e1:call("get_EquipWeapon")), mine()
+    local h1, h2 = add(comp(g1, HAND), 1, "mano"), comp(g2, HAND)
+    if h1 and not h2 and heard.made ~= addr(g2) then
+        heard.made = addr(g2)
+        h2 = obj(g2:call("createComponent(System.Type)", sdk.typeof(HAND)))
+        if h2 then h2:set_field("UserDataList", h1:get_field("UserDataList")) end
+        log.info("le agrego al jugador 2 la pieza que hace sonar los tiros: " .. tostring(h2 ~= nil))
+    elseif h1 and h2 and size(h2) == 0 and size(h1) > 0 and (heard.loads or 0) < 3 then
+        heard.loads = (heard.loads or 0) + 1
+        h2:call("loadFromUserData")
+    end
+    add(h2, 2, "mano")
+    heard.hand = obj(h2)
+    add(comp(g1, TAG), 1, "cuerpo") add(comp(g1, N .. "WwiseContainerApp"), 1, "cuerpo")
+    add(comp(g2, TAG), 2, "cuerpo") add(comp(g2, N .. "WwiseContainerApp"), 2, "cuerpo")
+    local t1, t2
+    if w1 then
+        local g = w1:call("get_GameObject")
+        t1 = add(comp(g, TAG), 1, "arma") add(comp(g, N .. "WwiseContainerApp"), 1, "arma")
+    end
+    if w2 then
+        local g = w2:call("get_GameObject")
+        t2 = add(comp(g, TAG), 2, "arma") add(comp(g, N .. "WwiseContainerApp"), 2, "arma")
+    end
+    heard.at, heard.gun1, heard.tag2 = at, w1 and addr(w1), t2
+    local ty1, ty2 = C.p1:call("get_EquipWeaponType"), gun.ty
+    if h1 and h2 and size(h2) > 0 then mirror(h1, h2, ty1, ty2) end
+    if t1 and t2 then mirror(t1, t2, ty1, ty2) end
+    if w2 and h2 and size(h2) > 0 and heard.seen ~= addr(w2) then
+        heard.seen, heard.way, heard.tries, heard.pick, heard.good, heard.bad, heard.mute = addr(w2), nil, 0, nil, 0, 0, nil
+        if not heard.shown then
+            heard.shown = true
+            describe("disparo del jugador 1", h1)
+            describe("arma del jugador 1", t1)
+        end
+        describe("arma del jugador 2", t2)
+        local _, a = conditions(h1) local _, b = conditions(h2) local _, c = conditions(t1) local _, d = conditions(t2)
+        log.info("condiciones, cuerpo: " .. a .. " // " .. b)
+        log.info("condiciones, arma: " .. c .. " // " .. d)
+        log.info(string.format("pieza del jugador 2: %d grupos (el jugador 1 tiene %d), lista %s", size(h2), size(h1), tostring(h2:get_field("IsReady"))))
+    end
+end
+local function learn()                          -- 4 cuadros despues de un tiro del jugador 1: que sono y que etiquetas hubo
+    local f, keys, d = heard.fired, {}, {}
+    if not f or C.n < f + 4 then return end
+    heard.fired = nil
+    heard.shots1 = heard.shots1 + 1
+    for _, e in ipairs(heard.log) do
+        if e.who == 1 and e.n >= f - 1 and not keys[e.key] then
+            keys[e.key] = true
+            d[#d + 1] = e.key
+            local k = heard.know[e.key] or { hits = 0, e = e, seen = heard.total[e.key] or 0 }
+            k.hits, heard.know[e.key] = k.hits + 1, k
+        end
+    end
+    if heard.way == 3 and not heard.again then heard.again, heard.way = true, nil end     -- ya hay de donde copiar
+    if heard.shots1 <= 4 then log.info("tiro " .. heard.shots1 .. " del jugador 1: " .. (#d > 0 and table.concat(d, ", ") or "no se vio ningun sonido")) end
+end
+local function known(kind)                      -- lo que acompana a casi todos los tiros del jugador 1 y casi nunca aparece solo
+    local t = {}
+    for key, k in pairs(heard.know) do
+        local extra = (heard.total[key] or 0) - k.seen + 1
+        if k.e[kind] and k.e.where ~= "cuerpo" and k.hits >= heard.shots1 * 0.6 and k.hits >= extra * 0.5 then t[#t + 1] = k.e end
+    end
+    table.sort(t, function(a, b) return a.n < b.n or a.n == b.n and a.key < b.key end)
+    return t
+end
+local function box2() local w = mine() return w and obj(w:call("get_ContainerApp")) end
+local function picked()                         -- ultimo recurso: un sonido de disparo que exista en el arma
+    if heard.pick == nil then
+        heard.pick = false
+        local b = box2()
+        for _, o in ipairs({ heard.tag2 or false, heard.hand or false }) do
+            rows(o or nil, function(_, t)
+                local n = text(t:call("get_TriggerName"))
+                if not heard.pick and b and looks_shot(n) and b:call("exists(System.String)", n) == true then heard.pick = n end
+            end)
+        end
+        log.info("sonido elegido de la tabla: " .. tostring(heard.pick))
+    end
+    return heard.pick
+end
+local PLAY = {
+    function()
+        local done = {}
+        for _, e in ipairs(known("g")) do
+            local o = e.where == "mano" and heard.hand or e.where == "arma" and heard.tag2 or nil
+            if o then
+                if o:call("getTagHash", e.g) ~= e.from then o:call("updateTag", e.g, e.from) end
+                o:call(SHOT, heard.names[e.g], heard.names[e.name], e.g, e.name)
+                done[#done + 1] = e.key
+            end
+        end
+        return done
+    end,
+    function()
+        local done, b = {}, box2()
+        for _, e in ipairs(known("id")) do
+            if b and e.where == "arma" and b:call("exists(System.UInt32)", e.id) == true then b:call("trigger(System.UInt32)", e.id) done[#done + 1] = e.key end
+        end
+        return done
+    end,
+    function()
+        local n, b = picked(), box2()
+        if n and b then b:call("trigger(System.String)", n) return { n } end
+        return {}
+    end,
+}
+local function since(n, where, kind)            -- cuanto hubo del jugador 2 desde ese cuadro
+    local k, d = 0, {}
+    for _, e in ipairs(heard.log) do
+        if e.who == 2 and e.n >= n and e[kind] and (not where or e.where == where) then k = k + 1 d[#d + 1] = e.key end
+    end
+    return k, d
+end
+local function natural(n)                       -- si al tiro del jugador 2 le llego lo mismo que a los del jugador 1
+    local want = known("g")
+    if #want == 0 then return since(n, "arma", "id") > 0 end
+    for _, w in ipairs(want) do
+        local ok = false
+        for _, e in ipairs(heard.log) do ok = ok or e.who == 2 and e.n >= n and e.key == w.key end
+        if not ok then return false end
+    end
+    return since(n, "arma", "id") > 0 or not heard.works
+end
+local function play()
+    local way = heard.way or 1
+    while way <= #PLAY do
+        heard.own = true
+        local ok, d = pcall(PLAY[way])
+        heard.own = nil
+        if not ok then log.info("ERROR ruido: " .. tostring(d)) d = {} end
+        if #d > 0 then
+            heard.way, heard.asked = way, C.n
+            if heard.said ~= way then heard.said = way log.info("ruido del tiro con " .. WAY[way] .. ": " .. table.concat(d, ", ")) end
+            return
+        end
+        way = way + 1
+    end
+end
+local function bang()                           -- cada cuadro
+    if not C.p2 or not gun.ok then return end
+    learn()
+    if heard.shots1 > 0 and not heard.works and #known("id") > 0 then heard.works = true end      -- los avisos de sonido andan
+    if heard.asked and C.n >= heard.asked + 3 then                     -- el pedido, sono?
+        local _, d = since(heard.asked, "arma", "id")
+        local new = false
+        for _, k in ipairs(d) do new = new or not heard.ids[k] end
+        heard.asked, heard.tries = nil, new and 0 or (heard.tries or 0) + 1
+        if heard.logs < 8 then heard.logs = heard.logs + 1 log.info("ruido del tiro: despues de pedirlo sono " .. (#d > 0 and table.concat(d, ", ") or "nada")) end
+        if heard.works and heard.tries >= 3 and (heard.way or 1) < #PLAY then heard.way, heard.tries = (heard.way or 1) + 1, 0 end
+    end
+    if gun.shots > heard.last then
+        heard.last = gun.shots
+        if heard.mute then play() elseif not heard.wait then heard.wait = C.n end
+    end
+    if heard.wait and C.n >= heard.wait + 4 then
+        local n, ok = heard.wait - 1, natural(heard.wait - 1)
+        heard.wait = nil
+        local _, a = since(n, nil, "g") local _, b = since(n, nil, "id")
+        if (heard.told or 0) < 6 then
+            heard.told = (heard.told or 0) + 1
+            log.info(string.format("tiro del jugador 2, %s: %s", ok and "suena solo" or "falta el ruido", table.concat(a, ", ") .. " / " .. table.concat(b, ", ")))
+        end
+        if ok then heard.good, heard.bad = (heard.good or 0) + 1, 0
+        else
+            for _, k in ipairs(b) do heard.ids[k] = true end
+            heard.bad = (heard.bad or 0) + 1
+            if heard.shots1 > 0 or heard.bad >= 6 then heard.mute = heard.bad >= 2 play() end
+        end
+    end
+end
+
 ---------------------------------------------------------------- cada cuadro
 local ready = 0
 local function busy()                           -- escenas y momentos en que la pantalla tiene que ser una sola
@@ -1198,6 +1474,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
             log.info("el jugador 2 ya no esta")
             C.p2, C.ctrl, C.ord, C.tr2, C.ord_addr = nil, nil, nil, nil, nil
             voice.seq, voice.fsm = nil, nil
+            heard.at, heard.gun1, heard.hand, heard.tag2, heard.seen, heard.made, heard.wait, heard.asked, heard.mute, heard.last = {}, nil, nil, nil, nil, nil, nil, nil, nil, 0
             spawn = { stage = "elegir", t = 0 }
             C.warned, C.armed, C.left, C.auto_set = nil, nil, nil, nil
             gun = { t = 0, k = 0, shots = 0 }
@@ -1224,12 +1501,13 @@ re.on_application_entry("LateUpdateBehavior", function()
     try("oido", listen)
     if C.p2 and C.p1 and ready >= 16 then
         if C.n % 60 == 0 then try("pies", feet) end
-        if C.n % 60 == 30 then try("sonido", voices) end
+        if C.n % 60 == 30 then try("sonido", voices) try("ruido", ears_on) end
+        try("ruido del tiro", bang)
         try("medir pies", measure_feet)
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 12. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 13. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))
