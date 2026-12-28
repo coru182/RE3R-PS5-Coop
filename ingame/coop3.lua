@@ -722,6 +722,7 @@ local function control()
     end
     local down = b & ~prev
     prev = b
+    try("soltarse", C.struggle, down)
     if b ~= 0 and b ~= C.b_seen then C.b_seen = b C.nb = (C.nb or 0) + 1 if C.nb < 40 then log.info("boton del jugador 2: " .. b) end end
     local dt = min(0.05, max(0.005, os.clock() - (C.t or os.clock())))
     C.t = os.clock()
@@ -1744,7 +1745,8 @@ local function life_step()                      -- cada cuadro
     local loss = max(life.hit, life.base - h:call("get_CurrentHitPoint"))
     life.hit = 0
     local grab = C.p2:call("get_IsJackFromEnemy") == true
-    if grab then life.grab = life.grab or C.n
+    if C.down then life.grab = nil          -- lo que pasa mientras esta caido no se le cobra al levantarse
+    elseif grab then life.grab = life.grab or max(C.n, life.safe)
     elseif life.grab then
         if C.n - life.grab > 90 and (life.last or -1) < life.grab and loss <= 0 then loss = floor(life.full / 6) told_life("agarre sin aviso de dano: le saco " .. loss) end
         life.grab = nil
@@ -1781,9 +1783,36 @@ local function life_step()                      -- cada cuadro
     life.base = C.down and min(FALL_HP, life.full) or life.full
     if h:call("get_CurrentHitPoint") ~= life.base then h:call("set_CurrentHitPoint", life.base) end
 end
+---------------------------------------------------------------- soltarse
+-- El juego no le da al acompanante forma de soltarse. Con X varias veces se pide el mismo rechazo que usa el jugador, que
+-- empuja al enemigo. Despues, y mientras esta caido, nadie lo puede agarrar por un rato.
+do
+    local NEED, FIRST, FREE = 8, 30, 120        -- veces que hay que apretar, cuadros minimos de agarre y cuadros sin otro agarre
+    local X = 32 | 131072                       -- via.hid.GamePadButton RDown y Decide
+    local f = { quiet = 0, logs = 0 }
+    function C.struggle(down)                   -- cada cuadro, con los botones recien apretados
+        local j = obj(C.p2:call("get_JackDominator"))
+        if not j then C.fight = nil return end
+        local on = C.p2:call("get_IsJackFromEnemy") == true
+        if on and not C.down then
+            f.t, f.n = f.t or C.n, (f.n or 0) + (down & X ~= 0 and 1 or 0)
+            C.fight = min(1, f.n / NEED)
+            if f.n >= NEED and C.n - f.t >= FIRST and C.n >= (f.again or 0) then
+                f.again, f.quiet, life.safe = C.n + 30, C.n + FREE, max(life.safe or 0, C.n + FREE)
+                f.logs = f.logs + 1
+                if f.logs <= 15 then log.info(string.format("el jugador 2 se suelta a los %d cuadros", C.n - f.t)) end
+                j:call("rejectSelf")
+            end
+        else f.t, f.n, f.again, C.fight = nil, nil, nil, nil end
+        local quiet = C.down ~= nil or C.n < max(f.quiet, life.safe or 0)
+        if quiet and not on then j:call("set_ForbitJack", true) f.set = true
+        elseif f.set and not quiet then j:call("set_ForbitJack", false) f.set = nil end
+    end
+end
+
 -- Lo que se ve encima del juego: abajo a la izquierda de cada mitad, el nombre y una barra fina que se apaga si no pasa nada.
 local hud = {}
-do                                              -- aparte: Lua admite 200 locales por bloque
+local function hud_setup()       -- en una funcion aparte: Lua admite 200 locales por funcion
     local bars = { {}, {} }
     local WHITE, AMBER, RED = 0xE0E0E0, 0x3CB4E6, 0x3838D8     -- azul, verde, rojo
     local function tone(c, a) return floor(max(0, min(1, a)) * 255) << 24 | c end
@@ -1814,16 +1843,29 @@ do                                              -- aparte: Lua admite 200 locale
         gauge(x, 1024, 220, 6, k, c, b.a)
         if b.trail > k then draw.filled_rect(x + 220 * k, 1024, 220 * (min(1, b.trail) - k), 6, tone(RED, b.a * 0.7)) end
     end
+    local function edge(c, a)                   -- borde de color en la mitad del jugador 2, que se pierde hacia adentro
+        for i = 0, 7 do
+            local d, t = i * 12, tone(c, a * (1 - i / 8) ^ 2)
+            draw.filled_rect(960 + d, d, 960 - 2 * d, 12, t) draw.filled_rect(960 + d, 1068 - d, 960 - 2 * d, 12, t)
+            draw.filled_rect(960 + d, d + 12, 12, 1056 - 2 * d, t) draw.filled_rect(1908 - d, d + 12, 12, 1056 - 2 * d, t)
+        end
+    end
     local function life_draw(name1, name2)
         if not life.now or not C.p2 or C.menu then return end
         local h1 = obj(C.p1 and C.p1:call("get_HitPointController"))
         local full1 = h1 and h1:call("get_DefaultHitPoint") or 0
         if full1 > 0 then plate(1, 48, name1, h1:call("get_CurrentHitPoint") / full1) end
         plate(2, 1008, name2, life.now / life.full)
-        if bars[2].hurt > 0 then draw.filled_rect(960, 0, 960, 1080, tone(0x101090, bars[2].hurt * 0.25)) end
+        if bars[2].hurt > 0 then edge(0x1818B0, bars[2].hurt * 0.5) end
+        if C.fight then
+            for i = 0, 2 do draw.outline_circle(1440, 760, 32 - i, tone(WHITE, 0.9)) end
+            words("X", 1440, 742, WHITE, 1, 36, true)
+            gauge(1380, 812, 120, 6, C.fight, WHITE, 1)
+        end
         if not C.down then return end
         local k = life.raise / RAISE
-        draw.filled_rect(960, 0, 960, 1080, tone(0x080830, 0.45))
+        draw.filled_rect(960, 0, 960, 1080, tone(0, 0.3))
+        edge(0x1818B0, 0.4)
         words("FUERA DE COMBATE", 1440, 470, RED, 1, 44, true)
         words(k > 0 and name1 .. " te levanta" or name1 .. " tiene que venir a tu lado", 1440, 530, WHITE, 0.9, 26, true)
         gauge(1290, 578, 300, 6, k, WHITE, 1)
@@ -1840,6 +1882,7 @@ do                                              -- aparte: Lua admite 200 locale
     end
     hud.life, hud.cross, hud.words, hud.AMBER, hud.WHITE = life_draw, cross, words, AMBER, WHITE
 end
+hud_setup()
 
 ---------------------------------------------------------------- cada cuadro
 local ready = 0
@@ -1863,6 +1906,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
             heard.at, heard.gun1, heard.hand, heard.tag2, heard.seen, heard.made, heard.wait, heard.asked, heard.mute, heard.last = {}, nil, nil, nil, nil, nil, nil, nil, nil, 0
             hunt.g1, hunt.list, hunt.held = nil, {}, nil
             life.me, life.hp_addr, life.now, C.down = nil, nil, nil, nil
+            C.fight = nil
             spawn = { stage = "elegir", t = 0 }
             C.warned, C.armed, C.left, C.auto_set = nil, nil, nil, nil
             gun = { t = 0, k = 0, shots = 0 }
@@ -1899,7 +1943,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 18. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 19. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))
