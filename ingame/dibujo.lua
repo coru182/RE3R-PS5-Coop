@@ -7,9 +7,9 @@ local UI = { ready = false, note = nil }
 __dibujo = UI
 
 ---------------------------------------------------------------- lo pedido en este cuadro
-local function blank() return { r = {}, c = {}, t = {}, k = {} } end   -- k: el orden en que se pidieron, de abajo hacia arriba
+local function blank() return { r = {}, c = {}, t = {}, i = {}, k = {} } end   -- k: el orden en que se pidieron, de abajo hacia arriba
 local cur = blank()
-local LIM = { r = 900, c = 160, t = 260 }
+local LIM = { r = 900, c = 160, t = 260, i = 40 }
 local function add(k, v) local l = cur[k] if #l < LIM[k] then l[#l + 1] = v cur.k[#cur.k + 1] = k end end
 local function rect(x, y, w, h, col)
     if w < 0 then x, w = x + w, -w end
@@ -57,6 +57,10 @@ local d = draw
 -- elipse o arco: radios de afuera, parte hueca (0 a 1), y desde donde y cuanto gira, en grados, a favor del reloj desde la derecha
 d.ellipse = function(x, y, rx, ry, col, inner, from, span)
     if rx > 0 and ry > 0 and (span or 360) > 0 and col >> 24 ~= 0 then add("c", { x - rx, y - ry, 2 * rx, 2 * ry, col & 0xFFFFFFFF, inner or 0, from or 0, min(360, span or 360) }) end
+end
+-- dibujo de un objeto (kind 1) o de un arma (kind 2), con la lamina de iconos del propio juego
+d.icon = function(kind, id, x, y, w, h, col)
+    if col >> 24 ~= 0 and UI.icons ~= false then add("i", { x, y, w, h, col & 0xFFFFFFFF, kind, id }) end
 end
 d.world_to_screen = nil                                  -- el mod trae la suya
 d.filled_rect = rect
@@ -135,7 +139,7 @@ local function M(t, n)                                   -- metodo de un tipo, b
     if not m then m = sdk.find_type_definition(t):get_method(n) T[k] = m end
     return m
 end
-local KIND = { r = "via.gui.Rect", c = "via.gui.Circle", t = "via.gui.Text" }
+local KIND = { r = "via.gui.Rect", c = "via.gui.Circle", t = "via.gui.Text", i = "via.gui.Texture" }
 local vsize, vcol, varc
 local function set_size(t, o, n, w, h) vsize:set_field("w", w + 0.0) vsize:set_field("h", h + 0.0) M(t, n):call(o, vsize) end
 local function set_color(t, o, c) vcol:set_field("rgba", c) M(t, "set_Color"):call(o, vcol) end
@@ -149,11 +153,41 @@ local function name_ptr(k, i)
     if not v then v = sdk.create_managed_string(s):add_ref() names[s] = v end
     return v:get_address() + 0x14
 end
+local function master() return sdk.get_managed_singleton("offline.gui.GUIMaster") end
+-- La lamina: la que ya usa el cartel de objeto levantado del juego; si no esta cargado, la que guarda GUIMaster.
+local function find_sheet()
+    local sm = sdk.get_native_singleton("via.SceneManager")
+    local sc = sm and sdk.call_native_func(sm, sdk.find_type_definition("via.SceneManager"), "get_CurrentScene")
+    local all = sc and sc:call("findComponents(System.Type)", sdk.typeof("offline.gui.EsGetItemInfoBehavior"))
+    for _, c in ipairs(all and all:get_elements() or {}) do
+        local t = c:get_field("TextureItemIcon")
+        local h = t and t:call("get_UVSequence")
+        if h then
+            local z = t:call("get_Size")
+            return h, string.format("cartel de objeto, medida %s x %s", tostring(z and z:get_field("w")), tostring(z and z:get_field("h")))
+        end
+    end
+    local g = master()
+    return g and g:get_field("ItemIconUVSequence"), "GUIMaster"
+end
+local function sheet(o)                                  -- se pone antes de colgar el elemento: sin ella no hay nada que mostrar
+    local ok, h, from = pcall(find_sheet)
+    if not ok or not h then
+        UI.icons, UI.again = false, UI.now + 300         -- mientras tanto van los nombres
+        if not UI.nosheet then UI.nosheet = true log.info("[dibujo] sin lamina de iconos: " .. tostring(ok and "no esta" or h)) end
+        return false
+    end
+    if not UI.sheet then UI.sheet = from log.info("[dibujo] lamina de iconos: " .. from) end
+    M("via.gui.Texture", "set_AssetType"):call(o, 0)
+    M("via.gui.Texture", "set_UVSequence"):call(o, h)
+    return true
+end
 local function make(host, k)
     local t = KIND[k]
     local o = sdk.create_instance(t)
     if not o then return nil end
     o = o:add_ref()
+    if k == "i" and not sheet(o) then o:release() return nil end
     host.made = (host.made or 0) + 1
     -- Nace con un puntero a una cadena vacia fija (no es cero), asi que se pisa siempre.
     -- El bit 0x40 de +0x50 dice "el nombre es mio, liberalo": este no lo es, se apaga.
@@ -189,7 +223,7 @@ local function make(host, k)
         o:call("set_GlowEnable", false) o:call("set_ShadowEnable", false)
         set_size(t, o, "set_RegionSize", 1900, 200)
     elseif k == "c" then o:call("set_Subdiv", 64) end
-    return { o = o, t = t, on = true }
+    return { o = o, t = k == "i" and KIND.r or t, on = true }     -- Texture hereda de Rect posicion, tamano y color
 end
 local function put(host, k, e, v)
     local o, t, sx, sy = e.o, e.t, host.sx, host.sy
@@ -206,6 +240,16 @@ local function put(host, k, e, v)
         local w, h = v[3] * sx, v[4] * sy
         if e.w ~= w or e.h ~= h then set_size(t, o, "set_Size", w, h) e.w, e.h = w, h end
         if e.col ~= v[5] then set_color(t, o, v[5]) e.col = v[5] end
+        if k == "i" and (e.kind ~= v[6] or e.id ~= v[7]) then
+            local g = master()
+            if g and v[6] == 1 then g:call("setItemIconTexture", o, v[7]) elseif g then g:call("setWeaponIconTexture", o, v[7], 0) end
+            e.kind, e.id = v[6], v[7]
+            UI.shown_icons = (UI.shown_icons or 0) + 1
+            if UI.shown_icons <= 24 then
+                log.info(string.format("[dibujo] icono de %s %d: serie %s, dibujo %s, hoja %s", v[6] == 1 and "objeto" or "arma", v[7],
+                    tostring(o:call("get_UVSequenceNo")), tostring(o:call("get_UVPatternNo")), tostring(o:call("get_UVSequence") ~= nil)))
+            end
+        end
         if k == "c" and e.inner ~= v[6] then M(t, "set_InnerRatio"):call(o, v[6] + 0.0) e.inner = v[6] end
         if k == "c" and (e.from or 0) ~= (v[7] or 0) then M(t, "set_ArcStart"):call(o, (v[7] or 0) + 0.0) e.from = v[7] or 0 end
         if k == "c" and (e.span or 360) ~= (v[8] or 360) then
@@ -261,7 +305,7 @@ local function build(i, out)
     gui:call("set_Segment", M(GUI, "get_Segment"):call(sgui) or 0)
     gui:call("set_RenderOutputID", out)
     gui:call("set_Asset", M(GUI, "get_Asset"):call(sgui))
-    return { go = go, gui = gui, r = {}, c = {}, t = {}, src = UI.donor, age = 0 }
+    return { go = go, gui = gui, r = {}, c = {}, t = {}, i = {}, src = UI.donor, age = 0 }
 end
 local function prepare(h)                                -- cuando cargo: esconde lo que traia y queda la vista vacia
     if h.view then return true end
@@ -288,7 +332,7 @@ local function flush(list)
     for _, h in ipairs(hosts) do
         if h.use and h.view then
             local budget = 60                                -- elementos nuevos por cuadro
-            local at, used, show, shown, full = { r = 0, c = 0, t = 0 }, { r = 0, c = 0, t = 0 }, {}, 0, {}
+            local at, used, show, shown, full = { r = 0, c = 0, t = 0, i = 0 }, { r = 0, c = 0, t = 0, i = 0 }, {}, 0, {}
             local prev = 0
             for _, k in ipairs(list.k) do
                 at[k] = at[k] + 1
@@ -299,7 +343,7 @@ local function flush(list)
                     if not e and budget > 0 then
                         budget = budget - 1
                         e = make(h, k)
-                        if not e and not UI.bad then UI.bad = true log.info("[dibujo] no pude crear " .. KIND[k]) end
+                        if not e and k ~= "i" and not UI.bad then UI.bad = true log.info("[dibujo] no pude crear " .. KIND[k]) end
                         pool[m] = e
                     end
                     if e then
@@ -370,6 +414,8 @@ end
 local broken = 0
 re.on_frame(function()
     n = n + 1
+    UI.now = n
+    if UI.icons == false and n >= (UI.again or 0) then UI.icons = nil end
     local list = cur
     cur = blank()
     size, sizes = 16, {}
@@ -381,7 +427,8 @@ re.on_frame(function()
     end
     if #list.k == 0 and not hosts[1] and not UI.play then return end
     local ok, e = pcall(function()
-        if n % 5 == 0 or not UI.ready then UI.ready = layers() end
+        local half = __coop and __coop.view
+        if n % 5 == 0 or not UI.ready or UI.half ~= half then UI.half, UI.ready = half, layers() end
         if not UI.ready then wait = n + 30 return end
         flush(list)
     end)

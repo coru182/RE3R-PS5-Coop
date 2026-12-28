@@ -2121,6 +2121,29 @@ local function hud_setup()       -- en una funcion aparte: Lua admite 200 locale
         draw.text("X", x - imgui.calc_text_size("X").x * 0.75, y - 0.555 * px, tone(0xD8D8DC, a), 1.5)
         imgui.pop_font_size()
     end
+    local function ring(x, y, k, a)             -- el circulo, con el mismo boton
+        local h = 27 * k
+        draw.ellipse(x, y, h, h, tone(0x484848, a * 0.7))
+        draw.ellipse(x, y, h, h, tone(0xD8D8DC, a * 0.95), 1 - 2 / h)
+        draw.ellipse(x, y, h * 0.56, h * 0.56, tone(0xD8D8DC, a), 1 - 3.4 / h)
+    end
+    local function square(x, y, k, a)           -- y el cuadrado
+        local h, q = 27 * k, 12 * k
+        draw.ellipse(x, y, h, h, tone(0x484848, a * 0.7))
+        draw.ellipse(x, y, h, h, tone(0xD8D8DC, a * 0.95), 1 - 2 / h)
+        local c = tone(0xD8D8DC, a)
+        draw.filled_rect(x - q, y - q, 2 * q, 1.8, c) draw.filled_rect(x - q, y + q - 1.8, 2 * q, 1.8, c)
+        draw.filled_rect(x - q, y - q + 1.8, 1.8, 2 * q - 3.6, c) draw.filled_rect(x + q - 1.8, y - q + 1.8, 1.8, 2 * q - 3.6, c)
+    end
+    local function mark(s, x, y, c, px, kx)         -- letra sin sombra
+        imgui.push_font_size(px) draw.text(s, x, y, c, kx) imgui.pop_font_size()
+    end
+    local function wide(s, px)
+        imgui.push_font_size(px)
+        local w = imgui.calc_text_size(s).x
+        imgui.pop_font_size()
+        return w
+    end
     local press = { a = 0, v = 0, t = 0 }
     local function mash()
         local p, on = press, C.fight ~= nil
@@ -2139,7 +2162,7 @@ local function hud_setup()       -- en una funcion aparte: Lua admite 200 locale
         local h1 = obj(C.p1 and C.p1:call("get_HitPointController"))
         local full1 = h1 and h1:call("get_DefaultHitPoint") or 0
         if full1 > 0 then plate(1, 48, name1, h1:call("get_CurrentHitPoint") / full1) end
-        plate(2, 1008, name2, life.now / life.full)
+        if not (C.bag and C.bag.open) then plate(2, 1008, name2, life.now / life.full) end
         if bars[2].hurt > 0 then edge(0x1818B0, bars[2].hurt * 0.5) end
         mash()
         if C.note then
@@ -2164,7 +2187,7 @@ local function hud_setup()       -- en una funcion aparte: Lua admite 200 locale
             draw.filled_rect(1439 - o, 524 - o, 2 + 2 * o, 10 + 2 * o, c) draw.filled_rect(1439 - o, 546 - o, 2 + 2 * o, 10 + 2 * o, c)
         end
     end
-    hud.life, hud.cross, hud.words, hud.button, hud.AMBER, hud.WHITE = life_draw, cross, words, button, AMBER, WHITE
+    hud.life, hud.cross, hud.words, hud.button, hud.AMBER, hud.WHITE, hud.RED, hud.ring, hud.wide, hud.tone, hud.mark, hud.square = life_draw, cross, words, button, AMBER, WHITE, RED, ring, wide, tone, mark, square
 end
 hud_setup()
 
@@ -2707,37 +2730,145 @@ C.bag_setup = function()
         told(string.format("el jugador 2 se cura %d, le quedan %d", v, #bag.heal))
         note("CURADO")
     end
+    -- Al jugador 1, si esta al lado: del otro lado, lo que lo cura a el tambien cura a los dos; esto no, por eso se corrige life.heal.
+    local function give(id)
+        if #bag.heal == 0 or not C.p1 then return end
+        local h = C.p1:call("get_HitPointController")
+        local now, full = h:call("get_CurrentHitPoint"), h:call("get_DefaultHitPoint")
+        local a, b = C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
+        local who = C.name1 or "EL JUGADOR 1"
+        if (a.x - b.x) ^ 2 + (a.z - b.z) ^ 2 > 9 or abs(a.y - b.y) > 2 then note(who .. " ESTA LEJOS") return end
+        if now <= 0 or now >= full then note(who .. " NO LO NECESITA") return end
+        for i, q in ipairs(bag.heal) do
+            if q.id == id then
+                table.remove(bag.heal, i)
+                local to = floor(min(full, now + q.v))
+                h:call("set_CurrentHitPoint", to)
+                life.heal = to
+                note("CURASTE A " .. who)
+                told(string.format("el jugador 2 cura al 1: de %d a %d, le quedan %d", now, to, #bag.heal))
+                return
+            end
+        end
+    end
+    ------------------------------------------------ lo que tiene se conserva
+    -- Lo que levanta desaparece del mundo y eso queda en la partida, asi que sus cosas tienen que durar tambien. Se escriben
+    -- cuando cambian; el archivo lo guarda el programa de afuera, sin frenar el juego.
+    local FILE = "player2.json"
+    local function pack()
+        local o = { version = 1, left = {}, mag = {}, first = {}, heal = {} }
+        for id, n in pairs(bag.left) do if n > 0 then o.left[#o.left + 1] = { id, floor(n) } end end
+        for ty, n in pairs(bag.mag) do o.mag[#o.mag + 1] = { ty, floor(n), floor(bag.size[ty] or 0) } end
+        for id in pairs(bag.first) do o.first[#o.first + 1] = id end
+        for _, l in ipairs({ o.left, o.mag }) do table.sort(l, function(x, y) return x[1] < y[1] end) end
+        table.sort(o.first)
+        for _, h in ipairs(bag.heal) do o.heal[#o.heal + 1] = { h.id, floor(h.v) } end
+        return o
+    end
+    local function unpack_file()
+        local o = json.load_file(FILE)
+        if type(o) ~= "table" or o.version ~= 1 then return end
+        for _, v in ipairs(o.left) do bag.left[v[1]] = v[2] end
+        for _, v in ipairs(o.mag) do if v[3] > 0 then bag.mag[v[1]], bag.size[v[1]] = min(v[2], v[3]), v[3] end end
+        for _, id in ipairs(o.first) do bag.first[id] = true end
+        for _, v in ipairs(o.heal) do bag.heal[#bag.heal + 1] = { id = v[1], v = v[2] } end
+        bag.kept = json.dump_string(pack())
+        told(string.format("cosas del jugador 2 guardadas de antes: %d armas, %d tipos de bala, %d curas", #o.mag, #o.left, #o.heal))
+    end
+    local ok, why = pcall(unpack_file)
+    if not ok then
+        bag.left, bag.mag, bag.size, bag.first, bag.heal = {}, {}, {}, {}, {}
+        told("no pude leer " .. FILE .. ": " .. tostring(why))
+    end
+    function C.keep()                               -- cada 5 segundos
+        local o = pack()
+        local s = json.dump_string(o)
+        if s ~= bag.kept and json.dump_file(FILE, o) ~= false then bag.kept = s end
+    end
     ------------------------------------------------ inventario
     -- El juego sigue andando mientras esta abierto: se puede caminar, y apuntar lo cierra.
-    local KEYS = B.TRIANGLE | B.UP | B.DOWN | B.LEFT | B.RIGHT | X
+    local KEYS = B.TRIANGLE | B.SQUARE | B.UP | B.DOWN | B.LEFT | B.RIGHT | X
     local function arm_name(ty)
         local ok, s = pcall(function() return single("gamemastering.ItemManager"):call("getWeaponName", ty, 0) end)
         s = ok and s and tostring(s) or ""
         return #s > 0 and #s < 60 and s or "arma " .. ty
     end
-    local function rows()                           -- lo que se puede elegir: armas y curas
+    local COLS, SEEN = 4, 4                         -- casilleros por fila, y filas a la vista
+    local function plain(s)                         -- textos del juego: sin marcas ni saltos de linea
+        return (s:gsub("<[^>]*>", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
+    end
+    local function about(q)                         -- la descripcion que trae el juego
+        local k = (q.arm and "a" or "o") .. q.id
+        bag.about = bag.about or {}
+        if not bag.about[k] then
+            local ok, s = pcall(function() return single("gamemastering.ItemManager"):call(q.arm and "getWeaponDetail" or "getItemDetail", q.id, 0) end)
+            bag.about[k] = ok and s and plain(tostring(s)) or ""
+            if not ok then told("sin descripcion de " .. k .. ": " .. tostring(s)) end
+        end
+        return bag.about[k]
+    end
+    local function big(q)                           -- lo que en el inventario del juego ocupa dos casilleros tiene el dibujo el doble de ancho
+        local k = (q.arm and "a" or "o") .. q.id
+        bag.big = bag.big or {}
+        if bag.big[k] == nil then
+            local ok, v = pcall(function()
+                local t = sdk.find_type_definition(N .. "gamemastering.InventoryManager")
+                if q.arm then return t:get_method("isFatWeapon"):call(nil, q.id, 0) end
+                return t:get_method("isFatItem"):call(nil, q.id)
+            end)
+            bag.big[k] = ok and v == true
+        end
+        return bag.big[k]
+    end
+    local function rows()                           -- un casillero por arma, por tipo de bala y por tipo de cura
         local out, had = {}, {}
+        bag.names = bag.names or {}
+        local function named(id) bag.names[id] = bag.names[id] or name(id) return bag.names[id] end
         for i, a in ipairs(gun.list or {}) do
             meet(a.w)
-            bag.names = bag.names or {}
-            bag.names[a.w] = bag.names[a.w] or arm_name(a.w)
-            out[#out + 1] = { arm = i, ty = a.w, s = bag.names[a.w], n = floor(bag.mag[a.w]) .. "  |  " .. floor(spare(a.w)) }
+            bag.names["a" .. a.w] = bag.names["a" .. a.w] or arm_name(a.w)
+            local id = kinds(a.w)[1]
+            out[#out + 1] = { arm = i, ty = a.w, id = a.w, s = bag.names["a" .. a.w], n = floor(bag.mag[a.w]), sub = id and named(id) .. " x" .. floor(spare(a.w)) or "" }
+        end
+        for i = 1, #out do
+            for _, id in ipairs(kinds(out[i].ty)) do
+                if had[id] then had[id].sub = had[id].sub .. ", " .. out[i].s
+                elseif (bag.left[id] or 0) > 0 then
+                    had[id] = { ammo = id, id = id, s = named(id), n = floor(bag.left[id]), sub = "Para " .. out[i].s }
+                    out[#out + 1] = had[id]
+                end
+            end
         end
         for _, h in ipairs(bag.heal) do
-            if had[h.id] then had[h.id].k = had[h.id].k + 1 else
-                had[h.id] = { heal = h.id, s = name(h.id), k = 1 }
-                out[#out + 1] = had[h.id]
+            local k = "h" .. h.id
+            if had[k] then had[k].n = had[k].n + 1 else
+                had[k] = { heal = h.id, id = h.id, s = named(h.id), n = 1, sub = "Recupera vida" }
+                out[#out + 1] = had[k]
             end
-            had[h.id].n = "x" .. had[h.id].k
         end
         return out
+    end
+    local function move(down, n)                    -- cruceta por la grilla, dando la vuelta en los bordes
+        local i = bag.open - 1
+        if down & B.LEFT ~= 0 then i = (i - 1) % n
+        elseif down & B.RIGHT ~= 0 then i = (i + 1) % n
+        elseif down & B.DOWN ~= 0 then
+            if i // COLS == (n - 1) // COLS then i = i % COLS else i = min(i + COLS, n - 1) end
+        elseif down & B.UP ~= 0 then
+            if i >= COLS then i = i - COLS else
+                i = (n - 1) // COLS * COLS + i
+                if i >= n then i = i - COLS end
+                i = max(i, 0)
+            end
+        end
+        bag.open = floor(i) + 1
     end
     function C.bag_keys(b, down)                    -- cada cuadro; lo que se usa aca no le llega al resto
         C.keys_down = nil
         if bag.open and (C.menu or C.down or b & B.L2 ~= 0 or C.p2:call("get_IsJack") == true) then bag.open = nil end
         if not bag.open then
             if down & B.TRIANGLE ~= 0 and b & B.L2 == 0 and not C.menu and not C.down and gun.list and C.p2:call("get_IsJack") ~= true then
-                bag.open, bag.rows = 1, rows()
+                bag.open, bag.rows, bag.fade = 1, rows(), 0
                 for i, q in ipairs(bag.rows) do if q.ty == gun.ty then bag.open = i end end
             end
             C.keys_down = down & ~B.TRIANGLE
@@ -2745,51 +2876,149 @@ C.bag_setup = function()
         end
         local n = #bag.rows
         if down & (B.TRIANGLE | 128) ~= 0 then bag.open = nil
-        elseif down & B.UP ~= 0 then bag.open = (bag.open - 2) % n + 1
-        elseif down & B.DOWN ~= 0 then bag.open = bag.open % n + 1
+        elseif down & (B.UP | B.DOWN | B.LEFT | B.RIGHT) ~= 0 then move(down, n)
         elseif down & X ~= 0 then
             local q = bag.rows[bag.open]
             if q.arm and q.ty ~= gun.ty and not C.loading then C.pick(q.arm)
             elseif q.heal then drink(q.heal) end
-        end
+        elseif down & B.SQUARE ~= 0 and bag.rows[bag.open].heal then give(bag.rows[bag.open].heal) end
         C.keys_down = down & ~KEYS
         return b & ~KEYS
+    end
+    -- Con el aspecto del inventario del juego: grilla de casilleros, esquina clara en el arma que tiene en la mano, nombre y
+    -- descripcion abajo, y el pulso a la izquierda. Todo dentro de la mitad derecha.
+    local X0, Y0, SIZE, STEP = 1310, 186, 100, 112
+    local GRAY = 0xA8A8A8
+    local function wrap(s, px, most)                -- renglones que entran en ese ancho
+        bag.lines = bag.lines or {}
+        local k = px .. s
+        if bag.lines[k] then return bag.lines[k] end
+        local out, line = {}, ""
+        for word in s:gmatch("%S+") do
+            local try = line == "" and word or line .. " " .. word
+            if line ~= "" and hud.wide(try, px) > most then out[#out + 1] = line line = word else line = try end
+        end
+        if line ~= "" then out[#out + 1] = line end
+        bag.lines[k] = out
+        return out
+    end
+    local function rule(x, y, w, a)                 -- linea fina que se pierde en las puntas
+        for i = 0, 7 do
+            local e = w / 24
+            draw.filled_rect(x + i * e, y, e, 1.5, hud.tone(GRAY, a * (i + 1) / 9))
+            draw.filled_rect(x + w - (i + 1) * e, y, e, 1.5, hud.tone(GRAY, a * (i + 1) / 9))
+        end
+        draw.filled_rect(x + w / 3, y, w / 3, 1.5, hud.tone(GRAY, a))
+    end
+    local function cell(x, y, q, here, a)
+        local S = SIZE
+        draw.filled_rect(x, y, S, S, hud.tone(q and 0x262626 or 0x0C0C0C, a * (q and 0.86 or 0.7)))
+        if q then
+            for i = 0, 4 do                         -- luz suave desde arriba; el elegido, mucho mas claro
+                draw.filled_rect(x, y + i * S / 5, S, S / 5, hud.tone(0xD0D0D0, a * (here and 0.42 - i * 0.06 or 0.07 - i * 0.012)))
+            end
+        end
+        local edge = hud.tone(here and 0xF0F0F0 or GRAY, a * (here and 0.95 or q and 0.6 or 0.3))
+        draw.filled_rect(x, y, S, 1.5, edge) draw.filled_rect(x, y + S - 1.5, S, 1.5, edge)
+        draw.filled_rect(x, y + 1.5, 1.5, S - 3, edge) draw.filled_rect(x + S - 1.5, y + 1.5, 1.5, S - 3, edge)
+        if not q then
+            hud.mark("X", x + 14, y + 4, hud.tone(0x8C8C8C, a * 0.4), 76, 1.42)
+            draw.filled_rect(x + 9, y + S - 11, S - 18, 3, hud.tone(0x8C8C8C, a * 0.4))
+            return
+        end
+        if q.ty and q.ty == gun.ty then             -- en la mano: esquina clara con la E
+            for i = 0, 17 do draw.filled_rect(x + 1.5, y + 1.5 + i * 3, 54 - i * 3, 3, hud.tone(0xC4C8C8, a * 0.75)) end
+        end
+        if __dibujo and __dibujo.icons == false then
+            for i, s in ipairs(wrap(q.s, 16, S - 12)) do if i <= 3 then hud.words(s, x + S / 2, y + 14 + i * 18, hud.WHITE, a, 16, true) end end
+        else
+            local h = big(q) and S / 2 - 3 or S - 6
+            draw.icon(q.arm and 2 or 1, q.id, x + 3, y + (S - h) / 2, S - 6, h, hud.tone(0xFFFFFF, a))
+        end
+        if q.ty and q.ty == gun.ty then hud.mark("E", x + 8, y + 5, hud.tone(0x101010, a), 24) end
+        local s = tostring(q.n)
+        local w = max(34, hud.wide(s, 24) + 14)
+        draw.filled_rect(x + S - 1.5 - w, y + S - 33, w, 31.5, hud.tone(0, a * 0.55))
+        hud.words(s, x + S - 8, y + S - 31, q.n <= 0 and 0x5050E0 or 0xD8D8D8, a, 24, "der")
+        if here then                                -- la flecha, sobre la esquina de abajo
+            local cx, cy = x + 20, y + S - 22
+            draw.filled_quad(cx + 2, cy - 2, cx + 2, cy - 2, cx - 9, cy + 32, cx - 14, cy + 17, hud.tone(0, a * 0.6))
+            draw.filled_quad(cx, cy, cx, cy, cx - 14, cy + 17, cx - 30, cy + 13, hud.tone(0xF2F2F2, a))
+            draw.filled_quad(cx, cy, cx, cy, cx - 9, cy + 30, cx - 14, cy + 17, hud.tone(0xC8C8C8, a))
+        end
+    end
+    local function wave(t)                          -- un latido, de 0 a 1
+        local function bump(c, w, h) local d = (t - c) / w return h * math.exp(-d * d) end
+        return bump(0.2, 0.05, 0.12) + bump(0.36, 0.014, -0.12) + bump(0.4, 0.016, 1) + bump(0.445, 0.018, -0.62) + bump(0.64, 0.07, 0.2)
+    end
+    local function pulse(a)                         -- el estado, como en el inventario del juego: a la izquierda y del color de la vida
+        local k = life.now / life.full
+        local c, s, speed = 0x3CC86E, "FINE", 5
+        if k <= 0.3 then c, s, speed = 0x3030D8, "DANGER", 9 elseif k <= 0.6 then c, s, speed = 0x30B4E0, "CAUTION", 7 end
+        local x, y, w, h = 960, 724, 326, 148
+        draw.filled_rect(x, y - 14, w, h + 28, hud.tone(0, a * 0.45))
+        for i = 0, 12 do
+            local e = (i == 0 or i == 12) and 0.75 or 0.2
+            draw.filled_rect(x, y + i * h / 12, w, i % 12 == 0 and 2 or 5, hud.tone(c, a * e))
+        end
+        -- el escudo de su grupo: ocho gajos, uno rojo y uno claro
+        for i = 0, 7 do draw.ellipse(x + 232, y + 74, 38, 38, hud.tone(i % 2 == 0 and 0x2828B0 or 0xC8C8C8, a * 0.42), 0, i * 45 - 90, 43) end
+        bag.beat = ((bag.beat or 0) + speed) % (w + 150)
+        local mid, tall, dx = y + 94, 74, 2
+        local last
+        for px = 0, w - dx, dx do
+            local v = mid - wave(px / 170 % 1) * tall
+            local gone = bag.beat - px              -- cuanto hace que paso la punta
+            if gone < 0 then gone = gone + w + 150 end
+            local b = max(0, 1 - gone / 300)
+            if b > 0.02 and last then
+                local t = min(v, last) - 1.5
+                draw.filled_rect(x + px, t, dx, max(3, abs(v - last) + 3), hud.tone(c, a * b))
+            end
+            last = v
+        end
+        hud.words(s, x + 48, y + h - 38, c, a, 30)
+        hud.words(C.name2 or "", x + 48, y - 48, hud.WHITE, a * 0.9, 26)
     end
     local function panel()
         bag.rows = rows()
         local list, n = bag.rows, #bag.rows
-        bag.open = min(bag.open, n)
-        local ammo, had = {}, {}
-        for _, a in ipairs(gun.list) do
-            for _, id in ipairs(kinds(a.w)) do
-                if not had[id] and (bag.left[id] or 0) > 0 then had[id] = true ammo[#ammo + 1] = { s = name(id), n = "x" .. floor(bag.left[id]) } end
+        bag.open = max(1, min(bag.open, n))
+        bag.fade = min(1, (bag.fade or 1) + 0.125)
+        local a = bag.fade
+        local total = max(3, (n + COLS - 1) // COLS)
+        local row = (bag.open - 1) // COLS
+        bag.top = max(0, min(bag.top or 0, total - SEEN))
+        if row < bag.top then bag.top = row elseif row >= bag.top + SEEN then bag.top = row - SEEN + 1 end
+        draw.filled_rect(960, 0, 960, 1080, hud.tone(0x080808, a * 0.74))
+        local wide = COLS * STEP - STEP + SIZE
+        hud.words("INVENTARIO", X0 + wide / 2, 96, hud.WHITE, a, 34, true)
+        rule(X0 - 12, 158, wide + 24, a * 0.9)
+        for r = 0, min(total, SEEN) - 1 do
+            for c = 0, COLS - 1 do
+                local i = (bag.top + r) * COLS + c + 1
+                if i ~= bag.open then cell(X0 + c * STEP, Y0 + r * STEP, list[i], false, a) end
             end
         end
-        local x, r, step = 1150, 1730, 38
-        local h = 140 + (n + #ammo + 1) * step
-        local y = max(60, 500 - h / 2)
-        draw.filled_rect(x - 30, y, r - x + 60, h, 0xC8000000)
-        draw.filled_rect(x - 30, y, r - x + 60, 3, 0xFFE0E0E0)
-        hud.words("INVENTARIO", x, y + 18, hud.WHITE, 1, 30)
-        y = y + 70
-        for i, q in ipairs(list) do
-            if i == bag.open then draw.filled_rect(x - 14, y - 4, r - x + 28, step - 4, 0x50E0E0E0) end
-            local c = q.ty and bag.mag[q.ty] + spare(q.ty) <= 0 and hud.AMBER or hud.WHITE
-            hud.words(q.s .. (q.ty == gun.ty and "  (EN MANO)" or ""), x, y, c, 1, 24)
-            hud.words(q.n, r, y, c, 1, 24, "der")
-            y = y + step
+        cell(X0 + (bag.open - 1) % COLS * STEP, Y0 + (row - bag.top) * STEP, list[bag.open], true, a)    -- al final, para que la flecha quede arriba
+        if total > SEEN then                        -- hay mas filas de las que entran
+            local h = SEEN * STEP - STEP + SIZE
+            draw.filled_rect(X0 + wide + 12, Y0, 4, h, hud.tone(GRAY, a * 0.25))
+            draw.filled_rect(X0 + wide + 12, Y0 + h * bag.top / total, 4, h * SEEN / total, hud.tone(0xE0E0E0, a * 0.8))
         end
-        if #ammo > 0 then
-            draw.filled_rect(x, y + 12, r - x, 1, 0x80E0E0E0)
-            y = y + 24
-            for _, q in ipairs(ammo) do
-                hud.words(q.s, x, y, hud.WHITE, 0.75, 22)
-                hud.words(q.n, r, y, hud.WHITE, 0.75, 22, "der")
-                y = y + step
-            end
-        end
+        pulse(a)
         local q = list[bag.open]
-        hud.words((q and q.heal and "X  CURARSE" or "X  USAR ARMA") .. "      TRIANGULO  CERRAR", x, y + 18, hud.WHITE, 0.7, 20)
+        if not q then return end
+        rule(X0 - 12, 676, 560, a * 0.6)
+        hud.words(q.s, X0, 690, hud.WHITE, a, 34)
+        hud.words(wrap(q.sub, 21, 540)[1] or "", X0, 738, 0x949494, a, 21)
+        rule(X0 - 12, 774, 560, a * 0.6)
+        for i, s in ipairs(wrap(about(q), 23, 540)) do if i <= 5 then hud.words(s, X0, 756 + i * 32, 0xC8C8C8, a, 23) end end
+        rule(X0 - 12, 960, 560, a * 0.6)
+        local x = 1868                              -- los botones, de derecha a izquierda
+        local function key(s, f) x = x - hud.wide(s, 24) hud.words(s, x, 996, hud.WHITE, a, 24) x = x - 26 f(x, 1012, 0.62, a) x = x - 48 end
+        key("Cerrar", hud.ring)
+        if q.heal then key("Usar", hud.button) key("Curar a " .. (C.name1 or "Jugador 1"), hud.square) elseif q.arm and q.ty ~= gun.ty then key("Equipar", hud.button) end
     end
     function C.items(down)                          -- cada cuadro
         C.near, C.seen = nil, nil
@@ -2852,6 +3081,7 @@ C.bag_setup = function()
     end
     function C.bag_draw()
         if not C.p2 or C.menu or C.down then return end
+        if bag.open and gun.list then panel() return end
         local ty = gun.ty
         if gun.ok and ty and bag.size[ty] then
             local rest, a = spare(ty), 1
@@ -2860,7 +3090,6 @@ C.bag_setup = function()
             hud.words(s, 1880, 988, c, a, 28, "der")
         end
         if #bag.heal > 0 then local s = "CURAS  " .. #bag.heal hud.words(s, 1880, 1026, hud.WHITE, 0.8, 22, "der") end
-        if bag.open and gun.list then panel() return end
         if C.hold then return end
         for _, e in ipairs(C.seen or {}) do
             local x, y = spot(e)
@@ -2903,6 +3132,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
         try("puertas", C.doors)
         try("paso", C.gait)
         if C.n % 5 == 1 then try("zona", C.stay) end
+        if C.n % 300 == 7 and C.p2 and gun.list then try("guardar", C.keep) end
         try("pensar", think)
     end
 end)
@@ -2925,7 +3155,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 26. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 27. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         local now = os.clock()
@@ -2937,8 +3167,9 @@ re.on_frame(function()
     if not cam.since or C.n - cam.since < 12 then return end   -- al dividir, el dibujo tarda unos cuadros en acomodarse a las mitades
     try("interfaz", function()
         local ty = C.p1 and C.p1:call("get_SurvivorType")
-        C.name1 = (NAMES[ty] or "Jugador 1"):upper()
-        hud.life(C.name1, (NAMES[C.type2] or "Jugador 2"):upper())
+        C.name1, C.name2 = (NAMES[ty] or "Jugador 1"):upper(), (NAMES[C.type2] or "Jugador 2"):upper()
+        if not C.menu and menu_open() then C.menu = true end    -- al abrir la pausa, lo dibujado se va en ese mismo cuadro
+        hud.life(C.name1, C.name2)
         if not C.pad then hud.words("Falta el segundo control", 1440, 60, hud.AMBER, 1, 28, true)
         end
         C.bag_draw()

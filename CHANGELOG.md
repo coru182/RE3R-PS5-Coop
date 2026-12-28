@@ -2,9 +2,18 @@
 
 Numbers match the build `re3coop.elf` shows when it starts. There are no releases yet.
 
-## 26
+## 27
 
 Not yet confirmed on console.
+
+- Player 2's inventory now looks like the game's own: a grid with the game's item pictures, counts, name, description and health readout.
+- With a healing item selected, Square heals player 1 when they are close.
+- Player 2's ammo and healing items are kept between sessions, in `/data/re3core/datos/player2.json`. Delete that file to start over.
+- Player 2's interface goes away in the same frame the pause menu opens.
+
+## 26
+
+Movement and the inventory's behavior confirmed on console; its look was too plain.
 
 - Player 2 turns with player 1's settings instead of a companion's, and walks and runs no faster than player 1.
 - Player 2 has an inventory, opened with Triangle: weapons with their ammo, ammo by type and healing items. Cross equips a weapon or uses an item.

@@ -254,11 +254,11 @@ static uint32_t drain(uint64_t mem, uint32_t from, uint32_t to) {
 
 int main(void) {
     char path[256], msg[400];
-    plat_notify("re3coop 26: arranco. Quedate en el menu hasta el proximo aviso.");
+    plat_notify("re3coop 27: arranco. Quedate en el menu hasta el proximo aviso.");
     mkdir(plat_dir(), 0777);
     snprintf(path, sizeof path, "%s/re3coop.txt", plat_dir());
     flog = fopen(path, "w");
-    say("re3coop 26, firmware 0x%08x", plat_firmware());
+    say("re3coop 27, firmware 0x%08x", plat_firmware());
 
     /* 1. comprobaciones: hasta el paso 3 no se escribe nada */
     Proc ps[16];

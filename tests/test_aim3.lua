@@ -698,15 +698,24 @@ do  -- municion y objetos
         return o
     end
     local all, texts = {}, {}
-    local hud = { WHITE = 1, AMBER = 2, words = function(s) texts[#texts + 1] = s end, button = function() end }
-    local draw = { filled_rect = function() end, ellipse = function() end }
-    local im = { call = function(_, m, a) return m == "getMainWeaponBulletIDList" and KINDS[a] or m == "getItemType" and (GAIN[a] and 1 or 0) or m == "getItemEffectiveValue" and GAIN[a] or m == "getItemName" and "cosa " .. a or m == "getWeaponName" and "arma de " .. a end }
+    local hud = { WHITE = 1, AMBER = 2, words = function(s) texts[#texts + 1] = s end, button = function() end, ring = function() end, square = function() end, mark = function() end, tone = function() return 1 end, wide = function(s, px) return #s * px * 0.5 end }
+    local pics = {}
+    local draw = { filled_rect = function() end, ellipse = function() end, filled_quad = function() end, icon = function(k, id) pics[#pics + 1] = k .. ":" .. id end }
+    local im = { call = function(_, m, a) return m == "getMainWeaponBulletIDList" and KINDS[a] or m == "getItemType" and (GAIN[a] and 1 or 0) or m == "getItemEffectiveValue" and GAIN[a] or m == "getItemName" and "cosa " .. a or m == "getWeaponName" and "arma de " .. a or m == "getWeaponDetail" and "texto <b>largo</b>\r\ndel arma " .. a or m == "getItemDetail" and "texto de cosa " .. a end }
     local bul = { call = function(_, m, a) if m == "getInfinity" then return false end return ({ [21] = 30, [11] = 4, [1] = 15 })[a] end }
     local sdk = { hook = function(m, a, b) hooks[m] = { a, b } end, find_type_definition = function() return { get_method = function(_, m) return m end } end, to_int64 = function(v) return v end, to_ptr = function(v) return v end, typeof = function(n) return n end }
-    assert(load(BAG, "bolso"))(C, "offline.", B, 8, gun, life, hud, {}, { info = function(s) lines[#lines + 1] = s end }, sdk, { get_hook_storage = function() return store end },
+    local disk = {}
+    local function copy(v) if type(v) ~= "table" then return v end local o = {} for k, x in pairs(v) do o[k] = copy(x) end return o end
+    local function flat(v) if type(v) ~= "table" then return tostring(v) end local o = {} for k, x in pairs(v) do o[#o + 1] = tostring(k) .. "=" .. flat(x) end table.sort(o) return "{" .. table.concat(o, ",") .. "}" end
+    json = { load_file = function(f) return copy(disk[f]) end, dump_file = function(f, v) disk[f], disk.n = copy(v), (disk.n or 0) + 1 return true end, dump_string = flat }
+    local hp, near1 = 500, 1
+    C.p1 = { call = function(_, m) if m == "get_GameObject" then return { call = function() return { call = function() return { x = near1, y = 0, z = 0 } end } end } end
+        return { call = function(_, k, v) if k == "set_CurrentHitPoint" then hp = v end return k == "get_DefaultHitPoint" and 1200 or hp end } end }
+    local function start() assert(load(BAG, "bolso"))(C, "offline.", B, 8, gun, life, hud, {}, { info = function(s) lines[#lines + 1] = s end }, sdk, { get_hook_storage = function() return store end },
         function(n) return n == "EquipmentManager" and { call = function() return bul end } or im end, function(l, f) for _, v in ipairs(l) do f(v) end end,
         function() return { call = function() return { get_elements = function() return all end } end } end, function(o) return o.id end, function() return anim end, function() return wall and 0.2 or 1 end,
-        draw, { get_method = function() return { call = function(_, _, t) return cat[t] end } end }, math.floor, math.min, math.sqrt, math.sin, math.cos, math.pi, math.abs, math.max)
+        draw, { get_method = function() return { call = function(_, _, t) return cat[t] end } end }, math.floor, math.min, math.sqrt, math.sin, math.cos, math.pi, math.abs, math.max) end
+    start()
     C.pick = function(i) gun.ty = gun.list[i].w gun.cat = cat[gun.ty] end
     local bag, prev, act = C.bag, 0, nil
     local function run(b, n) for _ = 1, n or 1 do C.n = C.n + 1 act = C.reload(b, b & ~prev) C.items(b & ~prev) prev = b end return act end
@@ -739,13 +748,23 @@ do  -- municion y objetos
     all = { herb } run(0, 70) run(32) check(#bag.heal == 1, "guarda la hierba") run(0) run(4) check(life.now == 700 and #bag.heal == 0, "y la usa con flecha izquierda")
     run(0) run(4) check(C.note.s == "SIN CURAS", "sin curas avisa")
     local function keys(b) local d = b & ~prev local nb = C.bag_keys(b, d) prev = b return nb, C.keys_down end
-    local function show() texts = {} C.bag_draw() return table.concat(texts, "/") end
+    local function show() texts, pics = {}, {} C.bag_draw() return table.concat(texts, "/") end
     bag.heal = { { v = 400, id = 2 }, { v = 400, id = 2 }, { v = 800, id = 3 } } life.now = 100 keys(0) keys(16)
     local seen = show()
-    check(bag.open == 3 and seen:find("INVENTARIO") and seen:find("arma de 21") and seen:find("cosa 34/x41", 1, true) and seen:find("cosa 2/x2", 1, true), "Triangulo abre el inventario en el arma que tiene, con balas y curas")
-    keys(0) local nb, nd = keys(1 | 2048) check(bag.open == 2 and nb == 2048 and nd == 2048, "la cruceta mueve el cursor y no le llega al juego")
+    check(bag.open == 3 and seen:find("INVENTARIO") and seen:find("arma de 1/cosa 31 x15/texto largo del arma 1", 1, true) and seen:find("FINE") == nil and seen:find("DANGER"), "Triangulo abre el inventario en el arma que tiene, con su reserva, su texto y el estado")
+    table.sort(pics) check(table.concat(pics, " ") == "1:2 1:3 1:31 1:32 1:34 2:1 2:11 2:21", "un dibujo por arma, por tipo de bala y por tipo de cura")
+    keys(0) local nb, nd = keys(4 | 2048) check(bag.open == 2 and nb == 2048 and nd == 2048, "la cruceta mueve el cursor y no le llega al juego")
     keys(0) keys(32) check(gun.ty == 11, "X cambia de arma")
-    keys(0) keys(2) keys(0) keys(2) keys(0) keys(2) keys(0) keys(32) check(life.now == 900 and #bag.heal == 2, "y sobre una cura usa esa")
+    keys(0) keys(8) keys(0) keys(8) check(bag.open == 4 and show():find("cosa 34/Para arma de 21", 1, true), "sobre las balas dice para que arma son") keys(0) keys(32)
+    check(gun.ty == 11 and life.now == 100, "y X no hace nada")
+    keys(0) keys(1) check(bag.open == 8, "arriba desde la primera fila cae en la ultima") keys(0) keys(2) check(bag.open == 4, "y abajo vuelve") keys(0) keys(2) keys(0) keys(32) check(life.now == 900 and #bag.heal == 2, "y sobre una cura usa esa")
+    show() keys(0) near1 = 9 keys(64) check(hp == 500 and #bag.heal == 2 and C.note.s:find("LEJOS"), "Cuadrado sobre una cura es para el jugador 1, que tiene que estar cerca")
+    keys(0) near1 = 1 local _, sq = keys(64) check(hp == 900 and life.heal == 900 and #bag.heal == 1 and sq & 64 == 0, "al lado lo cura, sin curar tambien al 2 ni recargar")
+    keys(0) hp = 1200 keys(64) check(#bag.heal == 1, "y si no le falta vida no la gasta")
+    C.keep() C.keep() check(disk.n == 1, "guarda lo que tiene solo cuando cambia")
+    do local old, m, l = C.bag, C.bag.mag[21], C.bag.left[34] start() check(C.bag ~= old and C.bag.mag[21] == m and C.bag.left[34] == l and C.bag.first[34] and #C.bag.heal == 1, "y al volver a cargar lo tiene igual")
+        local good = disk["player2.json"] disk["player2.json"] = { version = 1, left = 5 } start() check(next(C.bag.left) == nil and #C.bag.heal == 0, "un archivo roto no molesta") disk["player2.json"] = good start() bag = C.bag end
+    keys(0) keys(16)
     keys(0) keys(512) check(not bag.open and C.keys_down & 512 ~= 0, "apuntar lo cierra")
     keys(0) keys(16) keys(0) keys(16) check(not bag.open and not show():find("INVENTARIO"), "Triangulo otra vez tambien") keys(0)
     gun.ty, gun.cat = 11, 1 for _, k in ipairs({ 21, 11, 1 }) do bag.mag[k] = 0 end bag.left = {} C.near, prev = nil, 0
