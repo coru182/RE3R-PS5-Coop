@@ -61,7 +61,7 @@ The payload never reads code from an encrypted game: it first checks the install
 ### Who enemies chase
 
 - `EnemySensor.checkSightSensor` only looks at the current player, so enemies never see a companion. Some sections also force them to find the player on every update (`get_ForceFindingPlayer`). They can still target any survivor: `EnemyHateController` keeps a list of targets and the latest `find` request wins.
-- `coop3.lua` assigns each enemy to the closest player it can reach by sight, asks for that target with `find`, and redirects the game's own requests for player 1 while the enemy is assigned to player 2. Whoever hits an enemy gets its attention for a few seconds. `em7xxx` and `em9xxx` (bosses and Nemesis) stay with player 1. This is not confirmed on console.
+- `coop3.lua` assigns each enemy to the closest player it can reach by sight, asks for that target with `find`, and redirects the game's own requests for player 1 while the enemy is assigned to player 2. Whoever hits an enemy gets its attention for a few seconds. `em7xxx` and `em9xxx` (bosses and Nemesis) stay with player 1. This works on console.
 
 ### Feet and sound
 
@@ -70,3 +70,9 @@ The payload never reads code from an encrypted game: it first checks the install
 - That track is not used for the gunshot. The shot is requested with a tag (group and name) sent to `WwiseTagReceiver_v2` components; `WwiseTagWeaponTrigger_v2` looks it up in its table and triggers the sound on the weapon. Player bodies have that component and companions do not. `coop3.lua` adds it to player 2 with player 1's table and conditions, using player 2's weapon. It also records which tags and sounds go with player 1's shots, and repeats them for player 2 when nothing arrives by itself. Lines with `ruido`, `tiro` and `tabla de` in the report show what happened. On console the added component is enough: it receives the tag and plays the shot.
 - `SoundListenerController` keeps the listening point at player 1's camera. There can be several of these components. With the screen split all of them are placed between both cameras, at most 3 metres from their own position.
 - `tests/test_aim3.lua` checks automatic fire, foot settings and the listening point against fake objects (`make test-aim3`, needs a Lua 5.4 interpreter).
+
+### Player 1's aim and player 2's life
+
+- The game lowers player 1's weapon when a companion is in front. `PlayerForbidAimController` casts a ray from the camera, and `ForbidCheckAimWork.get_IsHit` is true only when the object hit has an `AimCandidate` with `_IsForbidAim` set. `coop3.lua` clears that flag on player 2 and leaves it on everyone else. The report also says why player 1 is not aiming while the aim button is held. This is not confirmed on console.
+- Player 2's camera copies player 1's field of view only while player 1 is not aiming, because aiming narrows it.
+- The game never lowers a companion's hit points: `NpcCondition.onHitDamage` only plays the reaction, and `HitManager.updateDamage` returns early while the invincible flag is set. `coop3.lua` clears the flag, counts the damage of each hit itself, and keeps the game's own hit points full so that no attack ends the game. At zero, player 2 cannot act until player 1 stands close for 4 seconds, or 40 seconds pass. This is not confirmed on console.

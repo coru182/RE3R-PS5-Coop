@@ -95,7 +95,6 @@ local function adopt(cond, how)
         log.info("inteligencia: " .. tostring(th and th:get_type_definition():get_full_name()) .. ", arbol " .. tostring(bt ~= nil))
         if bt then bt:call("set_Enabled", false) end
     end)
-    try("invencible", function() cond:call("get_HitPointController"):call("set_Invincible", true) end)
     log.info("@Aparecio " .. (NAMES[C.type2] or "el acompanante") .. ". Movelo con el segundo control.")
     spawn.stage = "listo"
 end
@@ -403,7 +402,7 @@ end
 -- sobre el punto, lo compensa doblandolo entero. Se le baja la fuerza a la capa que lleva ese movimiento, solo al apuntar.
 local SHOT_LAYER, SHOTGUN = 4, 1
 local KICK = { 0.6, 0.3, 0, 0 }                      -- fuerza en cada nivel; en el ultimo ademas se saltea el movimiento
-local kick = { level = { [32] = 2 }, lost = 0, told = 0 }
+local kick = { level = { [11] = 2, [31] = 2, [32] = 2 }, lost = 0, told = 0 }
 local function kick_layers(m)                   -- para el informe: todo lo que mueve al cuerpo en ese cuadro
     local out = {}
     for i = 0, m:call("getLayerCount") - 1 do
@@ -719,6 +718,7 @@ local function control()
         b = C.pad:call("get_Button") or 0
         local l, r = C.pad:call("get_AxisL"), C.pad:call("get_AxisR")
         lx, ly, rx, ry = l.x, l.y, r.x, r.y
+        if C.down then b, lx, ly = 0, 0, 0 end         -- caido: solo puede mover la camara
     end
     local down = b & ~prev
     prev = b
@@ -937,6 +937,14 @@ local function whole(mro)                       -- la camara principal vuelve a 
     mro:call("set_Region", rect(0, 0, 1, 1))
     mro:call("set_RenderOutputID", C.id0 or 31)
 end
+-- La camara del jugador 1 se acerca cuando apunta. La del jugador 2 usa el mismo angulo, pero solo el de cuando no apunta.
+local zoom = { n = 0 }
+local function lens(fov, aims)
+    zoom.n = not aims and zoom.last and abs(fov - zoom.last) < 0.01 and zoom.n + 1 or 0
+    zoom.last = fov
+    if zoom.n >= 20 or not zoom.base then zoom.base = fov end
+    return zoom.base
+end
 local function split(on, menu)
     if on and menu and cam.go and cam.mode == C.mode then    -- con un menu abierto se ve solo el menu; la camara 2 espera
         if not cam.on then return end
@@ -974,7 +982,7 @@ local function split(on, menu)
         end
         if mro:call("get_Region"):get_field("r") > 0.6 then mro:call("set_Region", rect(0, 0, 0.5, 1)) end
         cam.c:call("set_NearClipPlane", mcam:call("get_NearClipPlane")) cam.c:call("set_FarClipPlane", mcam:call("get_FarClipPlane"))
-        cam.fov = mcam:call("get_FOV")
+        cam.fov = lens(mcam:call("get_FOV"), C.p1:call("get_IsHold") == true)
         if not cam.on or C.n % 60 == 0 then try("interfaces", interfaces) end
         if cam.tone and C.n % 10 == 0 then try("tonos", follow, cam.tone[1], cam.tone[2]) end
         if not cam.on then
@@ -1568,6 +1576,7 @@ sdk.hook(sdk.find_type_definition(N .. "EnemyHateController"):get_method("find")
     end
 end)
 local function choose(h, d1, d2, seen)          -- a cual de los dos: el mas cercano, sin cambiar a cada rato
+    if C.down then return 1 end                 -- caido no lo persigue nadie
     if h.lock and C.n < h.lock then return h.want end
     if h.who == 2 then return (d2 > 16 or d1 < d2 * 0.7) and 1 or 2 end
     return d2 < 12 and d2 < d1 * 0.8 and seen() and 2 or 1
@@ -1630,11 +1639,148 @@ end
 local function free_grab()                      -- si un agarre al jugador 2 no termina solo, se lo suelta
     if not C.p2 or C.p2:call("get_IsJackFromEnemy") ~= true then hunt.held = nil return end
     hunt.held = hunt.held or C.n
-    if C.n - hunt.held < 360 then return end
+    if C.n - hunt.held < (C.down and 30 or 360) then return end
     hunt.held = C.n
     local j = obj(C.p2:call("get_JackDominator"))
-    told_hunt("el agarre del jugador 2 ya dura 6 segundos: lo suelto, " .. tostring(j ~= nil))
+    told_hunt("el agarre del jugador 2 dura demasiado: lo suelto, " .. tostring(j ~= nil))
     if j then j:call("rejectSelf") end
+end
+
+---------------------------------------------------------------- punteria del jugador 1
+-- El juego no deja apuntar cuando el jugador tiene delante a un companero: tira un rayo desde la camara y, si toca un
+-- objeto con AimCandidate marcado "no apuntar", baja el arma. Al jugador 2 se le saca esa marca y a los demas no.
+local aim = { logs = 0 }
+local HOLD = 64                                 -- InputDefine.Kind.HOLD
+local IS_ON = sdk.find_type_definition(N .. "InputSystem"):get_method("isOn(" .. N .. "InputDefine.Kind)")
+local function told_aim(s) if aim.logs < 30 then aim.logs = aim.logs + 1 log.info(s) end end
+local function unmark(c, how)
+    if not c or c:call("get_IsForbidAim") ~= true then return false end
+    c:call("set_IsForbidAim", false)
+    told_aim("el jugador 2 ya no le baja el arma al jugador 1: " .. how)
+    return true
+end
+local function let_aim()                        -- cada 5 cuadros
+    local g1, g2 = C.p1:call("get_GameObject"), C.p2:call("get_GameObject")
+    unmark(comp(g2, N .. "AimCandidate"), "marca propia")
+    local f = obj(C.p1:call("get_ForbidAimController"))
+    local no = f ~= nil and f:call("get_IsForbid") == true
+    local a, b = g1:call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
+    if no then
+        local w = obj(f:get_field("ForbitCheckAim"))
+        local t = w and obj(w:call("get_TargetGameObject"))
+        local mine = false
+        if t then
+            local up = t:call("get_Transform")
+            for _ = 1, 8 do                     -- la marca puede estar en una parte del cuerpo
+                if not up then break end
+                if addr(up:call("get_GameObject")) == addr(g2) then mine = true break end
+                up = obj(up:call("get_Parent"))
+            end
+        end
+        if mine then unmark(obj(w:call("get_TargetAimCandidate")), "marca en una parte del cuerpo") end
+        if not aim.no then told_aim(string.format("el juego no deja apuntar al jugador 1: delante tiene %s, es el jugador 2 %s, distancia %.1f m",
+            t and tostring(t:call("get_Name")) or "?", tostring(mine), sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2))) end
+    end
+    aim.no = no
+    -- si aprieta L2 y no apunta, se anota por que
+    local press = IS_ON ~= nil and IS_ON:call(nil, HOLD) == true
+    aim.wait = press and C.p1:call("get_IsHold") ~= true and (aim.wait or 0) + 1 or 0
+    if aim.wait == 8 then
+        local eq = obj(C.p1:call("get_Equipment"))
+        told_aim(string.format("L2 del jugador 1 sin apuntar: arma %s, puede apuntar %s, prohibido %s, cambia de arma %s, atrapado %s, jugador 2 a %.1f m", tostring(C.p1:call("get_EquipWeaponType")),
+            tostring(eq and eq:call("get_EnabledHoldMainWeapon")), tostring(no), tostring(C.p1:call("get_IsChangeWeapon")), tostring(C.p1:call("get_IsJack")), sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2)))
+    end
+end
+
+---------------------------------------------------------------- vida del jugador 2
+-- El juego nunca le baja la vida a un acompanante: los golpes solo le mueven el cuerpo. La vida se lleva aca, con el dano
+-- que trae cada golpe, y la del juego queda siempre llena para que ningun ataque lo mate ni termine la partida.
+local FALL_HP, RAISE, ALONE, SAFE = 100, 240, 2400, 120     -- vida del juego mientras esta caido; cuadros para levantarlo, para pararse solo y sin dano al pararse
+local life = { hit = 0, logs = 0 }
+C.life = life
+local function told_life(s) if life.logs < 40 then life.logs = life.logs + 1 log.info(s) end end
+local function same_side(info)                  -- los tiros del jugador 1 y los propios no le hacen nada
+    local who = addr(obj(info:call("get_AttackOwnerObject")))
+    return who ~= 0 and (who == addr(C.p1 and C.p1:call("get_GameObject")) or who == addr(C.p2:call("get_GameObject")))
+end
+sdk.hook(sdk.find_type_definition(NPC):get_method("onHitDamage"), function(args)
+    if not life.me or not C.p2 or sdk.to_int64(args[2]) ~= life.me then return end
+    return try("golpe al jugador 2", function()
+        local info = obj(sdk.to_managed_object(args[3]))
+        if not info then return end
+        if C.down or C.n < (life.safe or 0) or same_side(info) then return sdk.PreHookResult.SKIP_ORIGINAL end
+        local d = abs(info:call("get_Damage"))
+        if d == 0 then d = abs(info:call("get_OriginalDamage")) end
+        life.hit, life.last = life.hit + d, C.n
+        told_life(string.format("golpe al jugador 2: %d, mortal %s, atrapado %s", d, tostring(info:call("get_IsKill")), tostring(C.p2:call("get_IsJack"))))
+    end)
+end)
+-- Un ataque que "mataria" cambia la escena del agarre por la de la muerte: para el jugador 2 nunca mata.
+sdk.hook(sdk.find_type_definition(N .. "HitPointController"):get_method("checkDead"), function(args)
+    thread.get_hook_storage().mine = life.hp_addr ~= nil and sdk.to_int64(args[2]) == life.hp_addr
+end, function(ret)
+    if thread.get_hook_storage().mine then return sdk.to_ptr(0) end
+    return ret
+end)
+local function life_new(h)
+    life.me, life.hp_addr = addr(C.p2), addr(h)
+    life.full = h:call("get_DefaultHitPoint")
+    if life.full <= 1 then life.full = 1200 end
+    life.now, life.base, life.hit, life.grab, life.heal, life.last, life.safe = life.full, life.full, 0, nil, nil, nil, C.n + SAFE
+    C.down = nil
+    h:call("set_CurrentHitPoint", life.base)
+    h:call("set_Invincible", false)
+    told_life(string.format("vida del jugador 2: %d", life.full))
+end
+local function life_step()                      -- cada cuadro
+    if not C.p2 or C.menu or C.p2:call("get_isStarted") ~= true then return end
+    local h = obj(C.p2:call("get_HitPointController"))
+    if not h then return end
+    if life.me ~= addr(C.p2) or life.hp_addr ~= addr(h) then return life_new(h) end
+    -- lo que el juego si le baja (fuego, veneno) tambien cuenta, sin sumarlo dos veces
+    local loss = max(life.hit, life.base - h:call("get_CurrentHitPoint"))
+    life.hit = 0
+    local grab = C.p2:call("get_IsJackFromEnemy") == true
+    if grab then life.grab = life.grab or C.n
+    elseif life.grab then
+        if C.n - life.grab > 90 and (life.last or -1) < life.grab and loss <= 0 then loss = floor(life.full / 6) told_life("agarre sin aviso de dano: le saco " .. loss) end
+        life.grab = nil
+    end
+    if loss > 0 and not C.down and C.n >= life.safe then
+        life.now = max(0, life.now - loss)
+        if life.now == 0 then
+            C.down, life.raise = C.n, 0
+            told_life("el jugador 2 cayo")
+        end
+    end
+    local h1 = C.p1:call("get_CurrentHitPoint")
+    if life.heal and h1 - life.heal > 40 and not C.down and life.now < life.full then      -- lo que cura al jugador 1 cura a los dos
+        life.now = min(life.full, life.now + h1 - life.heal)
+        told_life(string.format("se curan los dos: +%d", h1 - life.heal))
+    end
+    life.heal = h1
+    if C.down then
+        local a, b = C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
+        local close = h1 > 0 and abs(a.y - b.y) < 1.5 and (a.x - b.x) ^ 2 + (a.z - b.z) ^ 2 < 1.8 ^ 2 and C.p1:call("get_IsJack") ~= true
+        life.raise = close and life.raise + 1 or max(0, life.raise - 1)
+        local alone = C.n - C.down > ALONE
+        if life.raise >= RAISE or alone then
+            life.now, life.safe, C.down = floor(life.full * (alone and 0.3 or 0.5)), C.n + SAFE, nil
+            told_life("el jugador 2 se levanto, " .. (alone and "solo" or "con ayuda"))
+        end
+    end
+    life.base = C.down and min(FALL_HP, life.full) or life.full
+    if h:call("get_CurrentHitPoint") ~= life.base then h:call("set_CurrentHitPoint", life.base) end
+end
+local function life_draw()                      -- barra debajo del nombre, en su mitad de la pantalla
+    if not life.now or not C.p2 or C.menu then return end
+    local k = life.now / life.full
+    draw.filled_rect(984, 58, 244, 14, 0xA0000000)
+    if k > 0 then draw.filled_rect(986, 60, 240 * k, 10, k > 0.6 and 0xFF40C040 or k > 0.3 and 0xFF30B0F0 or 0xFF3030E0) end
+    if not C.down then return end
+    draw.text((NAMES[C.type2] or "J2") .. " cayo: acercate con el jugador 1", 1200, 600, 0xFF6060FF)
+    draw.filled_rect(1280, 640, 304, 14, 0xA0000000)
+    draw.filled_rect(1282, 642, 300 * min(1, life.raise / RAISE), 10, 0xFF60FF60)
 end
 
 ---------------------------------------------------------------- cada cuadro
@@ -1658,6 +1804,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
             voice.seq, voice.fsm = nil, nil
             heard.at, heard.gun1, heard.hand, heard.tag2, heard.seen, heard.made, heard.wait, heard.asked, heard.mute, heard.last = {}, nil, nil, nil, nil, nil, nil, nil, nil, 0
             hunt.g1, hunt.list, hunt.held = nil, {}, nil
+            life.me, life.hp_addr, life.now, C.down = nil, nil, nil, nil
             spawn = { stage = "elegir", t = 0 }
             C.warned, C.armed, C.left, C.auto_set = nil, nil, nil, nil
             gun = { t = 0, k = 0, shots = 0 }
@@ -1670,6 +1817,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
     if ready >= 16 and C.p1 then
         if (C.n % 15 == 0 or spawn.stage == "esperar") and not try("escena", busy) then try("personaje", spawn_step) end
         if C.p2 and C.n % 240 == 0 and (C.nh or 0) < 6 then C.nh = (C.nh or 0) + 1 try("salud", health) end
+        try("vida", life_step)
         try("control", control)
         try("pensar", think)
         try("imagen", pick_image)
@@ -1688,11 +1836,12 @@ re.on_application_entry("LateUpdateBehavior", function()
         if C.n % 60 == 30 then try("sonido", voices) try("ruido", ears_on) end
         try("ruido del tiro", bang)
         if C.n % 10 == 5 then try("persecucion", hunting) try("agarre largo", free_grab) end
+        if C.n % 5 == 2 then try("apuntar del 1", let_aim) end
         try("medir pies", measure_feet)
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 16. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 17. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))
@@ -1701,6 +1850,7 @@ re.on_frame(function()
     imgui.push_font_size(26)
     draw.text("J1", 24, 24, 0xFFFFFFFF)
     draw.text("J2  " .. (NAMES[C.type2] or "") .. "  imagen " .. MODES[C.mode][1] .. (C.pad and "" or "  (falta el segundo control)"), 984, 24, 0xFF60FF60)
+    life_draw()
     if C.hold and not C.menu then draw.text("+", 1432, 524, 0xFFFFFFFF) end
     imgui.pop_font_size()
 end)

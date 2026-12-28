@@ -6,9 +6,12 @@ local CODE = "local C, gun, B, log, max, min, moves = ...\n" .. cut("local RIFLE
 local BODY = "local C, gun, N, log, sdk, comp, addr, alive, try, settings, obj, native, main_camera, cam, Vector3f, max, min, abs, sqrt, thread = ...\n"
     .. cut("local LEGS = {", "---------------------------------------------------------------- ruido del disparo") .. "\nreturn feet, measure_feet, listen, voices"
 local NOISE = "local C, gun, heard, N, log, sdk, comp, addr, try, each, obj, mine = ...\n" .. cut("local HAND, TAG = ", "---------------------------------------------------------------- a quien persiguen") .. "\nreturn bang, ears_on"
-local HUNT = "local C, N, log, sdk, addr, each, obj, free_part, single, abs, sqrt, max = ...\n" .. cut("local SIGHT, DAMAGE = ", "---------------------------------------------------------------- cada cuadro") .. "\nreturn hunting, free_grab, hunt"
+local HUNT = "local C, N, log, sdk, addr, each, obj, free_part, single, abs, sqrt, max = ...\n" .. cut("local SIGHT, DAMAGE = ", "---------------------------------------------------------------- punteria del jugador 1") .. "\nreturn hunting, free_grab, hunt"
 local ORDER = "local C, ATTACK = ...\nlocal PET, PRE = 'pet', 'pre'\n" .. cut("local function insist()", "local prev = 0") .. "\nreturn insist"
 local RECOIL = "local C, gun, log, obj, abs, min, straight = ...\n" .. cut("local SHOT_LAYER, SHOTGUN", "---------------------------------------------------------------- el arma en la mano") .. "\nreturn kick_step"
+local LENS = "local abs = ...\n" .. cut("local zoom = ", "local function split(") .. "\nreturn lens"
+local LET = "local C, N, log, sdk, addr, obj, comp, sqrt = ...\n" .. cut("local aim = ", "---------------------------------------------------------------- vida del jugador 2") .. "\nreturn let_aim, aim"
+local LIFE = "local C, N, NPC, NAMES, log, sdk, thread, addr, obj, try, draw, abs, max, min, floor = ...\n" .. cut("local FALL_HP, RAISE", "---------------------------------------------------------------- cada cuadro") .. "\nreturn life_step, life, life_draw"
 local bad = 0
 local function check(ok, what) if not ok then bad = bad + 1 end print((ok and "OK  " or "MAL ") .. what) end
 local function world(w)
@@ -348,19 +351,100 @@ do  -- retroceso: la fuerza de la capa del tiro solo se baja con el arma que lo 
         run(5)
         return L, C, gun, run, shoot, lines
     end
-    local L, C, _, run, shoot = range(1, 11, function(l) return 1 - l.rate / 2 end)
+    local L, C, _, run, shoot = range(1, 12, function(l) return 1 - l.rate / 2 end)
     check(L.rate == 0.6, "con la escopeta baja la fuerza antes del primer tiro")
     shoot() check(L.rate == 0.3, "si sigue torcida la baja mas")
     shoot() shoot() check(L.rate == 0.3 and L.jumps == 0, "y si alcanza se queda ahi")
     C.jack = true run(1) check(L.rate == 1, "en un agarre la devuelve")
     C.jack = nil run(1) C.hold = false run(70) check(L.rate == 1, "al bajar el arma la devuelve")
-    L, _, _, _, shoot = range(1, 11, function() return 0.1 end)
+    L, _, _, _, shoot = range(1, 12, function() return 0.1 end)
     shoot() shoot() shoot() shoot() check(L.jumps > 0, "si nada alcanza saltea el movimiento")
     L, _, _, _, shoot = range(0, 3, function() return 0.97 end)
     shoot() shoot() check(L.rate == 1 and L.jumps == 0, "una pistola que apunta bien no se toca")
     L, _, _, _, shoot = range(2, 21, function() return 0.1 end)
     shoot() shoot() check(L.rate == 1 and L.jumps == 0, "los rifles no se tocan")
-    local _, _, _, _, again, lines = range(1, 11, function() return 0.95 end, true)
+    local _, _, _, _, again, lines = range(1, 12, function() return 0.95 end, true)
     again() check(table.concat(lines):find("repuso la fuerza [1-9]") ~= nil, "avisa si el juego repone la fuerza")
+end
+do  -- vida del jugador 2: baja con los golpes, cae, lo levantan
+    local function world2()
+        local hooks, W = {}, { me = 0 }
+        local C = { n = 1000 }
+        local store = {}
+        local function person(id, x)
+            local p = { id = id, x = x, hp = 1200, go = { id = id + 50 } }
+            local tr = { call = function() return { x = p.x, y = 0, z = 0 } end } p.tr = tr
+            p.go.call = function() return tr end
+            p.h = { id = id + 70, inv = true, call = function(_, m, v)
+                if m == "get_DefaultHitPoint" then return 1200 elseif m == "get_CurrentHitPoint" then return p.hp
+                elseif m == "set_CurrentHitPoint" then p.hp = v elseif m == "set_Invincible" then p.inv = v end end }
+            p.call = function(_, m)
+                if m == "get_GameObject" then return p.go elseif m == "get_HitPointController" then return p.h elseif m == "get_CurrentHitPoint" then return p.hp
+                elseif m == "get_isStarted" then return true elseif m == "get_IsJackFromEnemy" then return p.grab == true end return false end
+            return p
+        end
+        C.p1, C.p2 = person(1, 0), person(2, 10) C.tr2 = C.p2.tr
+        local sdk = { PreHookResult = { SKIP_ORIGINAL = "salteado" }, to_int64 = function(v) return v end, to_ptr = function(v) return v end, to_managed_object = function(v) return v end,
+            hook = function(m, pre, post) hooks[m] = { pre, post } end, find_type_definition = function() return { get_method = function(_, m) return m end } end }
+        local step, life, paint = assert(load(LIFE, "vida"))(C, "offline.", "npc", {}, { info = function() end }, sdk, { get_hook_storage = function() return store end },
+            function(v) return v and v.id or 0 end, function(v) return type(v) == "table" and v or nil end, function(_, f, ...) return f(...) end,
+            { text = function() W.words = true end, filled_rect = function() W.boxes = (W.boxes or 0) + 1 end }, math.abs, math.max, math.min, math.floor)
+        function W.run(k) for _ = 1, k do C.n = C.n + 1 step() end end
+        function W.hit(d, from, to) return hooks.onHitDamage[1]({ 0, to or 2, { call = function(_, m)
+            if m == "get_Damage" then return d elseif m == "get_AttackOwnerObject" then return from or { id = 999 } end return false end } }) end
+        function W.kill(h) hooks.checkDead[1]({ 0, h }) return hooks.checkDead[2](1) end
+        W.run(200)
+        return C, life, W, paint
+    end
+    local C, life, W, paint = world2()
+    check(life.now == 1200 and C.p2.inv == false, "arranca con la vida llena y se le puede pegar")
+    W.hit(300) W.run(5) check(life.now == 900 and C.p2.hp == 1200, "un golpe le saca vida y la del juego queda llena")
+    check(W.hit(300, C.p1.go) == "salteado" and W.hit(300, C.p2.go) == "salteado", "los tiros de los jugadores no le hacen nada")
+    W.run(5) W.hit(300, nil, 1) W.run(5) check(life.now == 900, "los golpes a otros no cuentan")
+    C.p2.hp = 1150 W.run(5) check(life.now == 850 and C.p2.hp == 1200, "el fuego o el veneno tambien le sacan")
+    W.hit(100) C.p2.hp = 1199 W.run(1) check(life.now == 750, "un golpe no se cuenta dos veces")
+    check(W.kill(72) == 0 and W.kill(71) == 1, "ningun ataque lo da por muerto, a los demas si")
+    C.p1.hp = 500 W.run(2) C.p1.hp = 800 W.run(2) check(life.now == 1050, "si se cura el jugador 1 se curan los dos")
+    C.p2.grab = true W.run(200) C.p2.grab = nil W.run(2) check(life.now == 850, "un agarre largo sin aviso tambien le saca")
+    C.p2.grab = true W.run(50) W.hit(100) W.run(100) C.p2.grab = nil W.run(2) check(life.now == 750, "y con aviso solo le saca lo del golpe")
+    W.hit(5000) W.run(2) check(C.down and C.p2.hp > 1, "cae sin que el juego lo de por muerto")
+    paint() check(W.words == true, "avisa que cayo")
+    check(W.hit(50) == "salteado", "caido no recibe golpes")
+    C.p1.x = 9 W.run(100) check(C.down ~= nil, "no se levanta al instante")
+    W.run(160) check(not C.down and life.now == 600 and C.p2.hp == 1200, "el jugador 1 al lado lo levanta con media vida")
+    W.run(130) C.p1.x = -40 W.hit(5000) W.run(2000) check(C.down ~= nil, "lejos sigue caido")
+    W.run(500) check(not C.down and life.now == 360, "y al rato se levanta solo")
+    C.menu = true W.hit(10) W.run(5) check(life.now == 360, "en el menu no pasa nada")
+end
+do  -- el angulo de la camara 2 no sigue el acercamiento del jugador 1
+    local lens = assert(load(LENS, "angulo"))(math.abs)
+    for _ = 1, 40 do lens(83.6, false) end
+    local top = true
+    for i = 1, 60 do top = top and lens(math.max(50, 83.6 - i * 2), i > 2) == 83.6 end
+    for i = 1, 20 do top = top and lens(math.min(83.6, 50 + i * 2), false) == 83.6 end
+    check(top, "la camara del jugador 2 no se acerca cuando apunta el 1")
+    for _ = 1, 40 do lens(70, false) end
+    check(lens(70, false) == 70, "pero sigue un cambio que se queda")
+end
+do  -- el jugador 2 delante no le baja el arma al jugador 1; otro companero si
+    local lines = {}
+    local function mark(v) return { v = v, call = function(s, m, x) if m == "set_IsForbidAim" then s.v = x end return s.v end } end
+    local function body(id, up) local g = { id = id } g.tr = { call = function(_, m) return m == "get_GameObject" and g or m == "get_Parent" and up or m == "get_Position" and { x = 0, y = 0, z = 0 } or nil end }
+        g.call = function(_, m) return m == "get_Transform" and g.tr or m == "get_Name" and "cuerpo" end return g end
+    local g1, g2 = body(1), body(2)
+    local part, other, W = body(3, g2.tr), body(4), { own = mark(true) }
+    local work = { call = function(_, m) return m == "get_TargetGameObject" and W.t or m == "get_TargetAimCandidate" and W.c or nil end }
+    local ctl = { call = function() return W.c ~= nil and W.c.v end, get_field = function() return work end }
+    local C = { n = 0, tr2 = g2.tr, p2 = { call = function() return g2 end } }
+    C.p1 = { call = function(_, m) return m == "get_GameObject" and g1 or m == "get_ForbidAimController" and ctl or m == "get_IsHold" and W.aims or false end }
+    local sdk = { find_type_definition = function() return { get_method = function() return { call = function() return W.press end } end } end }
+    local go = assert(load(LET, "apuntar"))(C, "offline.", { info = function(s) lines[#lines + 1] = s end }, sdk, function(v) return v and v.id or 0 end,
+        function(v) return type(v) == "table" and v or nil end, function(g) return g == g2 and W.own or nil end, math.sqrt)
+    go() check(W.own.v == false, "al jugador 2 se le saca la marca de no apuntar")
+    W.t, W.c = part, mark(true) go() check(W.c.v == false, "tambien si la marca esta en una parte del cuerpo")
+    W.t, W.c = other, mark(true) go() check(W.c.v == true, "a los demas companeros no se les toca")
+    W.c = nil W.press = true for _ = 1, 20 do go() end
+    local n = 0 for _, l in ipairs(lines) do if l:find("L2 del jugador 1 sin apuntar", 1, true) then n = n + 1 end end
+    check(n == 1, "anota una vez por que no apunta")
 end
 os.exit(bad == 0 and 0 or 1)
