@@ -2,9 +2,19 @@
 
 Numbers match the build `re3coop.elf` shows when it starts. There are no releases yet.
 
-## 23
+## 24
 
 Not yet confirmed on console.
+
+- Lights no longer flicker when the players are far apart. The game hides lights its camera cannot see, with one switch per light for both cameras; that is now off while the screen is split.
+- Player 2 opens doors. A mistake made every attempt fail in 22 and 23.
+- Reloading right after a shot plays its animation, including the magnums. The order was given up before the shot had finished.
+- Player 2's shotgun waits about a second between shots.
+- Player 2 is freed when a story scene leaves them unable to walk. D-pad down does it too.
+
+## 23
+
+Item pickup confirmed on console. Doors failed, and reloads right after a shot had no animation.
 
 - Player 2 has limited ammo and reloads with Square, or by firing an empty weapon. The pistol always has spare ammo.
 - Player 2 picks up ammo and healing items with Cross, and heals with D-pad left. Items cannot be taken through walls. Weapons and key items are left for player 1.

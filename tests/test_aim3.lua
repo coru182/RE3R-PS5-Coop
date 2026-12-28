@@ -13,7 +13,7 @@ local LENS = "local abs = ...\n" .. cut("local zoom = ", "local function split("
 local LET = "local C, N, log, sdk, addr, obj, comp, sqrt = ...\n" .. cut("local let_aim\n", "---------------------------------------------------------------- vida del jugador 2") .. "\nreturn let_aim"
 local LIFE = "local C, N, NPC, NAMES, log, sdk, thread, addr, obj, try, draw, abs, max, min, floor, sqrt, imgui = ...\n" .. cut("local FALL_HP, RAISE", "---------------------------------------------------------------- cada cuadro") .. "\nreturn life_step, life, hud.life, hud.cross"
 local SHAPE = "local C, log, try, sdk, native, addr, abs, min, max, Vector3f = ...\n" .. cut("local function shape_setup()", "local function whole(mro)")
-local DOORS = "local C, log, sdk, native, abs, sqrt = ...\n" .. cut("C.door_setup = function()", "---------------------------------------------------------------- cada cuadro")
+local DOORS = "local C, log, sdk, native, abs, sqrt = ...\n" .. cut("C.door_setup = function()", "---------------------------------------------------------------- jugador 2 que no camina")
 local bad = 0
 local function check(ok, what) if not ok then bad = bad + 1 end print((ok and "OK  " or "MAL ") .. what) end
 local function world(w)
@@ -548,7 +548,10 @@ do  -- puertas
     end
     local a, b, c = door(0, 5), door(20, 5, { locked = true }), door(40, 5)
     local p, one, grab = { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 }, false
-    C.tr2 = { call = function() return p end } C.p1 = { call = function() return one end } C.p2 = { call = function() return grab end }
+    C.tr2 = { call = function() return p end } 
+    -- como en el juego: el personaje no tiene get_Position, la posicion esta en su Transform
+    C.p1 = { call = function(_, m) if m ~= "get_GameObject" then return nil end return { call = function(_, k) if k ~= "get_Transform" then return nil end return { call = function(_, q) if q == "get_Position" then return one end end } end } end }
+    C.p2 = { call = function() return grab end }
     assert(load(DOORS, "puertas"))(C, { info = function(s) lines[#lines + 1] = s end }, { typeof = function(n) return n end },
         function() return { call = function() return { get_elements = function() return { a, b, c } end } end } end, math.abs, math.sqrt)
     local function run(n) for _ = 1, n do C.n = C.n + 1 C.doors() end end
@@ -559,6 +562,43 @@ do  -- puertas
     run(200) check(a.asks == 1 and a.side == 0 and a.force == true, "empujandola se abre una sola vez, desde su lado, y hasta el final")
     p.x, one.x = 20, 20 run(30) check(b.asks == 0 and C.note and C.note.s == "CERRADA", "una trabada queda cerrada y avisa")
     p.x, one.x = 40, 0 run(90) check(c.asks == 0 and C.note.s == "JILL ESTA LEJOS", "lejos del jugador 1 no abre")
+end
+do  -- jugador 2 que no camina
+    local WALK = "local C, N, log, obj, moves, free_part, Vector3f, sqrt = ...\n" .. cut("C.walk_setup = function()", "---------------------------------------------------------------- luces")
+    local calls, st, p, wall = {}, { get_IsEvent = true, get_EventIdleNo = 3, get_CharacterControllerEnabled = false, get_GroundFixerEnabled = true }, { x = 0, y = 0, z = 0 }, false
+    local sub = { call = function(_, m, a) calls[#calls + 1] = m .. tostring(a or "") end }
+    local C = { dir = { x = 0, z = 1 }, p1 = { call = function() return false end } }
+    C.p2 = { call = function(_, m, a)
+        if m == "setPosition" then p.x, p.z = a.x, a.z return end
+        if m == "get_WallHitChecker" or m == "get_RestrictionCollector" then return sub end
+        if m:sub(1, 4) == "get_" then return st[m] end
+        calls[#calls + 1] = m
+        if m == "setEventMode" then st.get_IsEvent = a elseif m == "set_CharacterControllerEnabled" then st.get_CharacterControllerEnabled = a end
+    end }
+    assert(load(WALK, "caminar"))(C, "offline.", { info = function() end }, function(o) return o end, function() return "" end, function() return wall and 0.2 or 1 end, { new = function(x, y, z) return { x = x, y = y, z = z } end }, math.sqrt)
+    local function run(n, on) for _ = 1, n do C.walk(p, on ~= false, 1 / 60) end end
+    run(20) run(5, false) run(20) check(#calls == 0, "un rato corto quieto no toca nada")
+    st.get_IsJog = true run(120) check(#calls == 0, "empujando una pared con su animacion no toca nada") st.get_IsJog = nil
+    run(40) local all = table.concat(calls, " ")
+    check(st.get_IsEvent == false and st.get_CharacterControllerEnabled == true and all:find("Layer%)4") and not all:find("Layer%)8") and p.z == 0, "trabado: le saca las restricciones de la historia y deja las propias")
+    run(60) check(p.z > 0.2, "si sigue sin caminar se lo mueve a mano")
+    local z = p.z wall = true run(30) check(p.z == z, "a mano tampoco atraviesa paredes") wall = false
+    st.get_IsWalk = true run(1) z = p.z run(30) check(p.z == z, "cuando vuelve a caminar solo se lo suelta")
+    calls = {} C.p1 = { call = function() return true end } st.get_IsEvent = true C.loose() check(#calls == 0, "en plena escena no toca nada")
+end
+do  -- luces
+    local LIGHTS = "local C, native, sdk, addr, log = ...\n" .. cut("C.light_setup = function()", "---------------------------------------------------------------- cada cuadro")
+    local C, all = {}, {}
+    local function light(id, on)
+        local o = { id = id, on = on, draw = false } o.add_ref = function(s) return s end
+        o.call = function(_, m, a) if m == "get_Enabled" then return o.on elseif m == "set_Enabled" then o.on = a elseif m == "get_Valid" then return true elseif m == "get_GameObject" then return { call = function(_, _, v) o.draw = v end } end end
+        return o
+    end
+    all = { light(1, true), light(2, false) }
+    assert(load(LIGHTS, "luces"))(C, function() return { call = function() return { get_elements = function() return all end } end } end, { typeof = function(n) return n end }, function(o) return o.id end, { info = function() end })
+    C.lights(true) check(all[1].on == false and all[1].draw == true and all[2].draw == false, "dividida: la luz queda siempre prendida; la que no usaba el apagado no se toca")
+    all[3] = light(3, true) C.lights(true) check(all[3].on == false, "las luces de una zona nueva tambien")
+    C.lights(false) check(all[1].on and all[3].on and not all[2].on, "a pantalla completa vuelve todo a como estaba")
 end
 do  -- municion y objetos
     local BAG = "local C, N, B, RELOAD, gun, life, hud, cam, log, sdk, thread, single, each, native, addr, moves, free_part, draw, WT, floor, min, sqrt, sin, cos, pi, abs = ...\n"
@@ -598,14 +638,15 @@ do  -- municion y objetos
     for _ = 1, 30 do C.fire() end
     check(bag.mag[21] == 0 and C.fire() == false, "sin balas el arma no tira")
     check(run(512 | 2048) == 8 and C.loading, "vacio y con el gatillo apretado recarga solo")
-    run(512 | 2048, 5) check(run(512 | 2048) == 0, "la orden de recargar no se repite, y mientras tanto no dispara")
-    anim = "0:recarga" run(0, 10) check(asked == 0, "si la animacion arranco no hace falta nada mas")
+    anim = "4:pl_Hold_Shoot" run(512 | 2048, 40) check(run(512 | 2048) == 8 and asked == 0, "mientras se ve el tiro, la orden de recargar se mantiene")
+    anim = "3:pl_Hold_Reload" check(run(512 | 2048) == 0, "cuando arranca la animacion se suelta, y mientras tanto no dispara")
+    run(0, 60) check(C.loading and bag.mag[21] == 0 and asked == 0, "si la animacion arranco no hace falta nada mas")
     store = {} hooks.enableReload[1]({ 0, 55 }) check(hooks.enableReload[2](9) == 1, "mientras faltan balas el arma sigue recargando")
     hooks.executeReload[1]({ 0, 77 }) check(bag.mag[21] == 30 and bag.left[34] == 30, "las balas pasan de la reserva al cargador")
     hooks.enableReload[1]({ 0, 55 }) check(hooks.enableReload[2](9) == 0, "y lleno deja de recargar")
     store = {} hooks.enableReload[1]({ 0, 56 }) check(hooks.enableReload[2](9) == 9, "al jugador 1 no se le cambia nada")
     run(0, 30) check(not C.loading and run(64) == nil, "termina, y con el cargador lleno Cuadrado no hace nada")
-    C.fire() run(0) run(64) run(0, 20) check(asked == 1, "si la orden no mueve nada se le pide al arma") run(0, 90)
+    anim = "0:espera" C.fire() run(0) run(64) run(0, 95) check(asked == 1, "si la orden no mueve nada se le pide al arma") run(0, 40)
     check(not C.loading and bag.mag[21] == 30 and bag.left[34] == 29, "y sin animacion las balas entran igual")
     C.fire() run(64) grab = true run(0) grab = false check(not C.loading and bag.mag[21] == 29, "un agarre corta la recarga")
     gun.ty, gun.cat = 11, 1 run(0) for _ = 1, 3 do C.fire() end

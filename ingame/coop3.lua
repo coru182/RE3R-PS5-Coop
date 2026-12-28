@@ -624,7 +624,7 @@ end
 -- La escopeta y los magnums salen de a un tiro. Mientras le llega la orden de atacar, el juego le reinicia el tiro de
 -- escopeta a este personaje cada 3 cuadros: salian hasta 5 por apretada y la animacion nunca llegaba a verse.
 local function one_shot() return gun.cat == 1 or gun.ty == 31 or gun.ty == 32 end
-local GAP = 40                                  -- cuadros entre dos tiros de esas armas
+local GAP = { [1] = 62, [3] = 40 }              -- cuadros entre dos tiros: la escopeta tiene que terminar de bombear
 local function trigger(b, down)
     C.auto = gun.ok and gun.cat == RIFLE and C.hold and b & B.R2 ~= 0
     if not gun.ok or not C.p2 then return end
@@ -649,7 +649,7 @@ local function trigger(b, down)
     end
     if C.p2:call("get_IsJack") == true then return end
     if one_shot() then
-        if gun.shots == gun.base and gun.shots > 0 and C.n - gun.last < GAP then C.act, gun.since = 0, C.n return end     -- el pedido espera su turno
+        if gun.shots == gun.base and gun.shots > 0 and C.n - gun.last < (GAP[gun.cat] or 40) then C.act, gun.since = 0, C.n return end     -- el pedido espera su turno
         if gun.shots > gun.base then C.act = 0 end
     end
     if C.n - gun.since == 5 and (C.nq or 0) < 6 then C.nq = (C.nq or 0) + 1 log.info("a los 5 cuadros de disparar, movimientos " .. moves()) end
@@ -702,7 +702,6 @@ local function grabbed()                        -- para el informe: cuando lo ag
     end
 end
 local cam = {}
-local last, stuck, manual = nil, 0, false
 local function control()
     if not C.p2 then return end
     local b, lx, ly, rx, ry = 0, 0, 0, 0, 0
@@ -758,21 +757,9 @@ local function control()
     try("objetos", C.items, down)
     try("golpes", wounds)
     if C.n % 10 == 0 then try("atrapado", grabbed) end
-    if down & B.DOWN ~= 0 then try("traer", function() C.p2:call("setPosition", (side_of_p1())) last = nil end) end
-    -- si el juego no lo mueve con esas ordenes, se lo mueve a mano para poder seguir probando
+    if down & B.DOWN ~= 0 then try("traer", function() C.loose() C.p2:call("setPosition", (side_of_p1())) end) end
     local p = C.tr2:call("get_Position")
-    if m > 0.5 and not hold and not jack then
-        if not last then last = { x = p.x, z = p.z, t = 0 } end
-        last.t = last.t + dt
-        if not manual and last.t > 1.2 then
-            local d = sqrt((p.x - last.x) ^ 2 + (p.z - last.z) ^ 2)
-            if (C.nd or 0) < 12 then C.nd = (C.nd or 0) + 1 log.info(string.format("en %.1f s con la palanca se movio %.2f m", last.t, d)) end
-            stuck = d < 0.15 and stuck + 1 or 0
-            if stuck >= 2 then manual = true log.info("no se mueve con las ordenes: lo muevo a mano") end
-            last = nil
-        end
-        if manual and C.dir then C.p2:call("setPosition", Vector3f.new(p.x + C.dir.x * 2.5 * dt, p.y, p.z + C.dir.z * 2.5 * dt)) end
-    else last = nil end
+    try("caminar", C.walk, p, m > 0.5 and not hold and not jack and not C.down, dt)
     if C.n % 150 == 0 and (m > 0 or b ~= 0) and (C.nt or 0) < 80 then
         C.nt = (C.nt or 0) + 1
         try("estado", function()
@@ -2209,7 +2196,7 @@ C.door_setup = function()
     local function open(e, p, r)
         local d = e.d
         if d:call("get_Valid") ~= true or d:call("get_IsOpened") == true then return end
-        local one = C.p1:call("get_Position")
+        local one = C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position")
         local away = sqrt((one.x - p.x) ^ 2 + (one.z - p.z) ^ 2)
         local side = d:call("calcSide(via.vec3)", p)
         local busy, asleep, locked = d:call("get_IsOccupied") == true, d:call("isSleepTrigger") == true, d:call("get_IsLocked") == true
@@ -2254,6 +2241,87 @@ C.door_setup = function()
     end
 end
 C.door_setup()
+---------------------------------------------------------------- jugador 2 que no camina
+-- Despues de una escena o de un cambio de zona el personaje puede quedar con restricciones de la historia: apunta y dispara
+-- pero no acepta la orden de caminar. Se le sacan y, si no alcanza, se lo mueve a mano hasta que vuelva a caminar solo.
+C.walk_setup = function()
+    local WAIT, SPEED = 0.6, 2.5                    -- segundos sin moverse, y metros por segundo a mano
+    local LAYERS = { 3, 4, 5, 6, 7 }                -- SurvivorDefine.Restriction.Layer: agarres, escena, encargado, interaccion y mecanismos
+    local s = { bad = 0, logs = 0 }
+    local function told(t) if s.logs < 24 then s.logs = s.logs + 1 log.info(t) end end
+    local function get(o, m) local ok, v = pcall(function() return o:call(m) end) if ok then return v end end
+    function C.loose(say)                           -- le saca lo que lo frena; con say, deja escrito como estaba
+        local c = C.p2
+        local w, r, j = get(c, "get_WallHitChecker"), get(c, "get_RestrictionCollector"), obj(get(c, "get_JackDominator"))
+        if say then
+            told(string.format("no camina: evento %s, espera de escena %s, choca %s, paredes %s, trotar %s, caminar %s, piso %s, restricciones %s, agarrado %s/%s; movimientos %s", tostring(get(c, "get_IsEvent")),
+                tostring(get(c, "get_EventIdleNo")), tostring(get(c, "get_CharacterControllerEnabled")), tostring(w and get(w, "get_IsContact")), tostring(w and get(w, "get_PermitJog")), tostring(w and get(w, "get_PermitWalk")),
+                tostring(get(c, "get_GroundFixerEnabled")), tostring(r and get(r, "get_MergedTarget")), tostring(get(c, "get_IsJack")), tostring(j and get(j, "get_JackedOrJacking")), moves()))
+        end
+        if C.p1 and C.p1:call("get_IsEvent") == true then return end     -- en plena escena manda el juego
+        if get(c, "get_IsEvent") == true then c:call("setEventMode", false) end
+        if (get(c, "get_EventIdleNo") or 0) ~= 0 then c:call("set_EventIdleNo", 0) end
+        if r then for _, l in ipairs(LAYERS) do r:call("unregister(" .. N .. "SurvivorDefine.Restriction.Layer)", l) end end
+        if get(c, "get_CharacterControllerEnabled") == false then c:call("set_CharacterControllerEnabled", true) end
+        if get(c, "get_GroundFixerEnabled") == false then c:call("set_GroundFixerEnabled", true) end
+        if j and get(c, "get_IsJackFromEnemy") ~= true and get(j, "get_JackedOrJacking") == true then j:call("rejectSelf") end
+        if w then w:call("resetCondition") end
+        s.from, s.bad, s.hand = nil, 0, nil
+    end
+    function C.walk(p, on, dt)                      -- cada cuadro; on: la palanca pide caminar
+        if not on then s.from, s.hand = nil, nil return end
+        local goes = C.p2:call("get_IsWalk") == true or C.p2:call("get_IsJog") == true
+        if s.hand then
+            if goes then s.hand, s.bad = nil, 0 told("vuelve a caminar solo") return end
+            local v, k = C.dir, SPEED * dt
+            if v and free_part(p.x, p.y + 1, p.z, v.x * 0.5, 0, v.z * 0.5) >= 0.95 then C.p2:call("setPosition", Vector3f.new(p.x + v.x * k, p.y, p.z + v.z * k)) end
+            return
+        end
+        if not s.from then s.from = { x = p.x, z = p.z, t = 0 } end
+        s.from.t = s.from.t + dt
+        if s.from.t < WAIT then return end
+        local d = sqrt((p.x - s.from.x) ^ 2 + (p.z - s.from.z) ^ 2)
+        s.from = nil
+        if goes or d > 0.05 then s.bad = 0 return end
+        local n = s.bad + 1
+        if n == 1 then C.loose(true) else told("sigue sin caminar: lo muevo a mano") s.hand = true end
+        s.bad = n
+    end
+end
+C.walk_setup()
+---------------------------------------------------------------- luces
+-- El juego apaga las luces que la camara no ve, con una sola marca por luz y pensando en una sola camara. Con dos camaras se
+-- pisan y, si los jugadores estan lejos, las luces de uno parpadean. Mientras la pantalla esta dividida se saca ese apagado.
+C.light_setup = function()
+    local TYPE = "via.render.VolumeOccludee"
+    local w = { list = {}, n = 0, logs = 0 }
+    local function told(s) if w.logs < 20 then w.logs = w.logs + 1 log.info(s) end end
+    function C.lights(on)                           -- cada medio segundo: las zonas nuevas traen luces nuevas
+        if not on then
+            if w.n == 0 then return end
+            for _, o in pairs(w.list) do pcall(function() if o:call("get_Valid") ~= false then o:call("set_Enabled", true) end end) end
+            told("luces: vuelven a como las maneja el juego, " .. w.n)
+            w.list, w.n = {}, 0
+            return
+        end
+        local sc = native("get_CurrentScene")
+        local all, list, n, new = sc and sc:call("findComponents(System.Type)", sdk.typeof(TYPE)), {}, 0, 0
+        for _, o in ipairs(all and all:get_elements() or {}) do
+            local id = addr(o)
+            local had = w.list[id]
+            if o:call("get_Enabled") == true then
+                o:call("set_Enabled", false)
+                local go = o:call("get_GameObject")
+                if go then go:call("set_DrawSelf", true) end
+                had, new = had or o:add_ref(), new + 1
+            end
+            if had then list[id], n = had, n + 1 end
+        end
+        w.list, w.n = list, n
+        if new > 0 then told(string.format("luces: %d con el apagado por camara, %d nuevas", n, new)) end
+    end
+end
+C.light_setup()
 ---------------------------------------------------------------- cada cuadro
 local ready = 0
 local function busy()                           -- escenas y momentos en que la pantalla tiene que ser una sola
@@ -2326,6 +2394,8 @@ C.bag_setup = function()
     ------------------------------------------------ recarga
     -- La orden de recargar es la misma que la del jugador 1. Cuando la animacion llega al punto justo, el arma llama a
     -- executeReload: ahi entran las balas (de a una en la escopeta). Si no llama, entran igual despues de un rato.
+    -- Recien disparado, la animacion del tiro no deja empezar otra: la orden se mantiene hasta que se ve la de recargar.
+    local ASK = 90                                  -- cuadros que se insiste antes de pedirselo al arma
     local function wants() return rel ~= nil and bag.mag[rel.ty] < bag.size[rel.ty] and spare(rel.ty) > 0 end
     sdk.hook(sdk.find_type_definition(N .. "implement.Gun"):get_method("executeReload"), function(args)
         if not rel or not gun.arm or sdk.to_int64(args[2]) ~= gun.arm_addr then return end
@@ -2348,27 +2418,32 @@ C.bag_setup = function()
         meet(ty)
         if rel and (rel.ty ~= ty or C.down or C.p2:call("get_IsJack") == true) then finish("cortada") end
         if rel then
-            local t = C.n - rel.t
-            if t == 14 then
+            local t, one = C.n - rel.t, gun.cat == 1
+            if not rel.seen then
                 local m = moves()
-                told("recargando, movimientos " .. m)
-                if m == rel.moves and not rel.own then told("la orden de recargar no movio nada: se lo pido al arma") C.p2:call("get_Equipment"):call("requestReload") end
+                if m:find("Reload", 1, true) then
+                    rel.seen = C.n
+                    told(string.format("recargando a los %d cuadros, movimientos %s", t, m))
+                elseif t == ASK then
+                    told("la orden de recargar no movio nada: se lo pido al arma; movimientos " .. m)
+                    C.p2:call("get_Equipment"):call("requestReload")
+                end
             end
-            local one = gun.cat == 1
-            local late = one and 45 or 100
+            -- sin aviso del arma las balas entran igual: pronto si nunca hubo animacion, y bien despues si la hubo
+            local late = rel.seen and rel.seen - rel.t + 130 or ASK + 30
             if not rel.own and t >= late and (not one or (t - late) % 40 == 0) then fill(ty, one and 1 or nil) if not one then rel.done = true end end
             if rel.own and not wants() and C.n - rel.last >= 25 then finish("lista")
             elseif rel.own and wants() and C.n - rel.last >= 90 then finish("a medias")
             elseif not rel.own and (rel.done or not wants()) then finish("lista sin animacion")
             elseif t > 600 then finish("vencida") end
-            if rel then return t < 6 and RELOAD or 0 end
+            if rel then return not rel.seen and not rel.own and t < ASK and RELOAD or 0 end
         end
         local empty = bag.mag[ty] <= 0
         local pull = b & B.R2 ~= 0 and b & B.L2 ~= 0
         if (down & B.SQUARE ~= 0 or empty and pull) and bag.mag[ty] < bag.size[ty] and not C.down and C.p2:call("get_IsJack") ~= true then
             if spare(ty) > 0 then
                 bag.eq = addr(C.p2:call("get_Equipment"))
-                rel = { ty = ty, t = C.n, moves = moves() }
+                rel = { ty = ty, t = C.n }
                 C.loading = true
                 return RELOAD
             elseif down & (B.SQUARE | B.R2) ~= 0 then note("SIN BALAS") end
@@ -2563,6 +2638,7 @@ re.on_application_entry("LateUpdateBehavior", function()
         C.menu = ready > 0 and try("menu", menu_open) or false
         try("pantalla", split, ready >= 16 and C.p1 ~= nil and C.tr2 ~= nil and not try("escena", busy), C.menu)
     end
+    if C.n % 30 == 10 and not C.menu then try("luces", C.lights, cam.on == true) end
     try("camara 2", aim_camera)
     try("oido", listen)
     if C.p2 and C.p1 and ready >= 16 then
@@ -2575,10 +2651,13 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 23. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 24. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
-        log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))
+        local now = os.clock()
+        local fps = C.beat and 1800 / max(0.001, now - C.beat) or 0
+        C.beat = now
+        log.info(string.format("pulso: cuadro %d, %.0f por segundo, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, fps, a, x, h, m, k))
     end
     if not cam.on then return end
     if not cam.since or C.n - cam.since < 12 then return end   -- al dividir, el dibujo tarda unos cuadros en acomodarse a las mitades
