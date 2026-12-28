@@ -1851,6 +1851,19 @@ end
 -- llegan a un enemigo asignado al jugador 2 se cambian de destino.
 local SIGHT, DAMAGE = 5, 2
 local hunt = { list = {}, k = 0, logs = 0 }
+-- El juego solo deja atacar a los enemigos que estan en la misma zona del mapa que el jugador 1: en cada cuadro les pone o les
+-- saca una marca (EnemyDefine.ConditionStateBitFlag.SAME_AREA). A los que persiguen al jugador 2 se les deja siempre puesta.
+hunt.on2 = {}
+sdk.hook(sdk.find_type_definition(N .. "EnemyController"):get_method("update"), function(args)
+    thread.get_hook_storage().e = hunt.on2[sdk.to_int64(args[2])]
+end, function(ret)
+    local h = thread.get_hook_storage().e
+    if h and h.who == 2 and h.flags then
+        local v = h.flags:read_dword(0x10)          -- BitFlag.Flag
+        if v & 2 == 0 then hunt.marked = (hunt.marked or 0) + 1 h.flags:write_dword(0x10, v | 2) end
+    end
+    return ret
+end)
 local function told_hunt(s) if hunt.logs < 30 then hunt.logs = hunt.logs + 1 log.info(s) end end
 sdk.hook(sdk.find_type_definition(N .. "EnemyHateController"):get_method("find"), function(args)
     local h = hunt.list[sdk.to_int64(args[2])]
@@ -1867,11 +1880,11 @@ end)
 local function choose(h, d1, d2, seen)          -- a cual de los dos: el mas cercano, sin cambiar a cada rato
     if C.down then return 1 end                 -- caido no lo persigue nadie
     if h.lock and C.n < h.lock then return h.want end
-    if h.who == 2 then return (d2 > 16 or d1 < d2 * 0.7) and 1 or 2 end
-    return d2 < 12 and d2 < d1 * 0.8 and seen() and 2 or 1
+    if h.who == 2 then return (d2 > 26 or d1 < d2 * 0.7) and 1 or 2 end
+    return d2 < 22 and d2 < d1 * 0.8 and seen() and 2 or 1
 end
 local function hunting()                        -- cada 10 cuadros, un tercio de los enemigos por vez
-    if not C.p2 or not C.p1 or C.p2:call("get_isStarted") ~= true then hunt.g1, hunt.list = nil, {} return end
+    if not C.p2 or not C.p1 or C.p2:call("get_isStarted") ~= true then hunt.g1, hunt.list, hunt.on2 = nil, {}, {} return end
     local g1, g2 = C.p1:call("get_GameObject"), C.p2:call("get_GameObject")
     hunt.g1, hunt.g2, hunt.a1, hunt.a2 = g1:add_ref(), g2:add_ref(), addr(g1), addr(g2)
     local a, b = g1:call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
@@ -1888,7 +1901,10 @@ local function hunting()                        -- cada 10 cuadros, un tercio de
             local t = obj(e:call("get_Think"))
             local kind = t and t:get_type_definition():get_full_name() or ""
             h = { who = 1, kind = kind:match("[^.]+$") or "?", boss = kind:find("Em[79]%d%d%d") ~= nil }     -- Nemesis y los jefes siguen con el jugador 1
+            h.flags = obj(e:call("get_ConditionFlagsField")) h.flags = h.flags and h.flags:add_ref()
+            h.e = addr(e)
             hunt.list[id] = h
+            if not h.boss then hunt.on2[h.e] = h end
         end
         live[id], all = true, all + 1
         if h.who == 2 then on2 = on2 + 1 end
@@ -1902,7 +1918,7 @@ local function hunting()                        -- cada 10 cuadros, un tercio de
         local want = choose(h, d1, d2, function()
             local z = tr:call("get_AxisZ")
             local front = ((b.x - p.x) * z.x + (b.z - p.z) * z.z) / max(0.1, d2)
-            if not awake and d2 > 2.5 and (front < 0.3 or d2 > 8) then return false end
+            if not awake and d2 > 2.5 and (front < 0.3 or d2 > 13) then return false end
             return free_part(p.x, p.y + 1.4, p.z, b.x - p.x, b.y - p.y, b.z - p.z) >= 0.85
         end)
         if want == h.who and (want == 1 or C.n < (h.again or 0)) then return end
@@ -1919,10 +1935,10 @@ local function hunting()                        -- cada 10 cuadros, un tercio de
             h.who = want
         end
     end)
-    for id in pairs(hunt.list) do if not live[id] then hunt.list[id] = nil end end
+    for id, h in pairs(hunt.list) do if not live[id] then hunt.list[id] = nil if hunt.on2[h.e] == h then hunt.on2[h.e] = nil end end end
     if C.n % 600 < 10 and all > 0 and (hunt.sums or 0) < 20 then
         hunt.sums = (hunt.sums or 0) + 1
-        log.info(string.format("enemigos: %d, detras del jugador 2 %d, pedidos desviados %d", all, on2, hunt.turned or 0))
+        log.info(string.format("enemigos: %d, detras del jugador 2 %d, pedidos desviados %d, marcas de zona puestas %d", all, on2, hunt.turned or 0, hunt.marked or 0))
     end
 end
 local function free_grab()                      -- si un agarre al jugador 2 no termina solo, se lo suelta
@@ -2098,10 +2114,10 @@ do
     end
 end
 
--- Lo que se ve encima del juego: abajo a la izquierda de cada mitad, el nombre y una barra fina que se apaga si no pasa nada.
+-- Lo que se ve encima del juego: el golpe, la caida, soltarse y los avisos. La vida se ve en el inventario y en la luz del control.
 local hud = {}
 local function hud_setup()       -- en una funcion aparte: Lua admite 200 locales por funcion
-    local bars = { {}, {} }
+    local b2 = { hurt = 0 }
     local WHITE, AMBER, RED = 0xE0E0E0, 0x3CB4E6, 0x3838D8     -- azul, verde, rojo
     local function tone(c, a) return floor(max(0, min(1, a)) * 255) << 24 | c end
     local function words(s, x, y, c, a, px, mid)    -- texto con sombra; mid: centrado en x, o "der" para que termine ahi
@@ -2115,21 +2131,10 @@ local function hud_setup()       -- en una funcion aparte: Lua admite 200 locale
         draw.filled_rect(x - 2, y - 2, w + 4, h + 4, tone(0, a * 0.65))
         if k > 0 then draw.filled_rect(x, y, w * min(1, k), h, tone(c, a)) end
     end
-    local function plate(i, x, name, k)
-        local b = bars[i]
-        if not b.k or abs(b.k - k) > 0.001 then
-            if b.k and k < b.k then b.hurt = 1 end
-            b.k, b.idle = k, 0
-        end
-        b.idle = b.idle + 1
-        b.trail = max(k, (b.trail or k) - 0.006)    -- lo recien perdido queda marcado un momento
-        b.hurt = max(0, (b.hurt or 0) - 0.05)
-        local want = k > 0.6 and b.idle > 300 and 0.3 or 1
-        b.a = (b.a or 1) + (want - (b.a or 1)) * 0.1
-        local c = k > 0.6 and WHITE or k > 0.3 and AMBER or RED
-        words(name, x, 988, WHITE, b.a, 26)
-        gauge(x, 1024, 220, 6, k, c, b.a)
-        if b.trail > k then draw.filled_rect(x + 220 * k, 1024, 220 * (min(1, b.trail) - k), 6, tone(RED, b.a * 0.7)) end
+    local function wound(k)                     -- cuanto se nota el golpe que acaba de recibir el jugador 2
+        if b2.k and k < b2.k - 0.001 then b2.hurt = 1 else b2.hurt = max(0, b2.hurt - 0.05) end
+        b2.k = k
+        return b2.hurt
     end
     local function edge(c, a)                   -- borde de color en la mitad del jugador 2, que se pierde hacia adentro
         for i = 0, 7 do
@@ -2186,11 +2191,8 @@ local function hud_setup()       -- en una funcion aparte: Lua admite 200 locale
     end
     local function life_draw(name1, name2)
         if not life.now or not C.p2 or C.menu then return end
-        local h1 = obj(C.p1 and C.p1:call("get_HitPointController"))
-        local full1 = h1 and h1:call("get_DefaultHitPoint") or 0
-        if full1 > 0 then plate(1, 48, name1, h1:call("get_CurrentHitPoint") / full1) end
-        if not (C.bag and C.bag.open) then plate(2, 1008, name2, life.now / life.full) end
-        if bars[2].hurt > 0 then edge(0x1818B0, bars[2].hurt * 0.5) end
+        local hurt = wound(life.now / life.full)
+        if hurt > 0 then edge(0x1818B0, hurt * 0.5) end
         mash()
         if C.note then
             local left = C.note.t - C.n
@@ -2224,9 +2226,9 @@ hud_setup()
 -- animacion que dirige el comportamiento de los companeros, que aca esta apagado.
 C.door_setup = function()
     local DOOR = "offline.escape.gimmick.action.EsGimmickDoorBase"
-    local OPEN = 3                                  -- EsGimmickDoorBase.PeekedRoutine
-    local CLOSE = 4
-    local REACH, FAR, NEAR = 1.5, 50, 2.2           -- metros: del jugador 2 a la puerta para abrirla, del jugador 2 al 1, y hasta donde la tiene abierta
+    local REST, DELAY, OPEN, CLOSE = 1, 2, 3, 4     -- EsGimmickDoorBase.PeekedRoutine
+    local PACE, PUSH = 0.033, 4                     -- cuanto se abre por cuadro (medio segundo en total), y cuadros empujando para pedirla
+    local REACH, FAR, NEAR = 1.7, 50, 2.2           -- metros: del jugador 2 a la puerta para abrirla, del jugador 2 al 1, y hasta donde la tiene abierta
     local w = { list = {}, at = -1000, push = 0, calm = 0, told = 0 }
     local function told(s) if w.told < 40 then w.told = w.told + 1 log.info(s) end end
     local function name(d) local go = d:call("get_GameObject") return go and tostring(go:call("get_Name")) or "?" end
@@ -2265,32 +2267,42 @@ C.door_setup = function()
         told(string.format("puerta %s: a %.2f m, lado %s, trabada %s, cerrojo %s, ocupada %s, apagada %s, propia %s, jugador 1 a %.1f m, la abre: %s; %s", name(d), r, tostring(side), tostring(locked), tostring(latch),
             tostring(busy), tostring(asleep), tostring(own), away, did, state(d)))
     end
-    -- El juego cierra la puerta apenas el jugador 1 no la toca por dos decimas de segundo (_TimerContactPl), aunque recien
-    -- empiece a abrirse. requestDoorOpenKeep renueva ese tiempo: se llama en cada cuadro hasta que se abre del todo y mientras
-    -- el jugador 2 sigue al lado. Despues la cierra el juego, como siempre.
+    -- El juego abre la puerta al ritmo con que la empuja el jugador 1, y al jugador 2 no lo ve: espera medio segundo, la abre
+    -- cada vez mas despacio y a los tres segundos la cierra. Mientras el jugador 2 esta al lado se termina esa espera, se le da el
+    -- ritmo y se pone en cero la cuenta para cerrarla. requestDoorOpenKeep renueva el contacto. Despues la cierra el juego.
+    local function let_go(why)
+        told(string.format("puerta %s: %s a los %d cuadros, %s", name(w.now.e.d), why, C.n - w.now.t, state(w.now.e.d)))
+        w.now, w.calm = nil, C.n
+    end
     local function follow()
         local n, d = w.now, w.now.e.d
         local t = C.n - n.t
         if d:call("get_Valid") ~= true then w.now = nil return end
         if t == 5 or t == 30 or t == 90 or t == 240 then told(string.format("puerta %s, a los %d cuadros: %s", name(d), t, state(d))) end
         local q, p = part(d), C.tr2:call("get_Position")
-        local v = q and q:get_field("Value") or 1
+        local v, at = q and q:get_field("Value") or 1, d:get_field("_PeekedRno")
         if not n.full and v >= 0.8 then n.full = C.n told(string.format("puerta %s: abierta del todo a los %d cuadros", name(d), t)) end
         local near = (n.e.x - p.x) ^ 2 + (n.e.z - p.z) ^ 2 < NEAR * NEAR
-        if n.full and C.n - n.full > 60 and not near or not n.full and t > 300 then
-            told(string.format("puerta %s: la suelta a los %d cuadros, %s", name(d), t, state(d)))
-            w.now = nil
-            return
-        end
+        if not near and (n.full and C.n - n.full > 60 or not n.full and t > 60) then return let_go("la suelta") end
+        if at == REST and v < 0.05 and t > 20 then return let_go("quedo cerrada, se puede volver a empujar") end
         d:call("requestDoorOpenKeep")
-        local at = d:get_field("_PeekedRno")
+        if near then d:set_field("_TimerForceClose", 0.0) end
         if at == CLOSE and (n.back or 0) < 5 then
             n.back = (n.back or 0) + 1
             d:set_field("_PeekedRno", OPEN)
             told("puerta " .. name(d) .. ": se estaba cerrando, la vuelve a abrir")
             at = OPEN
         end
-        if at == OPEN and v < 1 and d:get_field("_RequestedForceOpen") ~= true then d:set_field("_RequestedForceOpen", true) end
+        if at == DELAY then
+            local wait = d:get_field("_PeekedTimer")
+            if wait then wait:set_field("_TransitTime", 999.0) end
+        elseif at == OPEN and v < 1 then
+            if d:get_field("_RequestedForceOpen") ~= true then d:set_field("_RequestedForceOpen", true) end
+            local all = d:get_field("_PeekedWork")
+            for _, one in ipairs(all and all:get_elements() or {}) do
+                if one:get_field("Speed") < PACE then one:set_field("Speed", PACE) end
+            end
+        end
     end
     function C.doors()
         if not C.p2 or not C.tr2 or not C.p1 then return end
@@ -2306,7 +2318,7 @@ C.door_setup = function()
         end
         if best and w.now and w.now.e.x == best.x and w.now.e.z == best.z then best = nil end      -- ya la esta abriendo
         w.push = best and w.push + 1 or 0
-        if w.push >= 10 then w.push = 0 open(best, p, far) end
+        if w.push >= PUSH then w.push = 0 open(best, p, far) end
     end
 end
 C.door_setup()
@@ -2547,6 +2559,86 @@ C.light_setup = function()
 end
 C.light_setup()
 ---------------------------------------------------------------- cada cuadro
+---------------------------------------------------------------- luz, gatillos y vibracion del control del jugador 2
+-- El juego se los da solo al control del jugador 1. La luz usa sus mismos colores para cada estado de la vida, y los gatillos
+-- los datos que trae cada arma: uno para sostenerla (L2), otro para disparar y otro para la rafaga (R2).
+C.feel_setup = function()
+    local PAD5 = "setAdaptiveTriggerFeedback(via.hid.AdaptiveTriggerMotor, System.Single, System.Single, System.Single, System.Single)"
+    local COLORS = { FINE = 0xFF00FF00, CAUTION = 0xFF0080FF, DANGER = 0xFF0000FF }      -- alfa, azul, verde, rojo
+    local f = { logs = 0 }
+    local function told(s) if f.logs < 30 then f.logs = f.logs + 1 log.info("[control 2] " .. s) end end
+    local function setting(ty, m) local o = sdk.get_managed_singleton(ty) return o ~= nil and o:call(m) == true end
+    local function colors()                         -- los del juego: InputSystem.LightBarColorParams, nombre y color
+        if f.colors then return end
+        f.colors = true
+        local ok, e = pcall(function()
+            each(single("InputSystem"):get_field("LightBarColorParams"), function(p)
+                local k, c = tostring(p:get_field("Name")):upper(), p:read_dword(0x18)
+                if COLORS[k] and c & 0xFFFFFF ~= 0 then COLORS[k] = c | 0xFF000000 end
+                told(string.format("color de %s: %08X", k, c))
+            end)
+        end)
+        if not ok then told("colores propios: " .. tostring(e)) end
+    end
+    local function light(kind)
+        local c = kind and COLORS[kind] or 0xFF000000
+        if not f.ps or c == f.c and C.n - f.ct < 60 then return end
+        if c ~= f.c and kind and f.kind ~= kind then f.kind = kind told("luz: " .. kind) end
+        f.c, f.ct = c, C.n
+        f.val = f.val or ValueType.new(sdk.find_type_definition("via.Color"))
+        f.val:write_dword(0, c)
+        C.pad:call("set_LightBarColor", f.val)
+    end
+    local function trigger(i, d, what)              -- i: 0 = L2, 1 = R2; d: potencia, frecuencia, desde y hasta
+        local s = d and string.format("%.2f %.2f %.2f %.2f", d[1], d[2], d[3], d[4]) or "suelto"
+        if not f.dual or f[i] == s then return end
+        f[i] = s
+        C.pad:call(PAD5, i, d and d[1] or 0.0, d and d[2] or 0.0, d and d[3] or 0.0, d and d[4] or 0.0)
+        if d then told(string.format("gatillo %s, arma %s, %s: %s", i == 0 and "L2" or "R2", tostring(gun.ty), what, s)) end
+    end
+    local function data(o) return o and { o:get_field("Power"), o:get_field("Frequency"), o:get_field("StartPos"), o:get_field("EndPos") } or nil end
+    local function weapon()                         -- los datos del arma que tiene en la mano, leidos una vez por arma
+        local a = mine()
+        if not a then return nil end
+        if f.arm ~= addr(a) then
+            f.arm = addr(a)
+            local parts = a:call("get_WeaponParts") or 0
+            local function set(k) local u = obj(a:get_field(k)) return u and data(obj(u:call("GetProperData", parts))) end
+            f.set = { hold = data(obj(a:get_field("HoldAdaptiveTriggerUserData"))), fire = set("FireAdaptiveTriggerUserData"), burst = set("ActiveAdaptiveTriggerUserData") }
+            told(string.format("arma %s: sostener %s, disparar %s, rafaga %s", tostring(gun.ty), tostring(f.set.hold ~= nil), tostring(f.set.fire ~= nil), tostring(f.set.burst ~= nil)))
+        end
+        return f.set
+    end
+    local function shake(k, n) if not f.still and (not f.k or k >= f.k) then f.k, f.stop = k, C.n + n end end
+    function C.feel()                               -- cada cuadro
+        if not C.pad then f.pad = nil return end
+        if f.pad ~= C.pad_addr then
+            f.pad, f.c, f.ct, f[0], f[1], f.on = C.pad_addr, nil, 0, nil, nil, nil
+            local t = C.pad:get_type_definition()
+            f.ps, f.dual = t:is_a("via.hid.PSGamePadDevice"), t:is_a("via.hid.DualSenseDevice")
+            told(t:get_full_name() .. ", luz " .. tostring(f.ps) .. ", gatillos " .. tostring(f.dual))
+        end
+        if C.n % 60 == 0 or f.free == nil then
+            f.free, f.still = setting("hikako.AdaptiveTriggerManager", "get_isOptionSettingAdaptiveTriggerOff"), setting("offline.VibrationManager", "get_isOptionSettingVibrationOff")
+        end
+        local play = C.p2 ~= nil and life.now ~= nil and not C.menu
+        if play then
+            colors()
+            local k = life.now / life.full
+            if C.down then light(C.n % 40 < 20 and "DANGER" or nil) else light(k > 0.6 and "FINE" or k > 0.3 and "CAUTION" or "DANGER") end
+            if f.life and life.now < f.life then shake(0.9, 14) end
+            if f.shots and gun.shots > f.shots then f.shot = C.n shake(0.5, 4) end
+            f.life, f.shots = life.now, gun.shots
+        end
+        local s = play and not f.free and not C.down and not C.loading and not (C.bag and C.bag.open) and C.p2:call("get_IsJack") ~= true and weapon() or nil
+        trigger(0, s and s.hold, "sostener")
+        local burst = s and C.hold and s.burst and gun.since and f.shot and C.n - f.shot < 12
+        trigger(1, s and C.hold and (burst and s.burst or s.fire) or nil, burst and "rafaga" or "disparar")
+        if f.k and (C.n >= f.stop or not play) then f.k = nil end
+        if f.k ~= f.on then f.on = f.k C.pad:call("setMotorPower", 0, f.k or 0.0) C.pad:call("setMotorPower", 1, f.k or 0.0) end
+    end
+end
+C.feel_setup()
 local ready = 0
 local function busy()                           -- escenas y momentos en que la pantalla tiene que ser una sola
     return C.p1:call("get_IsEvent") == true
@@ -2867,6 +2959,29 @@ C.bag_setup = function()
     local function plain(s)                         -- textos del juego: sin marcas ni saltos de linea
         return (s:gsub("<[^>]*>", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
     end
+    -- Textos del menu, del juego y en el idioma de la consola: los identificadores que el juego guarda en via.gui.MsgID.
+    local MSG = {
+        title = "42efbf9d7e873049965f3fc04b9e349a", ok = "5ea264ffc88c414ca33f8c1753df21f7", back = "0f1d30c4d75dff44b326191b492168cb", close = "49d371fd6e906d43a6b883745d5b3724",
+        use = "16b1b40b5bff8b4f971fe2d9fd6e4a37", equip = "f3096a14d5225f4e9feb40ed5e1b152f", mix = "28c4cdcc7448ce4d881efba6a106ca1e", pad = "bb0e231e44cc5f42ab84587374faae48",
+        use_help = "3f8cb9bd9a78dd46889fa8578cad5116", equip_help = "c344dd847fcd2b43a09c457314668d1e", mix_help = "f85c1324ec949648804023e1c7b709b6", pad_help = "76430b361f94184c8bdbd030ea526c53",
+        mixing = "f95231aaa53fe04c86d397886f9f180b", padding = "99d8f518d3171b439f793fc55ff3fe98",
+    }
+    local function say(k, own)                      -- own: lo que se pone si el juego no lo tiene
+        bag.say = bag.say or {}
+        local e = bag.say[k]
+        if not e or not e.game and e.t < 3 and C.n - e.at > 120 then
+            local ok, s = pcall(function()
+                local id = ValueType.new(sdk.find_type_definition("System.Guid"))
+                for i = 0, 15 do id:write_byte(i, tonumber(MSG[k]:sub(i * 2 + 1, i * 2 + 2), 16)) end
+                return sdk.find_type_definition("via.gui.message"):get_method("get(System.Guid)"):call(nil, id)
+            end)
+            s = ok and s and plain(tostring(s)) or ""
+            e = { game = s ~= "" and s or nil, t = (e and e.t or 0) + 1, at = C.n }
+            bag.say[k] = e
+            told(string.format("texto %s: %s", k, e.game or ok and "vacio" or "no se pudo pedir"))
+        end
+        return e.game or own
+    end
     local function about(q)                         -- la descripcion que trae el juego, y tal cual para la pieza original
         bag.about = bag.about or {}
         if not bag.about[q.key] then
@@ -3006,14 +3121,15 @@ C.bag_setup = function()
     local function pads() local o = {} for i = 1, 4 do o[i] = wearable(bag.pads[i]) end return o end
     local function commands(q)
         local o = {}
-        local function put(s, what, help) o[#o + 1] = { s, what, help } end
-        if q.arm and q.ty ~= gun.ty then put("Equipar", "equipar", "La toma en la mano.") end
+        local function put(s, what, help, pic) o[#o + 1] = { s, what, help, pic = pic } end     -- pic: el dibujo de esa orden en el juego
+        if q.arm and q.ty ~= gun.ty then put(say("equip", "Equipar"), "equipar", say("equip_help", "La toma en la mano."), 3) end
         if q.heal then
-            put("Usar", "usar", "Se cura " .. (C.name2 or "el jugador 2") .. ".")
-            put("Curar a " .. (C.name1 or "Jugador 1"), "dar", "Tiene que estar al lado.")
+            local use = say("use", "Usar")
+            put(use, "usar", say("use_help", "Se cura."), 2)
+            put(use .. ": " .. (C.name1 or "JUGADOR 1"), "dar", q.s .. ": " .. (C.name1 or "JUGADOR 1"), 2)
         end
-        put("Combinar", "mezclar", q.arm and "Con sus balas: la recarga." or q.ammo and "Con su arma: la recarga." or "Con otra planta o polvora.")
-        if q.arm or q.heal then put("Acceso rapido", "cruceta", "Queda en una flecha de la cruceta.") end
+        put(say("mix", "Combinar"), "mezclar", say("mix_help", "Con sus balas, su arma u otra planta."), 6)
+        if q.arm or q.heal then put(say("pad", "Acceso rapido"), "cruceta", say("pad_help", "Queda en una flecha de la cruceta."), 5) end
         return o
     end
     local function press(down)                      -- X y Circulo segun en que se esta
@@ -3201,11 +3317,11 @@ C.bag_setup = function()
         if mixing then for i = 0, n - 1 do fits[i] = i + from ~= bag.from and match(bag.grid[bag.from], bag.grid[i + from]) ~= nil end end
         local flash = bag.flash and C.n - bag.flash_t < 40 and bag.flash - from or nil
         draw.filled_rect(960, 0, 960, 1080, hud.tone(0x080808, a * 0.62))
-        hud.words("INVENTARIO", X0 + 187, 84, hud.WHITE, a, 32, true)
+        hud.words(say("title", "INVENTARIO"), X0 + 187, 84, hud.WHITE, a, 32, true)
         rule(X0 - 12, 134, 400, a * 0.7)
         local view = {}
         for i = 0, n - 1 do view[i] = bag.grid[i + from] end
-        if not (p and p.slots({ list = view, total = n, cursor = bag.cur - from, gun = gun.ty, mix = mixing and bag.from - from or nil, fits = fits, flash = flash, flash_new = flash ~= nil and C.n - bag.flash_t <= 1 })) then
+        if not (p and p.slots({ list = view, total = n, cursor = bag.cur - from, gun = gun.ty, mix = mixing and bag.from - from or nil, fits = fits, menu = bag.mode == "menu" and bag.menu or nil, flash = flash, flash_new = flash ~= nil and C.n - bag.flash_t <= 1 })) then
             for pass = 1, 2 do                      -- el elegido al final, para que su borde quede arriba
                 for i = 0, n - 1 do
                     local q, here = view[i], i == bag.cur - from
@@ -3222,7 +3338,7 @@ C.bag_setup = function()
         end
         local list, set = pads(), bag.mode == "cruceta"
         if not (p and p.quick({ list = list, here = set and bag.to or nil, set = set })) then cross(list, set and bag.to, set, a, 1700, 330) end
-        if bag.mode == "menu" then menu(a) end
+        if bag.mode == "menu" and not (p and p.commands()) then menu(a) end
         pulse(a)
         local q = on()
         local short, long = "", ""
@@ -3232,13 +3348,13 @@ C.bag_setup = function()
             rule(1448, 800, 440, a * 0.7)
             for i, s in ipairs(wrap(short, 21, 420)) do if i <= 5 then hud.words(s, 1460, 784 + i * 27, 0xD0D0D0, a, 21) end end
         end
-        local help = C.note and C.note.s or bag.mode == "menu" and bag.menu.list[bag.menu.at][3] or mixing and "Elegi con que combinarlo." or set and "Elegi una flecha y confirma." or nil
+        local help = C.note and C.note.s or bag.mode == "menu" and bag.menu.list[bag.menu.at][3] or mixing and say("mixing", "Elegi con que combinarlo.") or set and say("padding", "Elegi una flecha y confirma.") or nil
         if help then draw.filled_rect(960, 940, 960, 40, hud.tone(0x202020, a * 0.6)) hud.words(help, 1440, 944, 0xD8D8D8, a, 23, true) end
         local x = 1880                              -- los botones, de derecha a izquierda
         local function key(s, f) x = x - hud.wide(s, 24) hud.words(s, x, 1000, hud.WHITE, a, 24) x = x - 26 f(x, 1016, 0.62, a) x = x - 40 end
-        key(bag.mode and "Volver" or "Cerrar", hud.ring)
-        if q or bag.mode then key("Confirmar", hud.button) end
-        if q and q.heal and not bag.mode then key("Curar a " .. (C.name1 or "Jugador 1"), hud.square) end
+        key(bag.mode and say("back", "Volver") or say("close", "Cerrar"), hud.ring)
+        if q or bag.mode then key(say("ok", "Confirmar"), hud.button) end
+        if q and q.heal and not bag.mode then key(say("use", "Usar") .. ": " .. (C.name1 or "JUGADOR 1"), hud.square) end
     end
     function C.items(down)                          -- cada cuadro
         C.near, C.seen = nil, nil
@@ -3376,7 +3492,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
             C.p2, C.ctrl, C.ord, C.tr2, C.ord_addr = nil, nil, nil, nil, nil
             voice.seq, voice.fsm = nil, nil
             heard.at, heard.gun1, heard.hand, heard.tag2, heard.seen, heard.made, heard.wait, heard.asked, heard.mute, heard.last = {}, nil, nil, nil, nil, nil, nil, nil, nil, 0
-            hunt.g1, hunt.list, hunt.held = nil, {}, nil
+            hunt.g1, hunt.list, hunt.on2, hunt.held = nil, {}, {}, nil
             life.me, life.hp_addr, life.now, C.down = nil, nil, nil, nil
             C.fight = nil
             spawn = { stage = "elegir", t = 0 }
@@ -3394,6 +3510,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
         try("vida", life_step)
         try("control", control)
         try("puertas", C.doors)
+        try("luz y gatillos", C.feel)
         try("paso", C.gait)
         if C.n % 5 == 1 then try("zona", C.stay) end
         if C.n % 300 == 7 and C.p2 and gun.list then try("guardar", C.keep) end
@@ -3419,7 +3536,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 28. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 29. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         local now = os.clock()

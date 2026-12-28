@@ -198,9 +198,11 @@ local function fit(h)                               -- lugar y tamano: x en la m
     dirty(h.view, 3000)
     return true
 end
+-- La cruceta, en el diseno: centro en 1520 y 272 para cada lado cuando hay un arma de dos casilleros. Entra entera entre la
+-- grilla (que termina en 446) y el borde.
 -- Los lugares: donde queda cada pieza en la mitad derecha (960 x 1080). HUD: donde la tiene el jugador 1.
 local PLACE = {
-    slots = { k = 0.86, x = -568, y = 0 }, quick = { k = 0.86, x = -567, y = -134 }, hud = { k = 0.72, x = -422.4, y = 151.2 },
+    slots = { k = 0.86, x = -568, y = 0 }, quick = { k = 0.84, x = -574, y = -123.6 }, hud = { k = 0.72, x = -422.4, y = 151.2 },
     vital = { k = 0.8, x = 0, y = 172 }, caption = { k = 0.86, x = -145, y = 119 }, ammo = { k = 0.72, x = -422.4, y = 302.4 }, card = { k = 0.72, x = 0, y = 0 },
 }
 P.PLACE = PLACE
@@ -283,6 +285,37 @@ local function count(h, path, q)                    -- el numero: verde lleno, r
     state(h, path .. "/c_num_cr", q.n <= 0 and "EMPTY" or q.full and "FULL" or "DEFAULT", "DEFAULT")
     write(h, path .. "/c_num_cr/m_num", s)
 end
+-- El menu de lo elegido: list = { texto, pic = numero del dibujo }, at = el marcado. x, y: el casillero elegido, en el diseno.
+local COMMAND, ROW = "main/c_position_move/mode/c_command", 49
+local function commands(h, menu, x, y)
+    local list = COMMAND .. "/list_command"
+    local first = at(h, list .. "/si_command00")
+    if not first or not at(h, list .. "/si_command00/m_command") then return false end
+    if not first.px then local q = first.o:call("get_Position") first.px, first.py = q.x, q.y end
+    for i = 0, 5 do
+        local p, m = list .. string.format("/si_command%02d", i), menu.list[i + 1]
+        local e = at(h, p)
+        if not e then
+            if m then return false end
+            break
+        end
+        show(h, p, m ~= nil)
+        if m then
+            move(h, p, first.px, first.py + i * ROW)
+            local now, here = tostring(e.o:call("get_PlayState")), i + 1 == menu.at      -- la lista tambien los cambia sola
+            if here and now ~= "FOCUS" and now ~= "SELECT" then e.o:call("set_PlayState", "FOCUS")
+            elseif not here and now ~= "DEFAULT" and now ~= "UNFOCUS" then e.o:call("set_PlayState", "UNFOCUS") end
+            write(h, p .. "/m_command", m[1])
+            local pic = at(h, p .. "/icon_command")
+            if pic and m.pic and pic.uv ~= m.pic then pic.uv = m.pic pic.o:call("set_UVPatternNo", m.pic) end
+        end
+    end
+    move(h, list, x, y)
+    state(h, list .. "/c_command_bg", "size_" .. #menu.list)
+    show(h, COMMAND, true)
+    if h.menu ~= menu then h.menu = menu again(h, COMMAND, "FADE_IN", "DEFAULT") end
+    return true
+end
 -- v: list = casilleros (nada = vacio, "tapado" = lo ocupa el de al lado), total, cursor, gun = arma en la mano, mix = mezclando
 local function slots(v)
     local h = P.use("slots")
@@ -291,7 +324,7 @@ local function slots(v)
         for _, p in ipairs({ "main", "main/c_position_move", "main/c_position_move/mode" }) do
             if names(at(h, p) or { names = {} }).FADE_IN then again(h, p, "FADE_IN") end
         end
-        for _, p in ipairs({ "c_command", "c_notice", "c_hitarea", "empty_board" }) do show(h, "main/c_position_move/mode/" .. p, false) end
+        for _, p in ipairs({ "c_notice", "c_hitarea", "empty_board" }) do show(h, "main/c_position_move/mode/" .. p, false) end
         show(h, LIST .. "c_dup_slot_move", false)
     end
     for i = 0, 19 do
@@ -330,6 +363,9 @@ local function slots(v)
         move(h, p, b.px - a.px, b.py - a.py)
         state(h, p, "FADE_IN", "DEFAULT")
     end
+    local q = v.list[v.cursor]
+    P.menu = v.menu ~= nil and b ~= nil and commands(h, v.menu, b.px + 82 + (q and q.wide and 112 or 0), b.py + 22)
+    if not P.menu then h.menu = nil show(h, COMMAND, false) end
     return true
 end
 ------------------------------------------------ el resto
@@ -409,6 +445,7 @@ local function card(v, x, y)                        -- x, y en la mitad; got: re
     return true
 end
 function P.slots(v) return safe("slots", slots, v) end
+function P.commands() return P.menu == true and get("slots") ~= nil end      -- si el menu ya lo mostraron los casilleros
 function P.vital(k) return safe("vital", vital, k) end
 function P.caption(n, t) return safe("caption", caption, n, t) end
 function P.quick(v) return safe("quick", quick, v) end

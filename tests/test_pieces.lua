@@ -19,7 +19,7 @@ local function thing(ty, name)
         if f == "get_Name" then return o.name elseif f == "get_Position" then return o.p elseif f == "set_Position" then o.p = a
         elseif f == "getPlayStateNamesCount" then return #(o.states or {}) elseif f == "getPlayStateNames(System.UInt64)" then return o.states[a + 1]
         elseif f == "get_PlayState" then return o.now elseif f == "set_PlayState" then o.now, o.count = a, (o.count or 0) + 1
-        elseif f == "set_ForceInvisible" then o.gone = a elseif f == "set_Message" then o.text = a
+        elseif f == "set_UVPatternNo" then o.uv = a elseif f == "set_ForceInvisible" then o.gone = a elseif f == "set_Message" then o.text = a
         elseif f == "get_Size" or f == "get_FontSize" then return { get_field = function() return 10 end } elseif f == "get_FontSlot" then return 0
         else error("metodo inesperado " .. f) end
     end
@@ -43,9 +43,10 @@ local function slot(name)
         { "c_shortcut", "Panel", { "DEFAULT", "TOP", "LEFT", "RIGHT", "BOTTOM" } }, { "c_cover_compoe", "Panel", { "DEFAULT", "COMPOSABLE" } }, { "c_combine_flash", "Panel", { "COMBINE" } },
         { "c_slot", "Panel", nil, { { "blur", "BlurFilter" } } } } }
 end
+local function item(name) return { name, "Panel", { "DEFAULT", "FOCUS", "SELECT", "UNFOCUS" }, { { "icon_command", "Texture" }, { "m_command", "Text" } } } end
 local grid = {} for i = 0, 19 do grid[i + 1] = slot(string.format("c_slot_item%02d", i)) end
 local TREE = {
-    EsInventorySlotBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_position_move", "Panel", nil, { { "mode", "Panel", nil, { { "c_pointer_move", "Panel", { "FADE_IN" } }, { "c_command", "Panel" }, { "c_list", "Panel", nil, grid } } } } } } } },
+    EsInventorySlotBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_position_move", "Panel", nil, { { "mode", "Panel", nil, { { "c_pointer_move", "Panel", { "FADE_IN" } }, { "c_command", "Panel", { "DEFAULT", "FADE_IN" }, { { "list_command", "Panel", nil, { { "c_command_bg", "Panel", { "size_1", "size_2", "size_3" } }, item("si_command00"), item("si_command01"), item("si_command02") } } } }, { "c_list", "Panel", nil, grid } } } } } } } },
     EsRemainingBulletBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_type", "Panel", { "TYPE0", "TYPE1" }, { { "c_type0", "Panel", { "DEFAULT", "FULL", "EMPTY" }, { { "m_num0", "Text" }, { "m_num1", "Text" } } } } } } } },
     EsInventoryVitalBehavior = { { "main", "Panel", { "FADE_IN" }, { { "otra", "Panel" } } } },
 }
@@ -98,9 +99,20 @@ check(a.kids.c_item.kids.c_num.now == "DIGIT_2" and a.kids.c_item.kids.c_num.kid
 check(b.gone == true and c.now == "SELECT" and c.kids.c_item.kids.c_num.gone == true and d.now == "BLANK" and d.kids.c_item.gone == true and L.c_slot_item12.gone == true, "tapado, elegido, vacio y sobrante")
 check(mode.kids.c_pointer_move.p.x == 224 and mode.kids.c_pointer_move.p.y == 0, "la flecha va al elegido") check(c.kids.c_slot.kids.blur.gone == true, "sin el desenfoque, que es de la otra camara")
 x, y = where(G, 742, 178, 4) local x2 = where(G, 1178, 178, 4) check(math.abs(x - 70.1) < 0.2 and math.abs(y - 153.1) < 0.2 and x2 < 446, "la grilla entra a la izquierda de su mitad")
+local K = mode.kids.c_command local W = K.kids.list_command
+check(K.gone == true and not P.commands(), "sin menu, el del juego esta escondido")
+view.menu = { list = { { "Use", pic = 2 }, { "Combine", pic = 6 } }, at = 2 } P.step(true) P.slots(view)
+local i0, i1 = W.kids.si_command00, W.kids.si_command01
+check(P.commands() and K.gone == false and K.now == "FADE_IN" and W.kids.c_command_bg.now == "size_2" and W.kids.si_command02.gone == true, "el menu del juego, con su fondo para dos ordenes")
+check(i0.kids.m_command.text == "Use" and i0.kids.icon_command.uv == 2 and i1.kids.icon_command.uv == 6 and i1.now == "FOCUS" and i0.now ~= "FOCUS" and i1.p.y == 49, "cada orden con su texto, su dibujo y la elegida marcada")
+check(W.p.x == 792 + 224 + 82 and W.p.y == 250, "al lado del casillero elegido")
+i0.now = "FOCUS" P.step(true) P.slots(view) check(i0.now == "UNFOCUS", "si la lista marca otra sola, se corrige")
+view.menu = { list = { { "a" }, { "b" }, { "c" }, { "d" } }, at = 1 } P.step(true) P.slots(view) check(not P.commands() and K.gone == true, "si no entran todas, lo dibuja el otro archivo")
+view.menu = nil
 view.mix, view.cursor, view.fits = 2, 0, { [0] = false } P.step(true) P.slots(view) check(a.kids.c_cover_compoe.gone == false and a.now == "SELECT_W" and c.kids.c_cover_compoe.gone == true, "mezclando, lo que no va queda tapado")
 P.on = false P.step(true) check(P.slots(view) == nil and P.ammo(1, 1) == nil, "apagadas, dibuja el otro archivo") P.on = true
 P.step(false) P.step(false) check(made.re3coop_ps5_slots.drawn == false, "con la pausa se esconden")
 local q = c.kids.c_item c.kids.c_item.call = nil view.list[2] = nil P.step(true) check(P.slots(view) == nil and P.bad.slots, "un error deja afuera esa pieza y nada mas") P.step(true) check(P.ammo(1, 1) == true, "las otras siguen")
 live = false P.step(true) check(P.h.ammo == nil, "si se van con la escena, se arman de nuevo")
+local L1, R1 = P.PLACE.quick, P.PLACE.hud for n, p in pairs({ quick = L1, hud = R1 }) do local mid, w = p.x + p.k * 1520, 272 * p.k check(mid + w < 945 and mid - w > (n == "quick" and 455 or 0), "la cruceta entra entera con armas largas a los dos lados: " .. n) end
 print(all .. " comprobaciones") os.exit(ok and 0 or 1)

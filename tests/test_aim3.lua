@@ -292,9 +292,13 @@ local function street(foes)
             elseif m == "lose" and f.target == who.id then f.target = nil end
         end
         f.go = g
-        list[i] = { call = function(_, m) if m == "get_HateController" then return hc elseif m == "get_GameObject" then return g elseif m == "get_Think" then return { get_type_definition = function() return { get_full_name = function() return f.kind or "offline.enemy.em0000.Em0000Think" end } end } end return true end }
+        f.flag, f.e = 0, 500 + i
+        local flags = { add_ref = function(s) return s end, read_dword = function() return f.flag end, write_dword = function(_, at, v) assert(at == 0x10) f.flag = v end }
+        list[i] = { id = f.e, call = function(_, m) if m == "get_ConditionFlagsField" then return flags elseif m == "get_HateController" then return hc elseif m == "get_GameObject" then return g elseif m == "get_Think" then return { get_type_definition = function() return { get_full_name = function() return f.kind or "offline.enemy.em0000.Em0000Think" end } end } end return true end }
     end
-    local sdk = { hook = function(_, f) pre = f end, to_int64 = function(v) return v end, to_ptr = function(v) return v end, find_type_definition = function() return { get_method = function() end } end }
+    local up, down, kept
+    thread = { get_hook_storage = function() return kept end }
+    local sdk = { hook = function(m, f, g) if m == "update" then up, down = f, g else pre = f end end, to_int64 = function(v) return v end, to_ptr = function(v) return v end, find_type_definition = function() return { get_method = function(_, m) return m end } end }
     local wall = {}
     local step, grab, hunt = assert(load(HUNT, "persecucion"))(C, "offline.", { info = function(l) lines[#lines + 1] = l end }, sdk, function(v) return v and v.id or 0 end,
         function(l, f) for i, v in ipairs(l) do if f(v, i - 1) then return v end end end, function(v) return type(v) == "table" and v or nil end, function() return wall.on and 0.3 or 1 end, function() return { call = function() return list end } end, math.abs, math.sqrt, math.max)
@@ -303,6 +307,7 @@ local function street(foes)
             C.n = C.n + 1
             if forced then for _, f in ipairs(foes) do f.hc:call("find", g1, 5) end end
             if C.n % 10 == 5 then step() grab() end
+            for _, f in ipairs(foes) do kept = {} up({ 0, f.e }) f.flag = 4 down() end       -- el juego les saca la marca de la zona en cada cuadro
         end
     end
     return run, g1, g2, wall, C, lines, hunt
@@ -312,6 +317,7 @@ do
     local run, g1, g2 = street(f)
     run(60, false)
     check(f[1].target == 1 and f[2].target == 2 and f[3].target == 1, "cada enemigo persigue al mas cercano y los jefes al jugador 1")
+    check(f[1].flag == 4 and f[2].flag == 6 and f[3].flag == 4, "a los que van por el jugador 2 se les deja la marca de su zona, y a los demas no")
     check(f[4].target == nil and f[5].target == 2, "el que no lo busca solo reacciona si lo tiene enfrente")
     run(120, true)
     check(f[1].target == 1 and f[2].target == 2 and f[3].target == 1, "aunque el juego los obligue a buscar al jugador 1")
@@ -540,11 +546,11 @@ do  -- puertas
     local function hold(s) s.keep = 12 return true end
     local function door(x, z, o)
         o = o or {} o.asks = 0 o.rno = 1 o.v = 0
-        o.call = function(s, m, a) if m == "requestForceOpen" then s.asks, s.side, s.rno = s.asks + 1, a, 3 return true end
+        o.call = function(s, m, a) if m == "requestForceOpen" then s.asks, s.side, s.rno, s.wait, s.sp, s.fc = s.asks + 1, a, 2, 0, 0.002, 0 return true end
             return m == "get_Center" and { x = x, y = 1, z = z } or m == "get_Valid" and true or m == "get_IsLocked" and s.locked or m == "isValidTriggerUnlock" and s.latch or m == "get_IsOpened" and s.v >= 1 or m == "requestDoorOpenKeep" and hold(s) or m == "calcSide(via.vec3)" and (a.z < z and 0 or 1)
                 or m == "get_GameObject" and { call = function() return "puerta" end } or false end
-        o.get_field = function(s, f) return f == "_PeekedWork" and { get_elements = function() return { { get_field = function() return s.v end } } end } or f == "_PeekedRno" and s.rno or f == "_RequestedForceOpen" and s.force end
-        o.set_field = function(s, f, v) if f == "_PeekedRno" then s.rno = v else s.force = v end end o.add_ref = function(s) return s end
+        o.get_field = function(s, f) return f == "_PeekedWork" and { get_elements = function() return { { get_field = function(_, k) if k == "Speed" then return s.sp or 0 end return s.v end, set_field = function(_, k, v) s.sp = v end } } end } or f == "_PeekedTimer" and { set_field = function(_, _, v) s.wait = v end } or f == "_PeekedRno" and s.rno or f == "_RequestedForceOpen" and s.force end
+        o.set_field = function(s, f, v) if f == "_PeekedRno" then s.rno = v elseif f == "_TimerForceClose" then s.fc = v else s.force = v end end o.add_ref = function(s) return s end
         return o
     end
     local a, b, c = door(0, 5), door(20, 5, { locked = true }), door(40, 5)
@@ -557,7 +563,10 @@ do  -- puertas
         function() return { call = function() return { get_elements = function() return { a, b, c } end } end } end, math.abs, math.sqrt)
     local function game(s)                      -- la puerta del juego: se cierra si nadie renueva el contacto
         s.keep = (s.keep or 0) - 1
-        if s.rno == 3 then if s.keep <= 0 then s.rno, s.force = 4, false elseif s.force then s.v = math.min(1, s.v + 0.01) end
+        s.wait, s.sp, s.fc = (s.wait or 0) + 1, math.max(0.001, (s.sp or 0) - 0.00055), (s.fc or 0) + 1
+        if s.rno == 2 then if s.wait > 28 then s.rno = 3 end
+        elseif s.rno == 3 and s.fc > 180 then s.rno, s.force = 4, false
+        elseif s.rno == 3 then if s.keep <= 0 then s.rno, s.force = 4, false elseif s.force then s.v = math.min(1, s.v + s.sp) end
         elseif s.rno == 4 then s.v = math.max(0, s.v - 0.02) if s.v == 0 then s.rno = 1 end end
     end
     local function run(n) for _ = 1, n do C.n = C.n + 1 C.doors() game(a) game(b) game(c) end end
@@ -565,12 +574,34 @@ do  -- puertas
     p.z = 4 C.dir = { x = 0, z = -1 } run(30) check(a.asks == 0, "ni caminando para el otro lado")
     C.dir = nil run(30) check(a.asks == 0, "ni quieto al lado")
     C.dir = { x = 0, z = 1 } grab = true run(30) grab = false check(a.asks == 0, "ni mientras lo agarran")
-    one.x = 30 run(200) check(a.asks == 1 and a.side == 0 and a.v == 1, "con el jugador 1 a 30 m se abre una sola vez, desde su lado, y hasta el final")
+    one.x = 30 run(45) check(a.v == 1, "del empujon a abierta del todo, menos de 45 cuadros") run(155) check(a.asks == 1 and a.side == 0 and a.v == 1, "con el jugador 1 a 30 m se abre una sola vez, desde su lado, y hasta el final")
     C.dir = nil run(300) check(a.v == 1, "no se cierra mientras el jugador 2 esta al lado")
     p.z = 0 run(200) check(a.v == 0 and a.rno == 1, "y la cierra el juego cuando se va")
     p.z = 4 C.dir = { x = 0, z = 1 } run(40) a.keep, a.rno = 0, 4 run(200) check(a.v == 1, "si se empezo a cerrar a mitad de camino, la vuelve a abrir")
+    a.v, a.rno = 0, 1 run(60) check(a.asks > 2, "si quedo cerrada con el al lado, la puede volver a empujar enseguida")
     p.x, one.x = 20, 20 run(30) check(b.asks == 0 and C.note and C.note.s == "CERRADA", "una trabada queda cerrada y avisa")
     p.x, one.x = 40, -20 run(90) check(c.asks == 0 and C.note.s == "JILL ESTA LEJOS", "lejos del jugador 1 no abre")
+end
+do  -- luz, gatillos y vibracion del control del jugador 2
+    local FEEL = "local C, N, log, sdk, ValueType, gun, life, mine, each, single, obj, addr = ...\n" .. cut("C.feel_setup = function()", "local ready = 0")
+    local lines, sent, color, motor = {}, {}, nil, {}
+    local function set(p) return { get_field = function(_, k) return ({ Power = p, Frequency = 0.1, StartPos = 0.2, EndPos = 0.6 })[k] end } end
+    local function parts(p) return { call = function(_, m, n) assert(m == "GetProperData" and n == 3) return set(p) end } end
+    local arm = { id = 9, call = function() return 3 end, get_field = function(_, k) return ({ HoldAdaptiveTriggerUserData = set(0.25), FireAdaptiveTriggerUserData = parts(0.5), ActiveAdaptiveTriggerUserData = parts(0.75) })[k] end }
+    local pad = { get_type_definition = function() return { is_a = function() return true end, get_full_name = function() return "DualSense" end } end }
+    function pad:call(m, a, b) if m == "set_LightBarColor" then color = a.v elseif m == "setMotorPower" then motor[a] = b else sent[a] = b end end
+    local C, gun, life, jack = { n = 0, pad = pad, pad_addr = 77 }, { ty = 21, shots = 0 }, { now = 1200, full = 1200 }, false
+    C.p2 = { call = function() return jack end }
+    local sdk = { find_type_definition = function(t) return t end, get_managed_singleton = function() return nil end }
+    assert(load(FEEL, "control"))(C, "offline.", { info = function(s) lines[#lines + 1] = s end }, sdk, { new = function() return { write_dword = function(s, _, v) s.v = v end } end }, gun, life, function() return arm end,
+        function(l, f) for i, v in ipairs(l) do f(v, i) end end, function() return { get_field = function() return { { get_field = function() return "Fine" end, read_dword = function() return 0x0040C000 end } } end } end, function(v) return v end, function(v) return v.id end)
+    local function run(n) for _ = 1, n do C.n = C.n + 1 C.feel() end end
+    run(2) check(color == 0xFF40C000 and sent[0] == 0.25 and sent[1] == 0, "la luz con el color del juego, L2 con los datos del arma y R2 suelto")
+    C.hold = true run(2) check(sent[1] == 0.5 and #lines < 12, "al apuntar, R2 con los de disparar")
+    gun.since, gun.shots = 1, 1 run(1) check(sent[1] == 0.75 and motor[0] == 0.5, "en la rafaga, los de la rafaga y el golpe del tiro") run(20) check(sent[1] == 0.5 and motor[0] == 0, "y se corta sola")
+    life.now = 500 run(1) check(color == 0xFF0080FF and motor[1] == 0.9, "con menos vida cambia el color y vibra el golpe")
+    C.down = 1 run(1) check(sent[0] == 0 and sent[1] == 0, "caido, los gatillos quedan sueltos") local a = color run(20) check(color ~= a, "y la luz titila")
+    C.down, C.menu = nil, true run(3) check(motor[0] == 0 and motor[1] == 0 and sent[0] == 0, "en la pausa no queda nada prendido")
 end
 do  -- jugador 2 que queda lejos
     local STAY = "local C, log, single, free_part, Vector3f, sqrt, ipairs = ...\n" .. cut("C.stay_setup = function()", "---------------------------------------------------------------- paso del jugador 2")

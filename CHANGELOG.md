@@ -2,9 +2,20 @@
 
 Numbers match the build `re3coop.elf` shows when it starts. There are no releases yet.
 
-## 28
+## 29
 
 Not yet confirmed on console.
+
+- Enemies chasing player 2 can attack when player 1 is in another area of the map. The game only lets enemies in player 1's area attack. They also notice player 2 from farther away.
+- Doors open about half a second after player 2 pushes them, stay open while player 2 is in the doorway, and can be pushed again right away if they close.
+- The command menu is the game's own, with its icons. Its texts, the inventory title and the button hints come from the game, in the console's language.
+- The shortcut cross fits in player 2's half with long weapons on every side.
+- The health bars at the bottom of both halves are gone. The inventory still shows player 2's health.
+- Player 2's controller: the light bar shows health with the game's colors, the adaptive triggers use the data of each weapon, and shots and hits vibrate. The game's options to turn off triggers and vibration are respected.
+
+## 28
+
+Inventory confirmed on console. A long weapon on the right side of the shortcut cross went off the screen, doors were slow to open, and enemies ignored player 2 with player 1 in another area. Combining is not yet confirmed.
 
 - Player 2's inventory is built from the game's own interface: slots, equipped mark, shortcut cross, health readout and description. If a piece cannot be used, the mod draws it in the same place. L3 switches between the two while the inventory is open.
 - Cross opens a command menu for the selected item: equip, use, heal player 1, combine and shortcut. Herbs and gunpowder combine by the game's own recipes, and ammo combines with its weapon to load it.
