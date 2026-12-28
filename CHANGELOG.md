@@ -2,9 +2,20 @@
 
 Numbers match the build `re3coop.elf` shows when it starts. There are no releases yet.
 
-## 31
+## 32
 
 Not yet confirmed on console.
+
+- Player 2 turns like player 1. The body used to be rotated towards the stick on top of the movement animation, which made it jerk on turns. Now only the animation turns it, as the game does for player 1, with player 1's turning settings and a round dead zone.
+- Player 2 walks and jogs according to health, with the game's own hurt movements.
+- Enemies within 62 meters of player 2 animate at full rate. The game animates enemies less often the farther they are from player 1.
+- Player 2 goes under half-open shutters and through narrow gaps with the game's animation, by pushing against them. In other spots with a fixed animation (ladders, jumps), player 2 is carried across once player 1 has been through.
+- While an enemy holds player 2, nothing else drives the body, so the game's grab animation plays alone.
+- Bosses let go too: one grenade, grenade launcher or rocket hit, two from a shotgun or magnum, ten from an automatic. A pistol never frees from a boss.
+
+## 31
+
+Confirmed on console: enemies chase player 2 with player 1 far away, the weapon change animation, the command menu without the selector, and freeing the other player by shooting. Turning was jerky, distant enemies animated at a low rate, and some passages with a fixed animation blocked player 2.
 
 - Enemies react to player 2 with player 1 far away. The game also stops enemies from moving depending on the area player 1 is in, and lets them think less the farther away player 1 is. Neither applies now to enemies chasing player 2.
 - Enemies that are not chasing anyone notice player 2 from behind too: when close, when player 2 jogs nearby, or when player 2 fires.

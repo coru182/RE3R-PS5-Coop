@@ -329,7 +329,8 @@ do
         C.lod[1]({ 0, 1, f[i].e }) lod[i] = C.lod[2](2)
         C.zone[1]({ 0, f[i].area.id }) C.zone[2]()
     end
-    check(lod[1] == 2 and lod[2] == 0 and lod[3] == 2, "a los que van por el jugador 2 no se los atiende menos por estar lejos del 1")
+    check(lod[1] == 0 and lod[2] == 0 and lod[3] == 0, "los enemigos a menos de 60 metros del jugador 2 se mueven fluidos, los jefes tambien")
+    g2.tr.x = 90 run(20, false) C.lod[1]({ 0, 1, f[1].e }) check(C.lod[2](2) == 2, "y los que quedan mas lejos, como el juego quiera") g2.tr.x = 10 run(10, false)
     check(f[1].area.ban and not f[2].area.ban and f[2].area.let and f[3].area.ban, "y se pueden mover aunque el jugador 1 este en otra zona")
     run(120, true)
     check(f[1].target == 1 and f[2].target == 2 and f[3].target == 1, "aunque el juego los obligue a buscar al jugador 1")
@@ -361,7 +362,9 @@ do                                              -- salvar al que esta agarrado
     C.p1.jack = false C.rescue() C.p1.jack = true cat = 1 C.rescue() hp = hp - 200 C.rescue()
     check(freed == 2, "con la escopeta alcanza uno")
     foe.id = 999 C.p1.jack = false C.rescue() C.p1.jack = true C.rescue() hp = hp - 200 C.rescue()
-    check(freed == 2, "los jefes no sueltan")
+    check(freed == 2, "un jefe no suelta con un tiro de escopeta") C.rescue() hp = hp - 200 C.rescue() check(freed == 3, "con dos si")
+    C.p1.jack = false C.rescue() C.p1.jack = true cat = 0 for _ = 1, 12 do C.rescue() hp = hp - 40 C.rescue() end check(freed == 3, "con la pistola nunca")
+    hp = hp - 600 C.rescue() check(freed == 4, "con una explosion si")
 end
 do                                              -- cambio de arma: orden propia del juego, y sin animacion si no obedece
     local function hand(obeys, ready)
@@ -697,7 +700,7 @@ do  -- jugador 2 que queda lejos
     wallx = 1 C.bring() check(math.abs(two.x + 0.9) < 0.01, "si a la derecha hay una pared, va a la izquierda")
 end
 do  -- el paso
-    local GAIT = "local C, N, log, comp, addr, abs, min, max, floor, sqrt, pi, os = ...\n" .. cut("C.gait_setup = function()", "---------------------------------------------------------------- luces")
+    local GAIT = "local C, N, log, comp, addr, abs, min, max, floor, sqrt, pi, os = ...\n" .. cut("C.gait_setup = function()", "---------------------------------------------------------------- pasos con animacion")
     for _, tag in ipairs({ true, false }) do
         local clock, lines = 0, {}
         local function mem(id, v) return { id = id, v = v, read_float = function(s, a) return s.v[a] or 0 end, write_float = function(s, a, x) s.v[a] = x end } end
@@ -747,6 +750,78 @@ do  -- jugador 2 que no camina
     local z = p.z wall = true run(30) check(p.z == z, "a mano tampoco atraviesa paredes") wall = false
     st.get_IsWalk = true run(1) z = p.z run(30) check(p.z == z, "cuando vuelve a caminar solo se lo suelta")
     calls = {} C.p1 = { call = function() return true end } st.get_IsEvent = true C.loose() check(#calls == 0, "en plena escena no toca nada")
+end
+do  -- la palanca y el giro del cuerpo
+    local STICK = "local C, log, obj, moves, sqrt, Vector3f = ...\n" .. cut("C.stick_setup = function()", "local function control()")
+    local face, C = { x = 0, z = 1 }, {}
+    C.tr2 = { call = function() return face end }
+    assert(load(STICK, "palanca"))(C, { info = function() end }, function(o) return o end, function() return "" end, math.sqrt)
+    local x, y = C.stick(0.1, 0.9) check(x == 0.1 and y == 0.9, "cerca de los ejes la direccion no salta")
+    x, y = C.stick(0, 0) check(y == 0.9, "al pasar por el medio no frena")
+    for _ = 1, 5 do x, y = C.stick(0, 0) end check(x == 0 and y == 0, "al soltarla si")
+    check(C.stick(0.1, 0.1) == 0, "un roce no mueve")
+    local v, on = { x = 1, z = 0 }, false
+    for _ = 1, 50 do on = on or C.lags(v, 1 / 60) end check(not on, "mientras gira solo no se lo toca")
+    for _ = 1, 20 do on = on or C.lags(v, 1 / 60) end check(on, "si en un segundo no giro se lo ayuda")
+    face = { x = 1, z = 0 } check(not C.lags(v, 1 / 60), "y cuando llega se lo suelta")
+end
+do  -- pasos con animacion y salud
+    local PASS = "local C, N, life, log, sdk, thread, native, addr, abs, min, max, floor, sqrt, Vector3f, moves = ...\n" .. cut("C.pass_setup = function()", "---------------------------------------------------------------- luces")
+    local hooks, lines, kept = {}, {}, {}
+    local function vec(x, y, z) return { x = x, y = y, z = z } end
+    local function go(id, p) local o = { id = id } o.call = function(_, m) if m == "get_Name" then return "persiana" elseif m == "get_Transform" then return { call = function(_, k) return k == "get_AxisZ" and vec(0, 0, 1) or p end } end end return o end
+    local p1, p2 = vec(50, 0, 0), vec(0.2, 0, -0.4)
+    local g1, g2, st = go(1, p1), go(2, p2), { on1 = false, jack = false }
+    local C = { n = 0, tr2 = { call = function(_, m) return p2 end } }
+    local gim = { id = 9, yes = true } gim.add_ref = function(s) return s end
+    gim.get_field = function(_, n) return n == "StartLength" and 3 or gim.rno end
+    gim.set_field = function(_, n, v) gim.rno = v end
+    gim.get_type_definition = function() return { get_full_name = function() return st.kind or "offline.gimmick.action.GimmickLadder" end } end
+    local gg = go(9, vec(0, 0, 0))
+    local function fire(name, ...) local h = hooks[name] local args = { 0, ... } local r = h[1] and h[1](args) return args, r, h[2] end
+    gim.call = function(_, m, a)
+        if m == "get_Valid" then return true elseif m == "isSleepTrigger" then return gim.sleep == true elseif m == "get_IsOccupied" then return false
+        elseif m == "get_GameObject" then return gg
+        elseif m == "startJack" then
+            if not gim.yes then return false end
+            gim.side = a
+            gim.who = fire("execPlayerJack", 9, 77, 0)[4]
+            gim.cam = select(2, fire("setOverwriteGimmickParam", 1, 1))
+            if gim.who == 2 then st.jack = not gim.dud end
+            return true
+        elseif m == "startCreep" then gim.rno = 1 end
+    end
+    C.p1 = { id = 11, call = function(_, m) if m == "get_GameObject" then return g1 elseif m == "get_IsJackFromGimmick" then return st.on1 elseif m == "get_JackDominator" then return { call = function() return { call = function() return gim end } end } end return false end }
+    C.p2 = { id = 12, call = function(_, m, a) if m == "get_GameObject" then return g2 elseif m == "get_IsJack" then return st.jack elseif m == "setPosition" then p2.x, p2.y, p2.z = a.x, a.y, a.z elseif m == "get_JackDominator" then return { call = function() st.jack = false end } elseif m:find("Force") then st[m] = a end end }
+    local life = { now = 1200, full = 1200 }
+    local sdk = { PreHookResult = { SKIP_ORIGINAL = 1 }, to_ptr = function(v) return v end, to_int64 = function(v) return v end, typeof = function(n) return n end, to_managed_object = function(v) return { get_field = function() return { id = v == 500 and 12 or 11 } end } end }
+    sdk.hook = function(m, a, b) hooks[m] = { a, b } end
+    sdk.find_type_definition = function() return { get_method = function(_, m) if m:find("getHitPointVital") then return { call = function(_, _, v) return v > 800 and 0 or v > 400 and 1 or 2 end } end return m end } end
+    local scene = { call = function(_, _, n) return n:find("Creep") and { get_elements = function() return { gim } end } or nil end }
+    assert(load(PASS, "pasos"))(C, "offline.", life, { info = function(s) lines[#lines + 1] = s end }, sdk, { get_hook_storage = function() return kept end }, function() return scene end, function(o) return o and o.id or 0 end,
+        math.abs, math.min, math.max, math.floor, math.sqrt, { new = vec }, function() return "" end)
+    local function run(n) for _ = 1, n do C.n = C.n + 1 C.passes() end end
+    C.dir = vec(0, 0, -1) run(60) check(not gim.side, "si se aleja de la persiana no pasa nada")
+    C.dir = vec(0, 0, 1) run(20)
+    check(gim.side == 0 and gim.who == 2 and gim.cam == 1 and gim.rno == 1 and st.jack, "empujando la persiana hace la animacion del juego el jugador 2, sin tocar la camara del 1")
+    local front = "isFront(offline.InputDefine.Kind, System.Single, System.Boolean)"
+    fire("updateGimmick", 9) local now = hooks[front][2](0) hooks.updateGimmick[2]() check(now == 1 and hooks[front][2](0) == 0, "avanza sola, y la palanca del jugador 1 queda como estaba")
+    check(fire("execPlayerJack", 9, 77, 0)[4] == 0 and select(2, fire("setOverwriteGimmickParam", 1, 1)) == nil, "fuera de eso el jugador 1 usa la persiana como siempre")
+    run(100) p2.z = 3.4 st.jack = false run(20) check(C.pass.now == nil and C.pass.move == nil and p2.z == 3.4, "al terminar queda del otro lado")
+    C.dir = vec(0, 0, -1) run(80) check(gim.side == 1 and st.jack, "y puede volver")
+    st.jack = false run(80) check(p2.z < 0 and not C.pass.move, "si la animacion se corta se lo lleva igual")
+    gim.yes, C.dir = false, vec(0, 0, 1) run(300) check(p2.z > 3, "si el juego no la acepta, pasa a mano")
+    gim.yes, gim.dud, C.dir = true, true, vec(0, 0, -1) run(60) local kept_z = p2.z run(120) check(kept_z > 3 and p2.z < 0 and gim.rno == 0, "si la acepta y no empieza, tambien, y la persiana queda libre")
+    gim.sleep, gim.side, C.dir = true, nil, vec(0, 0, 1) run(300) check(p2.z < 0 and not gim.side, "una cerrada por la historia no se cruza")
+    -- escalera: primero pasa el jugador 1
+    p2.x, p2.z = 20, 0 p1.x, p1.z, p1.y = 20, 0.3, 0 C.dir = nil run(1) st.on1 = true run(50) p1.y, p1.z = 4, 1 st.on1 = false run(1) p1.x = 60
+    C.dir = vec(0, 0, 1) run(30) check(p2.y < 1, "un momento contra la escalera no alcanza") run(80) check(p2.y > 3.9, "por donde paso el jugador 1 despues pasa el 2")
+    -- salud
+    local bank = "onUpdateTargetBankType"
+    local function pick(id) kept = {} st.set_IsForceCaution, st.set_IsForceDanger = nil, nil hooks[bank][1]({ 0, id }) local a, b = st.set_IsForceCaution, st.set_IsForceDanger hooks[bank][2]() return a, b end
+    check(pick(500) == nil, "sano camina normal")
+    life.now = 700 check(pick(500) == true and st.set_IsForceCaution == false, "golpeado usa los movimientos de golpeado, y solo mientras los elige")
+    life.now = 100 check(select(2, pick(500)) == true and C.vital == 2, "malherido, los de malherido") check(pick(501) == nil, "al jugador 1 no se le toca nada")
 end
 do  -- luces
     local LIGHTS = "local C, native, sdk, addr, log = ...\n" .. cut("C.light_setup = function()", "---------------------------------------------------------------- cada cuadro")

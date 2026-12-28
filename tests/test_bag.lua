@@ -7,7 +7,7 @@ log={info=function() end} local fr re={on_frame=function(f) fr=f end} sdk={}
 dofile("ingame/dibujo.lua") __dibujo.off=true
 floor,max,min,abs,sqrt,sin,cos,pi=math.floor,math.max,math.min,math.abs,math.sqrt,math.sin,math.cos,math.pi
 C={n=0,name1="JILL",name2="CARLOS",yaw=0} RAISE=100 life={now=1200,full=1200} C.note=nil obj=function() end
-assert(load(cut("local hud = {}","local ready = 0"):gsub("^local ","")))()
+assert(load(cut("local hud = {}","---------------------------------------------------------------- pasos con animacion"):gsub("^local ","")))()
 N="offline." B={UP=1,DOWN=2,LEFT=4,RIGHT=8,TRIANGLE=16,SQUARE=64,L2=512,R2=2048} RELOAD=8
 local nm={[1]="CQBR Assault Rifle",[2]="Infinite CQBR",[3]="G18 Handgun",[4]="Samurai Edge",[5]="Infinite MUP",[6]="M3 Shotgun",[7]=".44 AE Lightning Hawk",[8]="RAI-DEN"}
 local it={[31]="Assault Rifle Ammo",[32]="Handgun Ammo",[33]="Shotgun Shells",[34]="MAG Ammo",[2]="Green Herb",[3]="First Aid Spray"}
