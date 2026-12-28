@@ -1850,6 +1850,26 @@ local function hud_setup()       -- en una funcion aparte: Lua admite 200 locale
             draw.filled_rect(960 + d, d + 12, 12, 1056 - 2 * d, t) draw.filled_rect(1908 - d, d + 12, 12, 1056 - 2 * d, t)
         end
     end
+    -- La X para soltarse, con las medidas y los tiempos de la que el juego le muestra al jugador 1 (tomados del video): aro
+    -- fino, avance grueso desde arriba y boton que late cada 10 cuadros. Va angosta igual que esa, que el juego aprieta a la mitad.
+    local press = { a = 0, v = 0, t = 0 }
+    local function mash()
+        local p, on = press, C.fight ~= nil
+        p.a = max(0, min(1, p.a + (on and 1 / 8 or -1 / 10)))
+        if p.a == 0 then p.v, p.t = 0, 0 return end
+        if on then p.v = p.v + max(-0.05, min(0.05, C.fight - p.v)) end
+        p.t = p.t + 1
+        local beat = 1 - abs(p.t % 10 - 5) / 5
+        local x, y, h = 1440, 720, 24.5 + 6.5 * beat
+        draw.ellipse(x, y, 25, 50, tone(0xD8D8DC, p.a * 0.8), 0.96)
+        draw.ellipse(x, y, 26, 52, tone(0xD8D8DC, p.a), 0.875, 270, 360 * p.v)
+        draw.ellipse(x, y, h / 2, h, tone(0x484848, p.a * 0.7))
+        draw.ellipse(x, y, h / 2, h, tone(0xD8D8DC, p.a * 0.95), 1 - 2 / h)
+        local px = 37 + 3 * beat
+        imgui.push_font_size(px)
+        draw.text("X", x - imgui.calc_text_size("X").x * 0.32, y - 0.555 * px, tone(0xD8D8DC, p.a), 0.64)
+        imgui.pop_font_size()
+    end
     local function life_draw(name1, name2)
         if not life.now or not C.p2 or C.menu then return end
         local h1 = obj(C.p1 and C.p1:call("get_HitPointController"))
@@ -1857,11 +1877,7 @@ local function hud_setup()       -- en una funcion aparte: Lua admite 200 locale
         if full1 > 0 then plate(1, 48, name1, h1:call("get_CurrentHitPoint") / full1) end
         plate(2, 1008, name2, life.now / life.full)
         if bars[2].hurt > 0 then edge(0x1818B0, bars[2].hurt * 0.5) end
-        if C.fight then
-            for i = 0, 2 do draw.outline_circle(1440, 760, 32 - i, tone(WHITE, 0.9)) end
-            words("X", 1440, 742, WHITE, 1, 36, true)
-            gauge(1380, 812, 120, 6, C.fight, WHITE, 1)
-        end
+        mash()
         if not C.down then return end
         local k = life.raise / RAISE
         draw.filled_rect(960, 0, 960, 1080, tone(0, 0.3))
@@ -1943,7 +1959,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 19. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 20. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))

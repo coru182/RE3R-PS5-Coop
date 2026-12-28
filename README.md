@@ -18,7 +18,7 @@ The co-op is written from scratch for this game: player 2 is one of the game's o
 | Player 2's character | Appears on console, reacts only to the second controller, enters the game's own jog and aim states |
 | Menus, labels and HUD | The screen goes back to a single view while a menu is open, and splits again after |
 | Camera and walls | Works on console |
-| Player 2's weapons, damage, items and doors | The weapon follows player 2's camera and fires on console, with the barrel on the crosshair. Automatic fire works on console at the game's own rate. Gunshots now sound on console. Pistols are held correctly and enemies chase and grab player 2 on console. The shotgun fires once per press and is held correctly on console. Player 2 takes damage and falls, and player 1 raises player 2, on console. Not confirmed on console: player 2 breaks free from a grab by pressing Cross; player 1 can aim with player 2 in front; and the fix for feet that move oddly near small objects. Items, doors and reloading are not started |
+| Player 2's weapons, damage, items and doors | The weapon follows player 2's camera and fires on console, with the barrel on the crosshair. Automatic fire works on console at the game's own rate. Gunshots now sound on console. Pistols are held correctly and enemies chase and grab player 2 on console. The shotgun fires once per press and is held correctly on console. Player 2 takes damage, falls, is raised by player 1, and breaks free from a grab by pressing Cross, on console. Not confirmed on console: player 1 can aim with player 2 in front; and the fix for feet that move oddly near small objects. Items, doors and reloading are not started |
 
 ## Requirements
 

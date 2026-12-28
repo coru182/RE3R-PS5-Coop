@@ -54,6 +54,10 @@ local function quad(x1, y1, x2, y2, x3, y3, x4, y4, col)
     end
 end
 local d = draw
+-- elipse o arco: radios de afuera, parte hueca (0 a 1), y desde donde y cuanto gira, en grados, a favor del reloj desde la derecha
+d.ellipse = function(x, y, rx, ry, col, inner, from, span)
+    if rx > 0 and ry > 0 and (span or 360) > 0 and col >> 24 ~= 0 then add("c", { x - rx, y - ry, 2 * rx, 2 * ry, col & 0xFFFFFFFF, inner or 0, from or 0, min(360, span or 360) }) end
+end
 d.world_to_screen = nil                                  -- el mod trae la suya
 d.filled_rect = rect
 d.outline_rect = function(x, y, w, h, c) rect(x, y, w, 1, c) rect(x, y + h - 1, w, 1, c) rect(x, y, 1, h, c) rect(x + w - 1, y, 1, h, c) end
@@ -93,7 +97,7 @@ local function width(s, px)
     return max(best, w) * px * EM / 1000
 end
 UI.width = width
-local function text(s, x, y, col, px, slot) if s ~= "" and col >> 24 ~= 0 then add("t", { x, y, px or size, col & 0xFFFFFFFF, s, slot or 0 }) end end
+local function text(s, x, y, col, px, slot, kx) if s ~= "" and col >> 24 ~= 0 then add("t", { x, y, px or size, col & 0xFFFFFFFF, s, slot or 0, kx or 1 }) end end
 local function flow(s, col)
     s = plain(s)
     text(s, cx, cy, col)
@@ -101,7 +105,7 @@ local function flow(s, col)
     UI.lx, UI.ly = cx + width(s, size), cy
     cx, cy = x0, cy + (nl + 1) * size * 1.25
 end
-d.text = function(s, x, y, c) text(plain(s), x, y, c) end
+d.text = function(s, x, y, c, kx) text(plain(s), x, y, c, nil, nil, kx) end      -- kx: angosta o ensancha las letras
 local g = imgui
 g.push_font_size = function(n) sizes[#sizes + 1] = size size = max(6, min(200, tonumber(n) or 16)) end
 g.pop_font_size = function() size = table.remove(sizes) or 16 end
@@ -132,7 +136,7 @@ local function M(t, n)                                   -- metodo de un tipo, b
     return m
 end
 local KIND = { r = "via.gui.Rect", c = "via.gui.Circle", t = "via.gui.Text" }
-local vsize, vcol
+local vsize, vcol, varc
 local function set_size(t, o, n, w, h) vsize:set_field("w", w + 0.0) vsize:set_field("h", h + 0.0) M(t, n):call(o, vsize) end
 local function set_color(t, o, c) vcol:set_field("rgba", c) M(t, "set_Color"):call(o, vcol) end
 -- El juego no acepta dos hermanos con el mismo nombre, y recien creados no tienen. No hay set_Name:
@@ -184,7 +188,7 @@ local function make(host, k)
         o:call("set_PageAlignment", 0) o:call("set_LetterAlignment", 0)
         o:call("set_GlowEnable", false) o:call("set_ShadowEnable", false)
         set_size(t, o, "set_RegionSize", 1900, 200)
-    elseif k == "c" then o:call("set_Subdiv", 32) end
+    elseif k == "c" then o:call("set_Subdiv", 64) end
     return { o = o, t = t, on = true }
 end
 local function put(host, k, e, v)
@@ -193,7 +197,7 @@ local function put(host, k, e, v)
     local x, y = (v[1] - host.x) * sx, (v[2] - (k == "t" and v[3] * UP or 0) - host.y) * sy
     if e.x ~= x or e.y ~= y then M(t, "set_Position"):call(o, Vector3f.new(x, y, 0)) e.x, e.y = x, y end
     if k == "t" then
-        local fw, fh = v[3] * EM * sx, v[3] * EM * sy
+        local fw, fh = v[3] * EM * sx * v[7], v[3] * EM * sy
         if e.w ~= fw or e.h ~= fh then set_size(t, o, "set_FontSize", fw, fh) e.w, e.h = fw, fh end
         if e.col ~= v[4] then set_color(t, o, v[4]) e.col = v[4] end
         if e.slot ~= v[6] then M(t, "set_FontSlot"):call(o, v[6]) e.slot = v[6] end
@@ -203,6 +207,12 @@ local function put(host, k, e, v)
         if e.w ~= w or e.h ~= h then set_size(t, o, "set_Size", w, h) e.w, e.h = w, h end
         if e.col ~= v[5] then set_color(t, o, v[5]) e.col = v[5] end
         if k == "c" and e.inner ~= v[6] then M(t, "set_InnerRatio"):call(o, v[6] + 0.0) e.inner = v[6] end
+        if k == "c" and (e.from or 0) ~= (v[7] or 0) then M(t, "set_ArcStart"):call(o, (v[7] or 0) + 0.0) e.from = v[7] or 0 end
+        if k == "c" and (e.span or 360) ~= (v[8] or 360) then
+            varc = varc or ValueType.new(sdk.find_type_definition("via.Float2"))
+            varc:set_field("x", 0.0) varc:set_field("y", (v[8] or 360) + 0.0)
+            M(t, "set_ArcAngle"):call(o, varc) e.span = v[8] or 360
+        end
     end
     if not e.on then M("via.gui.PlayObject", "set_Visible"):call(o, true) e.on = true end
 end

@@ -390,7 +390,7 @@ do  -- vida del jugador 2: baja con los golpes, cae, lo levantan
             hook = function(m, pre, post) hooks[m] = { pre, post } end, find_type_definition = function() return { get_method = function(_, m) return m end } end }
         local step, life, paint = assert(load(LIFE, "vida"))(C, "offline.", "npc", {}, { info = function() end }, sdk, { get_hook_storage = function() return store end },
             function(v) return v and v.id or 0 end, function(v) return type(v) == "table" and v or nil end, function(_, f, ...) return f(...) end,
-            { text = function(t) W.words = (W.words or "") .. t .. "|" end, outline_circle = function() W.ring = true end, filled_rect = function(_, _, w, _, c) W.boxes = (W.boxes or 0) + 1 if w < 0 or c < 0 or c > 0xFFFFFFFF then W.bad = true end end },
+            { text = function(t) W.words = (W.words or "") .. t .. "|" end, ellipse = function(_, _, rx, ry, c, _, _, span) W.ring = true W.span = span or W.span if rx <= 0 or ry <= 0 or c < 0 or c > 0xFFFFFFFF then W.bad = true end end, filled_rect = function(_, _, w, _, c) W.boxes = (W.boxes or 0) + 1 if w < 0 or c < 0 or c > 0xFFFFFFFF then W.bad = true end end },
             math.abs, math.max, math.min, math.floor, math.sqrt, { push_font_size = function() end, pop_font_size = function() end, calc_text_size = function(t) return { x = #t * 12 } end })
         function W.run(k) for _ = 1, k do C.n = C.n + 1 step() end end
         function W.hit(d, from, to) return hooks.onHitDamage[1]({ 0, to or 2, { call = function(_, m)
@@ -432,6 +432,9 @@ do  -- soltarse: X varias veces, y un rato sin que lo vuelvan a agarrar
     C.p2.grab = nil run(130) C.p2.grab = true
     local now = life.now
     run(45, true) check(C.p2.freed == 1 and not C.p2.grab, "apretando X se suelta")
+    for _ = 1, 9 do paint("JILL", "CARLOS") end W.ring = nil for _ = 1, 20 do paint("JILL", "CARLOS") end W.ring = nil paint("JILL", "CARLOS")
+    check(not W.ring and not W.bad, "y la X se apaga")
+    C.fight = 0.5 for _ = 1, 40 do paint("JILL", "CARLOS") end check(math.abs(W.span - 180) < 0.01, "el aro muestra el avance") C.fight = nil
     run(2) check(C.p2.forbid == true and life.now == now, "nadie lo agarra por un rato y no pierde vida")
     run(130) check(C.p2.forbid == false and C.fight == nil, "despues lo pueden volver a agarrar")
     W.hit(5000) run(2) check(C.down and C.p2.forbid == true, "caido no lo agarran")
