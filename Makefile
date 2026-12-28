@@ -50,4 +50,7 @@ re3coop.elf: $(RL3) payload/plat_ps5.c $(RD3)
 	@llvm-objdump-18 -d $@ --no-show-raw-insn | grep -q '0x14230000' || { echo "ERROR: SDK sin soporte para 14.23"; rm -f $@; exit 1; }
 test-coop3: re3coop_pc
 	python3 tests/test_coop3.py
-.PHONY: clean test3 test-hook3 test-coop3
+LUA_BIN ?= lua
+test-aim3:
+	$(LUA_BIN) tests/test_aim3.lua ingame/coop3.lua
+.PHONY: clean test3 test-hook3 test-coop3 test-aim3
