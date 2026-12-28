@@ -13,6 +13,7 @@ local LENS = "local abs = ...\n" .. cut("local zoom = ", "local function split("
 local LET = "local C, N, log, sdk, addr, obj, comp, sqrt = ...\n" .. cut("local let_aim\n", "---------------------------------------------------------------- vida del jugador 2") .. "\nreturn let_aim"
 local LIFE = "local C, N, NPC, NAMES, log, sdk, thread, addr, obj, try, draw, abs, max, min, floor, sqrt, imgui = ...\n" .. cut("local FALL_HP, RAISE", "---------------------------------------------------------------- cada cuadro") .. "\nreturn life_step, life, hud.life, hud.cross"
 local SHAPE = "local C, log, try, sdk, native, addr, abs, min, max, Vector3f = ...\n" .. cut("local function shape_setup()", "local function whole(mro)")
+local DOORS = "local C, log, sdk, native, abs, sqrt = ...\n" .. cut("C.door_setup = function()", "---------------------------------------------------------------- cada cuadro")
 local bad = 0
 local function check(ok, what) if not ok then bad = bad + 1 end print((ok and "OK  " or "MAL ") .. what) end
 local function world(w)
@@ -449,7 +450,9 @@ do  -- el angulo de la camara 2 no sigue el acercamiento del jugador 1
     for i = 1, 60 do top = top and lens(math.max(50, 83.6 - i * 2), i > 2) == 83.6 end
     for i = 1, 20 do top = top and lens(math.min(83.6, 50 + i * 2), false) == 83.6 end
     check(top, "la camara del jugador 2 no se acerca cuando apunta el 1")
-    for _ = 1, 40 do lens(70, false) end
+    for _ = 1, 300 do lens(45.5, false) end
+    check(lens(82, false) == 83.6, "ni queda acercada despues de un agarre o de una escena")
+    for _ = 1, 130 do lens(70, false) end
     check(lens(70, false) == 70, "pero sigue un cambio que se queda")
 end
 do  -- el jugador 2 delante no le baja el arma al jugador 1; otro companero si
@@ -531,5 +534,30 @@ do  -- la forma de la interfaz en media pantalla
     C.unshape() check(at(bullets, 3, 1, 1) and at(bullets, 9, 1, 1) and at(edge, 3, 1, 1) and x.s.x == 1 and x.s.y == 1, "a pantalla completa todo vuelve a como estaba")
     run(1) check(at(bullets, 3, 1.44, 0.72) and near(x.s.x, 1.44), "al volver a dividir se corrige en el primer cuadro")
     check(errs == 0, "sin errores en la forma de la interfaz")
+end
+do  -- puertas
+    local lines, C = {}, { n = 0, name1 = "JILL" }
+    local function door(x, z, o)
+        o = o or {} o.asks = 0 o.rno = 1 o.v = 0
+        o.call = function(s, m, a) if m == "requestForceOpen" then s.asks, s.side, s.rno = s.asks + 1, a, 3 return true end
+            return m == "get_Center" and { x = x, y = 1, z = z } or m == "get_Valid" and true or m == "get_IsLocked" and s.locked or m == "isValidTriggerUnlock" and s.latch or m == "get_IsOpened" and s.rno == 3 or m == "calcSide(via.vec3)" and (a.z < z and 0 or 1)
+                or m == "get_GameObject" and { call = function() return "puerta" end } or false end
+        o.get_field = function(s, f) return f == "_PeekedWork" and { get_elements = function() return { { get_field = function() return s.v end } } end } or f == "_PeekedRno" and s.rno or f == "_RequestedForceOpen" and s.force end
+        o.set_field = function(s, _, v) s.force = v end o.add_ref = function(s) return s end
+        return o
+    end
+    local a, b, c = door(0, 5), door(20, 5, { locked = true }), door(40, 5)
+    local p, one, grab = { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 }, false
+    C.tr2 = { call = function() return p end } C.p1 = { call = function() return one end } C.p2 = { call = function() return grab end }
+    assert(load(DOORS, "puertas"))(C, { info = function(s) lines[#lines + 1] = s end }, { typeof = function(n) return n end },
+        function() return { call = function() return { get_elements = function() return { a, b, c } end } end } end, math.abs, math.sqrt)
+    local function run(n) for _ = 1, n do C.n = C.n + 1 C.doors() end end
+    C.dir = { x = 0, z = 1 } run(30) check(a.asks == 0, "de lejos no abre")
+    p.z = 4 C.dir = { x = 0, z = -1 } run(30) check(a.asks == 0, "ni caminando para el otro lado")
+    C.dir = nil run(30) check(a.asks == 0, "ni quieto al lado")
+    C.dir = { x = 0, z = 1 } grab = true run(30) grab = false check(a.asks == 0, "ni mientras lo agarran")
+    run(200) check(a.asks == 1 and a.side == 0 and a.force == true, "empujandola se abre una sola vez, desde su lado, y hasta el final")
+    p.x, one.x = 20, 20 run(30) check(b.asks == 0 and C.note and C.note.s == "CERRADA", "una trabada queda cerrada y avisa")
+    p.x, one.x = 40, 0 run(90) check(c.asks == 0 and C.note.s == "JILL ESTA LEJOS", "lejos del jugador 1 no abre")
 end
 os.exit(bad == 0 and 0 or 1)

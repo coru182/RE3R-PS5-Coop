@@ -51,6 +51,6 @@ if __import__('sys').argv[2:]==['armas']:
      o('offline.implement.Gun::get_MuzzleJoint()',J),o('via.Transform::getJointByName(System.String)','via.Joint'),
      f"{M[J+'::get_AxisZ()']}:w0",f"{M[J+'::get_Position()']}:w0",f"{M['via.Joint::get_Position()']}:w0"]
     L[-1:-1]=[o('offline.RopewaySingletonBehaviorRoot`1<offline.gamemastering.NpcManager>::get_Instance()','offline.gamemastering.NpcManager')]
-    L[-1:-1]=[v('via.gui.GUI::get_RenderOutputID()',1)]
+    L[-1:-1]=[v('via.gui.GUI::get_RenderOutputID()',1),f"{M['offline.escape.gimmick.action.EsGimmickDoorBase::get_Center()']}:w0"]
     for c in ('EquipmentManager','EnemyManager'): L[-1:-1]=[o(f'offline.RopewaySingletonBehaviorRoot`1<offline.{c}>::get_Instance()','offline.'+c)]
 print(','.join(L))

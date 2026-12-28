@@ -1218,7 +1218,8 @@ local zoom = { n = 0 }
 local function lens(fov, aims)
     zoom.n = not aims and zoom.last and abs(fov - zoom.last) < 0.01 and zoom.n + 1 or 0
     zoom.last = fov
-    if zoom.n >= 20 or not zoom.base then zoom.base = fov end
+    -- El angulo normal es el mas abierto. Uno mas cerrado puede ser de un agarre o de una escena: se toma solo si dura.
+    if not zoom.base or fov > zoom.base or zoom.n >= (fov < zoom.base * 0.75 and 900 or 120) then zoom.base = fov end
     return zoom.base
 end
 local function split(on, menu)
@@ -1258,7 +1259,7 @@ local function split(on, menu)
         end
         if mro:call("get_Region"):get_field("r") > 0.6 then mro:call("set_Region", rect(0, 0, 0.5, 1)) end
         cam.c:call("set_NearClipPlane", mcam:call("get_NearClipPlane")) cam.c:call("set_FarClipPlane", mcam:call("get_FarClipPlane"))
-        cam.fov = lens(mcam:call("get_FOV"), C.p1:call("get_IsHold") == true)
+        cam.fov = lens(mcam:call("get_FOV"), C.p1:call("get_IsHold") == true or C.p1:call("get_IsJack") == true)
         if not cam.on or C.n % 60 == 0 then try("interfaces", interfaces) end
         C.shape()
         if cam.tone and C.n % 10 == 0 then try("tonos", follow, cam.tone[1], cam.tone[2]) end
@@ -2136,14 +2137,14 @@ local function hud_setup()       -- en una funcion aparte: Lua admite 200 locale
         if on then p.v = p.v + max(-0.05, min(0.05, C.fight - p.v)) end
         p.t = p.t + 1
         local k, beat = C.icon or 0.72, 1 - abs(p.t % 10 - 5) / 5
-        local x, y, h = 1440, C.icon_y or 720, (24.5 + 6.5 * beat) * k
-        draw.ellipse(x, y, 50 * k, 50 * k, tone(0xD8D8DC, p.a * 0.8), 0.96)
+        local x, y, h = 1440, C.icon_y or 540 + 180 * k, (27 + 7 * beat) * k
+        draw.ellipse(x, y, 50 * k, 50 * k, tone(0xD8D8DC, p.a * 0.8), 0.945)
         draw.ellipse(x, y, 52 * k, 52 * k, tone(0xD8D8DC, p.a), 0.875, 270, 360 * p.v)
         draw.ellipse(x, y, h, h, tone(0x484848, p.a * 0.7))
         draw.ellipse(x, y, h, h, tone(0xD8D8DC, p.a * 0.95), 1 - 2 / h)
         local px = (37 + 3 * beat) * k
         imgui.push_font_size(px)
-        draw.text("X", x - imgui.calc_text_size("X").x * 0.5, y - 0.555 * px, tone(0xD8D8DC, p.a))
+        draw.text("X", x - imgui.calc_text_size("X").x * 0.75, y - 0.555 * px, tone(0xD8D8DC, p.a), 1.5)
         imgui.pop_font_size()
     end
     local function life_draw(name1, name2)
@@ -2154,6 +2155,10 @@ local function hud_setup()       -- en una funcion aparte: Lua admite 200 locale
         plate(2, 1008, name2, life.now / life.full)
         if bars[2].hurt > 0 then edge(0x1818B0, bars[2].hurt * 0.5) end
         mash()
+        if C.note then
+            local left = C.note.t - C.n
+            if left <= 0 then C.note = nil elseif not C.down then words(C.note.s, 1440, 800, WHITE, min(1, left / 15), 26, true) end
+        end
         if not C.down then return end
         local k = life.raise / RAISE
         draw.filled_rect(960, 0, 960, 1080, tone(0, 0.3))
@@ -2176,6 +2181,81 @@ local function hud_setup()       -- en una funcion aparte: Lua admite 200 locale
 end
 hud_setup()
 
+---------------------------------------------------------------- puertas
+-- El jugador 2 abre las puertas empujandolas. El juego tiene requestForceOpen, el pedido con el que las abre el jugador 1: la
+-- puerta se abre del todo sola. Las trabadas quedan como estan. El otro pedido, requestOpenFromNPC, le pone al personaje una
+-- animacion que dirige el comportamiento de los companeros, que aca esta apagado.
+C.door_setup = function()
+    local DOOR = "offline.escape.gimmick.action.EsGimmickDoorBase"
+    local OPEN = 3                                  -- EsGimmickDoorBase.PeekedRoutine
+    local REACH, FAR = 1.5, 15                      -- metros: del jugador 2 a la puerta, y del jugador 2 al 1
+    local w = { list = {}, at = -1000, push = 0, calm = 0, told = 0 }
+    local function told(s) if w.told < 40 then w.told = w.told + 1 log.info(s) end end
+    local function name(d) local go = d:call("get_GameObject") return go and tostring(go:call("get_Name")) or "?" end
+    local function part(d) local a = d:get_field("_PeekedWork") a = a and a:get_elements() return a and a[1] end
+    local function state(d)
+        local q = part(d)
+        return string.format("paso %s, abierta %.2f, velocidad %.2f", tostring(d:get_field("_PeekedRno")), q and q:get_field("Value") or -1, q and q:get_field("Speed") or -1)
+    end
+    local function find()
+        local sc = native("get_CurrentScene")
+        local all, list = sc and sc:call("findComponents(System.Type)", sdk.typeof(DOOR)), {}
+        for _, d in ipairs(all and all:get_elements() or {}) do
+            local q = d:call("get_Center")
+            if q then list[#list + 1] = { d = d:add_ref(), x = q.x, y = q.y, z = q.z } end
+        end
+        if #list ~= #w.list then told("puertas en la escena: " .. #list) end
+        w.list = list
+    end
+    local function note(s) C.note = { s = s, t = C.n + 90 } end
+    local function open(e, p, r)
+        local d = e.d
+        if d:call("get_Valid") ~= true or d:call("get_IsOpened") == true then return end
+        local one = C.p1:call("get_Position")
+        local away = sqrt((one.x - p.x) ^ 2 + (one.z - p.z) ^ 2)
+        local side = d:call("calcSide(via.vec3)", p)
+        local busy, asleep, locked = d:call("get_IsOccupied") == true, d:call("isSleepTrigger") == true, d:call("get_IsLocked") == true
+        local latch, own = d:call("isValidTriggerUnlock", side) == true, d:get_field("_bCustomJackPremise") == true
+        w.calm = C.n + 60
+        local did = "no"
+        if locked or latch then note("CERRADA")
+        elseif away > FAR then note(C.name1 and C.name1 .. " ESTA LEJOS" or "MUY LEJOS")
+        elseif not busy and not asleep and not own then
+            did = tostring(d:call("requestForceOpen", side))
+            w.now = { e = e, t = C.n }
+        end
+        told(string.format("puerta %s: a %.2f m, lado %s, trabada %s, cerrojo %s, ocupada %s, apagada %s, propia %s, jugador 1 a %.1f m, la abre: %s; %s", name(d), r, tostring(side), tostring(locked), tostring(latch),
+            tostring(busy), tostring(asleep), tostring(own), away, did, state(d)))
+    end
+    local function follow()                         -- lo que hace despues de abrirse; si pierde el pedido a mitad de camino, se le repite
+        local n, d = w.now, w.now.e.d
+        local t = C.n - n.t
+        if t > 240 or d:call("get_Valid") ~= true then w.now = nil return end
+        if t == 5 or t == 30 or t == 90 or t == 240 then told(string.format("puerta %s, a los %d cuadros: %s", name(d), t, state(d))) end
+        local q = part(d)
+        if q and d:get_field("_PeekedRno") == OPEN and q:get_field("Value") < 1 and d:get_field("_RequestedForceOpen") ~= true and not n.again then
+            n.again = true
+            d:set_field("_RequestedForceOpen", true)
+            told("puerta " .. name(d) .. ": le repito el pedido de abrirse")
+        end
+    end
+    function C.doors()
+        if not C.p2 or not C.tr2 or not C.p1 then return end
+        if C.n - w.at >= 60 then w.at = C.n find() end
+        if w.now then follow() end
+        local v = C.dir
+        if not v or C.down or C.menu or C.n < w.calm or C.p2:call("get_IsJack") == true then w.push = 0 return end
+        local p, best, far = C.tr2:call("get_Position"), nil, REACH
+        for _, e in ipairs(w.list) do
+            local dx, dz = e.x - p.x, e.z - p.z
+            local r = sqrt(dx * dx + dz * dz)
+            if r < far and abs(e.y - p.y) < 2.5 and (dx * v.x + dz * v.z) > 0.4 * r then best, far = e, r end
+        end
+        w.push = best and w.push + 1 or 0
+        if w.push >= 10 then w.push = 0 open(best, p, far) end
+    end
+end
+C.door_setup()
 ---------------------------------------------------------------- cada cuadro
 local ready = 0
 local function busy()                           -- escenas y momentos en que la pantalla tiene que ser una sola
@@ -2213,6 +2293,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
         if C.p2 and C.n % 240 == 0 and (C.nh or 0) < 6 then C.nh = (C.nh or 0) + 1 try("salud", health) end
         try("vida", life_step)
         try("control", control)
+        try("puertas", C.doors)
         try("pensar", think)
         try("imagen", pick_image)
     end
@@ -2235,7 +2316,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 21. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 22. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         log.info(string.format("pulso: cuadro %d, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, a, x, h, m, k))
@@ -2244,7 +2325,8 @@ re.on_frame(function()
     if not cam.since or C.n - cam.since < 12 then return end   -- al dividir, el dibujo tarda unos cuadros en acomodarse a las mitades
     try("interfaz", function()
         local ty = C.p1 and C.p1:call("get_SurvivorType")
-        hud.life((NAMES[ty] or "Jugador 1"):upper(), (NAMES[C.type2] or "Jugador 2"):upper())
+        C.name1 = (NAMES[ty] or "Jugador 1"):upper()
+        hud.life(C.name1, (NAMES[C.type2] or "Jugador 2"):upper())
         if not C.pad then hud.words("Falta el segundo control", 1440, 60, hud.AMBER, 1, 28, true)
         elseif C.shown and C.n - C.shown < 150 then hud.words("Imagen " .. MODES[C.mode][1], 1440, 60, hud.WHITE, 0.8, 26, true) end
         if C.hold and not C.menu then hud.cross() end
