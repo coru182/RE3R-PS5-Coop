@@ -1,43 +1,121 @@
-# RE3R PS5 Co-op
+<p align="center">
+  <img src="docs/images/banner.jpg" alt="RE3R PS5 Co-op: two players, one couch, split screen">
+</p>
 
-Local split-screen co-op for the Resident Evil 3 remake (2020), running natively on PS5. One console, two controllers.
+<p align="center">
+  <b>Local split-screen co-op for the Resident Evil 3 remake, running natively on PS5.</b><br>
+  One console, two controllers, no PC in the middle.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-b3262b"></a>
+  <img alt="Platform: PS5" src="https://img.shields.io/badge/platform-PS5-2b2d33">
+  <img alt="Firmware tested: 14.23" src="https://img.shields.io/badge/firmware%20tested-14.23-2b2d33">
+  <img alt="Status: work in progress" src="https://img.shields.io/badge/status-work%20in%20progress-c98a1b">
+</p>
+
+<p align="center">
+  <a href="#status">Status</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#controls">Controls</a> ·
+  <a href="docs/development.md">How it works</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="README.es.md">Español</a>
+</p>
+
+---
+
+Raccoon City is easier with backup. Player 1 plays the campaign as usual, player 2 picks up the second controller and joins as Carlos, with their own camera and weapon, and the screen splits in two.
+
+<p align="center">
+  <img src="docs/images/split-screen.webp" width="880" alt="Split-screen gameplay captured on PS5: Jill on the left, Carlos firing a rifle on the right">
+  <br><sub>Captured on a PS5 Pro. Brightness raised for readability.</sub>
+</p>
 
 > [!WARNING]
-> **Work in progress, not playable yet.** The payload changes the memory of the running game and can crash the game or hang the console. Use a save you can afford to lose.
+> **Work in progress.** The opening streets run in co-op, but a full playthrough does not yet: player 2 cannot pick up items or reload. The payload changes the memory of the running game, so it can crash the game or hang the console. **Use a save you can afford to lose.**
 
-The co-op is written from scratch for this game: player 2 is one of the game's own companion characters, driven by the second controller. It runs on a small PS5 runtime that embeds Lua and provides part of the [REFramework](https://github.com/praydog/REFramework) scripting API, shared with [RE2R-PS5-COOP](https://github.com/coru182/RE2R-PS5-COOP).
+## Features
+
+- **Real split screen**, with an independent camera per player and the full lighting of the game on both halves
+- **Player 2 is a full character:** walks, jogs, aims, fires and switches weapons with the second controller
+- **Enemies go after both players**, and can grab either of them
+- **Down, not out:** when player 2 runs out of health, player 1 can walk over and help them up
+- **The game's own interface**, kept in proportion in half a screen. Menus go back to full screen and split again on closing
+- **Memory only:** no game file is modified; closing the game removes everything
+- **Crash report:** if the game goes down, the log says where
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/struggle-player2.jpg" alt="Jill aims at a zombie while Carlos fights off another one"></td>
+    <td width="50%"><img src="docs/images/struggle-player1.jpg" alt="A zombie grabs Jill while Carlos struggles in the other half"></td>
+  </tr>
+</table>
 
 ## Status
 
+Tested on the opening section of the game.
+
 | Area | State |
 |---|---|
-| Lua inside the game, function hooks, on-screen text | Works on console |
-| Second controller detected and kept apart from player 1 | Works on console |
-| Splitting the screen | Works on console, with ray tracing turned off |
-| Player 2's half of the picture | Works on console with the lighting, fog, shadows, reflections and bloom of the main camera |
-| Player 2's character | Appears on console, reacts only to the second controller, enters the game's own jog and aim states |
-| Menus, labels and HUD | The screen goes back to a single view while a menu is open, and splits again after. The game's interface keeps its proportions in half a screen, on console |
-| Camera and walls | Works on console |
-| Player 2's weapons, damage, items and doors | The weapon follows player 2's camera and fires on console, with the barrel on the crosshair. Automatic fire works on console at the game's own rate. Gunshots now sound on console. Pistols are held correctly and enemies chase and grab player 2 on console. The shotgun fires once per press and is held correctly on console. Player 2 takes damage, falls, is raised by player 1, and breaks free from a grab by pressing Cross, on console. Not confirmed on console: player 1 can aim with player 2 in front; and the fix for feet that move oddly near small objects. Player 2 opens doors by walking into them; not confirmed on console. Items and reloading are not started |
+| Split screen, cameras, lighting | Works on console, with ray tracing off |
+| Player 2 moving, aiming, switching weapons | Works on console |
+| Player 2 firing rifles, pistols and the shotgun | Works on console |
+| Player 2's magnum | Untested |
+| Enemies chasing and grabbing player 2 | Works on console. Bosses and Nemesis stay with player 1 |
+| Player 2 taking damage, breaking free, being helped up | Works on console |
+| Interface and menus | Works on console |
+| Player 2 opening doors | Implemented, not yet confirmed on console |
+| Player 2 reloading, picking up items, healing | Not started |
+| Cutscenes, bosses, long sessions | Lightly tested or untested |
 
 ## Requirements
 
-- A PS5 that can already run ELF payloads. Tested on a PS5 Pro with firmware 14.23.
-- Resident Evil 3, PS5 version, `PPSA03952`, in the one supported build: 87677 types in its type database. The payload compares the installed `eboot.bin` with that build and exits without touching the game if it differs.
-- Two controllers.
+| | |
+|---|---|
+| **Console** | A PS5 that can already run ELF payloads. Tested on a PS5 Pro with firmware 14.23 |
+| **Game** | Resident Evil 3, PS5 version, `PPSA03952`, in the exact supported build (see below) |
+| **Controllers** | Two |
 
-No game files are included, and none are modified: closing the game removes everything. Ray tracing is switched off through the game's own option, so turn it back on in the options menu if you want it.
+The payload uses fixed addresses, so it only works with one build of the game: the one whose type database has **87677 types**. It compares the installed `eboot.bin` with that build first, and exits without touching the game if it differs. No game files are included.
 
-## Building
+## Getting started
 
-Needs clang 18, lld, `llvm-objdump-18` and [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) (commit `dfcd88c` or newer for firmware 14.23).
+There are no downloads yet, so you need to build it.
 
-```sh
-make re3coop.elf PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
-nc -w 3 <console-ip> 9021 < re3coop.elf
-```
+1. **Build the payload** with clang 18, lld, `llvm-objdump-18` and [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), commit `dfcd88c` or newer for firmware 14.23:
+   ```sh
+   make re3coop.elf PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
+   ```
+2. **Open the game** with both controllers on, and stay in the main menu.
+3. **Send `re3coop.elf`** to your ELF loader (usually port 9021):
+   ```sh
+   nc -w 3 <console-ip> 9021 < re3coop.elf
+   ```
+4. **Wait for the on-screen notice** and load a save. Player 2 appears next to player 1 and the screen splits.
 
-Send it from the main menu, then load a save. The log is written to `/data/re3core/re3coop.txt`. See [docs/development.md](docs/development.md) for the tests and the diagnostic tools.
+Repeat steps 2 to 4 each time you start the game. Ray tracing is switched off through the game's own option, so turn it back on in the options menu if you want it for single player.
+
+## Controls
+
+Player 1 plays with the game's normal controls. These are player 2's:
+
+| Action | Buttons |
+|---|---|
+| Move / look | **Left stick** / **right stick** |
+| Aim / fire | **L2** / **R2** |
+| Switch weapon | **D-pad up** |
+| Come back next to player 1 | **D-pad down** |
+| Break free from a grab | Tap **Cross** |
+| Open a door | Walk into it |
+
+To help player 2 up, player 1 stands next to them for a few seconds.
+
+## Troubleshooting
+
+Every run writes a log to `/data/re3core/re3coop.txt`. Start there. On-screen messages and the log are in Spanish for now, and so are the comments in the code.
+
+If the game crashes, open an issue and attach the log. If the console hangs, do not repeat the same steps.
 
 ## Repository layout
 
@@ -50,10 +128,16 @@ Send it from the main menu, then load a save. The log is written to `/data/re3co
 | `tests/` | Tests and simulated game |
 | `third_party/lua/` | Lua 5.4.7 |
 
-Source comments and on-screen messages are in Spanish for now.
+The co-op is written from scratch for this game. It runs on a small PS5 runtime that embeds Lua and provides part of the REFramework scripting API, shared with [RE2R-PS5-COOP](https://github.com/coru182/RE2R-PS5-COOP). [Development notes](docs/development.md) explain the design, the tests and the diagnostic tools.
+
+## Credits
+
+- **praydog** and contributors, for [REFramework](https://github.com/praydog/REFramework), whose API and data structures the runtime follows
+- **John Törnblom** and contributors, for [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk)
+- **Lua.org, PUC-Rio**, for [Lua](https://www.lua.org/)
 
 ## License
 
 [GPL-3.0](LICENSE). Third-party components keep their own licenses, listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
-Unofficial fan project, not affiliated with or endorsed by Capcom or Sony Interactive Entertainment. Resident Evil is a trademark of Capcom. Use at your own risk.
+Unofficial fan project, not affiliated with or endorsed by Capcom or Sony Interactive Entertainment. Resident Evil is a trademark of Capcom. Screenshots belong to their respective owners. Use at your own risk.
