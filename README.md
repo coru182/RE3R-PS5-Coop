@@ -59,10 +59,10 @@ Tested on the opening section of the game.
 | Area | State |
 |---|---|
 | Split screen, cameras, lighting | Works on console, with ray tracing off |
-| Player 2 moving, aiming, switching weapons | Works on console. Turning and hurt movement like player 1: added in 32, not yet confirmed |
+| Player 2 moving, aiming, switching weapons | Works on console. Strafing, dodging, quick turn, recoil and shutters with the game's animation: added in 33, not yet confirmed |
 | Player 2 firing rifles, pistols and the shotgun | Works on console |
 | Player 2's magnum | Untested |
-| Enemies chasing and grabbing player 2 | Works on console. Bosses and Nemesis stay with player 1. Full animation rate near player 2: added in 32, not yet confirmed |
+| Enemies chasing and grabbing player 2 | Works on console. Bosses and Nemesis stay with player 1. Full animation rate near player 2: added in 32 |
 | Player 2 taking damage, breaking free, being helped up | Works on console, also freeing the other player by shooting. Freeing from a boss: added in 32, not yet confirmed |
 | Interface and menus | Works on console |
 | Player 2 opening doors | Works on console |

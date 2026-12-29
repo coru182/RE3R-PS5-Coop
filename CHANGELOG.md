@@ -2,9 +2,21 @@
 
 Numbers match the build `re3coop.elf` shows when it starts. There are no releases yet.
 
-## 32
+## 33
 
 Not yet confirmed on console.
+
+- Player 2 strafes like player 1. The body and the gaze now follow the camera and only the movement follows the stick. Before, all three followed the stick, so the character turned around to walk sideways.
+- R1 dodges, and back plus Circle makes a quick turn, with the game's own orders. A dodge cannot be hit or grabbed for its first 26 frames. If the order moves nothing, the dodge animation is looked up by name and played directly.
+- Half-open shutters use the game's animation. They turned out to be `EsGimmickTerrainJump`, which 32 did not cover.
+- Places the game's animation cannot cross for player 2 show the X icon and are crossed on pressing it, like a door, instead of by pushing against them.
+- Recoil: player 2's camera jumps with every shot, using the weapon's own recoil curve. The shot animation is damped less on the shotgun and not at all on magnums.
+- Magnum 31 is carried with both hands. It fell back to a flashlight pose, with nothing in the other hand.
+- The game's vibration and trigger effects stay on player 1's controller. They followed the last active controller.
+
+## 32
+
+Confirmed on console: movement is much better, and enemies grab both players. Half-open shutters were crossed without an animation, strafing turned the body, weapons had no visible recoil, and player 2's controller vibrated with player 1's shots. Bosses are not yet confirmed.
 
 - Player 2 turns like player 1. The body used to be rotated towards the stick on top of the movement animation, which made it jerk on turns. Now only the animation turns it, as the game does for player 1, with player 1's turning settings and a round dead zone.
 - Player 2 walks and jogs according to health, with the game's own hurt movements.

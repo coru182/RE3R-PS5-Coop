@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 exe=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","re3coop_pc")
 F=os.environ["FIJOS"]; vacio=re.sub(r"(\d+:o\d+,)(\d+):v1,(\d+:o71930)",r"\1\2:v0,\3",F); assert vacio!=F
 rayos=re.sub(r"v0$","v1",F); assert rayos!=F
-CASOS=(("ok",6,("El jugador 2 tiene un arma","dispara: arma 21","se lo pido al arma"),os.environ["ARMAS"]),("ok",6,("apago el trazado de rayos","@Apaga el trazado"),rayos),("ok",6,("Aparecio Carlos","trazado de rayos: apagado","registrado como personaje 13","imagen 1: completa","activo","camara 2: lugar",": arranco false, ordenes","camara 2: ToneMapping, ajustes","pantalla dividida","J2 1.25","(orden 8)","29 puestos (29 por puntero"),F),
+CASOS=(("ok",6,("El jugador 2 tiene un arma","dispara: arma 21","se lo pido al arma"),os.environ["ARMAS"]),("ok",6,("apago el trazado de rayos","@Apaga el trazado"),rayos),("ok",6,("Aparecio Carlos","trazado de rayos: apagado","registrado como personaje 13","imagen 1: completa","activo","camara 2: lugar",": arranco false, ordenes","camara 2: ToneMapping, ajustes","pantalla dividida","J2 1.25","(orden 8)","33 puestos (33 por puntero"),F),
  ("ok",6,("no hay un personaje disponible","pantalla dividida"),vacio),("sinmem",3,("no tiene memoria libre",),F),("pocamem",5,("no alcanza para los tipos",),F),
  ("otra",1,("No se modifico nada",),F),("sucio",1,("prueba anterior",),F),("sinfuncion",1,("falta 'strtod'",),F),("sinjugador",6,("no aparecio un jugador",),F))
 def c_rayos(t): return "@Apaga el trazado" in t
