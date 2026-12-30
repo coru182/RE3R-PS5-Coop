@@ -4,7 +4,7 @@
 local W, H = 1920, 1080
 local floor, max, min, abs, sqrt = math.floor, math.max, math.min, math.abs, math.sqrt
 local UI = { ready = false, note = nil }
-__dibujo = UI
+__draw = UI
 
 ---------------------------------------------------------------- lo pedido en este cuadro
 local function blank() return { r = {}, c = {}, t = {}, i = {}, k = {} } end   -- k: el orden en que se pidieron, de abajo hacia arriba

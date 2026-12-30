@@ -1,4 +1,4 @@
-# Compara la copia lejana del comienzo de las funciones reales con lo que lee capstone. Uso: test_robo3.py re3.img tdb_viva.bin
+# Compares the relocated starts of real functions with capstone's disassembly. Usage: test_relocate.py re3.img tdb_live.bin
 import struct,sys,subprocess,os,collections
 from capstone import *
 from capstone.x86 import *
@@ -6,7 +6,7 @@ md=Cs(CS_ARCH_X86,CS_MODE_64); md.detail=True
 im=open(sys.argv[1],'rb').read(0x5e40000); v=open(sys.argv[2],'rb').read()
 base,tdb,_=struct.unpack_from('<QQQ',v,8); L=v[64:]; b=struct.unpack_from('<Q',L,0x70)[0]; b=b-tdb if b>=tdb else b
 fs=sorted({x-base for x in struct.unpack_from('<'+'Q'*(592443*2),L,b)[1::2] if x and x-base<0x5e3fbcc and (x-base)%8==0})[::4]
-exe=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','test_robo3')
+exe=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','build','relocate_pc')
 r=subprocess.run([exe],input='\n'.join(f'{a:x} {im[a:a+32].hex()}' for a in fs),capture_output=True,text=True).stdout.split('\n')
 J={X86_INS_JMP,X86_INS_CALL}; bad=no=0; why=collections.Counter()
 Q=lambda c,o: struct.unpack_from('<Q',c,o)[0]
@@ -36,5 +36,5 @@ for a,l in zip(fs,r):
         else: ok&=c[o:o+i.size]==bytes(i.bytes); o+=i.size
     if src[-1].mnemonic not in('ret','jmp'): ok&=c[o:o+6]==b'\xff\x25\0\0\0\0' and Q(c,o+6)==a+k; o+=14
     ok&=o==n
-    if not ok: bad+=1; print('MAL',hex(a),[i.mnemonic+' '+i.op_str for i in src],h) if bad<8 else 0
-print(len(fs),'funciones, mal',bad,', no se pueden llevar lejos',no,why.most_common(8)); raise SystemExit(bad>0)
+    if not ok: bad+=1; print('FAIL',hex(a),[i.mnemonic+' '+i.op_str for i in src],h) if bad<8 else 0
+print(len(fs),'functions, wrong',bad,', cannot be moved far',no,why.most_common(8)); raise SystemExit(bad>0)

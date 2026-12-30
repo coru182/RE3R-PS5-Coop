@@ -62,7 +62,7 @@ El jugador 1 usa los controles de siempre.
 
 ## Opciones y problemas
 
-Las opciones se cambian en el menú y quedan en `/data/re3core/datos/coop_settings.json`. Las balas, las curas y los accesos del jugador 2 están en `player2.json`, en la misma carpeta, y son los mismos para todas las partidas. Qué significa cada valor y cada aviso está en la versión en inglés: [Settings](README.md#settings) y [Troubleshooting](README.md#troubleshooting).
+Las opciones se cambian en el menú y quedan en `/data/re3core/data/coop_settings.json`. Las balas, las curas y los accesos del jugador 2 están en `player2.json`, en la misma carpeta, y son los mismos para todas las partidas. Qué significa cada valor y cada aviso está en la versión en inglés: [Settings](README.md#settings) y [Troubleshooting](README.md#troubleshooting).
 
 Cada vez que corre escribe un informe en `/data/re3core/re3coop.txt`. Si algo falla, abrí un [issue](../../issues) y adjuntalo.
 

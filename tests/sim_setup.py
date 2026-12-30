@@ -1,5 +1,6 @@
-# Uso: fijos3.py listado.txt [armas|jugable] (salida de host/lista.c). Con armas: el jugador 2 ya tiene un arma y aprieta L2 y R2. Con
-# jugable, ademas, lo que hace falta para traer al personaje que se maneja (tests/jugable_sim.lua)
+# Usage: sim_setup.py listing.txt [weapons|playable]   (listing.txt is what host/list.c prints)
+# What the methods of the pretend game return. With "weapons", player 2 already has one and holds L2 and R2. With "playable",
+# also what it takes to bring the playable character (tests/sim_playable.lua).
 import re
 T={};M={}
 for l in open(__import__('sys').argv[1]):
@@ -37,7 +38,7 @@ for c,x in (('SurvivorManager','offline.SurvivorManager'),('InputSystem','offlin
     k=f'offline.RopewaySingletonBehaviorRoot`1<{x}>::get_Instance()'; L.append(o(k,x))
 L.append(v('via.hid.GamePadDevice::get_Button()',8))
 L.append(v('hikako.raytracing.RayTracingManager::get_IsRayTracingOn()',0))
-if __import__('sys').argv[2:] in (['armas'],['jugable']):
+if __import__('sys').argv[2:] in (['weapons'],['playable']):
     S='offline.survivor.SurvivorCondition::'; W='offline.WeaponEquippedPositionUserData'; Q='offline.EquipmentDefine.WeaponType'
     L[-2]=v('via.hid.GamePadDevice::get_Button()',2592)
     L[-1:-1]=[o('offline.EquipmentManager::get_EquippedPositionUserData()',W),o(W+'::getPlayerParam(offline.PlayerDefine.PlayerType)',W+'.PlayerParam'),
@@ -54,7 +55,7 @@ if __import__('sys').argv[2:] in (['armas'],['jugable']):
     L[-1:-1]=[o('offline.RopewaySingletonBehaviorRoot`1<offline.gamemastering.NpcManager>::get_Instance()','offline.gamemastering.NpcManager')]
     L[-1:-1]=[v('via.gui.GUI::get_RenderOutputID()',1),f"{M['offline.escape.gimmick.action.EsGimmickDoorBase::get_Center()']}:w0"]
     for c in ('EquipmentManager','EnemyManager','SurvivorAssignManager'): L[-1:-1]=[o(f'offline.RopewaySingletonBehaviorRoot`1<offline.{c}>::get_Instance()','offline.'+c)]
-if __import__('sys').argv[2:]==['jugable']:
+if __import__('sys').argv[2:]==['playable']:
     I='offline.survivor.Inventory'; SL='offline.inventory.Slot'; PI='offline.PrefabInfo::'
     for c in ('PlayerManager','gamemastering.InventoryManager'): L[-1:-1]=[o(f'offline.RopewaySingletonBehaviorRoot`1<offline.{c}>::get_Instance()','offline.'+c)]
     L[-1:-1]=[o('offline.RopewaySingletonBehaviorRoot`1<hikako.AdaptiveTriggerManager>::get_Instance()','hikako.AdaptiveTriggerManager'),

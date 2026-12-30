@@ -1,1 +1,0 @@
--- Corre antes que todo. RE3 todavia no necesita arreglos propios.

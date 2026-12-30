@@ -1,8 +1,8 @@
-/* El codigo del juego para un jugador pregunta siempre por "el" control, "la" camara y "el" personaje.
- * Mientras corre un componente del jugador 2 (o un mecanismo que esta usando) esos datos se cambian por los
- * suyos; al terminar vuelven los del jugador 1. Son pocos bytes: cada zona tiene su copia para el jugador 2 y
- * se intercambian las dos.
- * Los componentes se reconocen por su GameObject (campo +0x10), que tiene que estar en la tabla de duenos. */
+/* The game's code for a player always asks for "the" controller, "the" camera and "the" character.
+ * While a component of player 2 (or a mechanism they are using) runs, that data is changed for their own;
+ * when it ends, player 1's comes back. It is only a few bytes: each range has its copy for player 2, and
+ * the two are swapped.
+ * Components are recognised by their GameObject (field +0x10), which has to be in the table of owners. */
 #include "ctx.h"
 #include <stdint.h>
 #include <string.h>
@@ -11,7 +11,7 @@
 enum { OWN = 1024, RANGES = 48, SHADOW = 8192 };
 static Arena *A;
 static bool can_read(uint64_t a, size_t n) { return a >= 0x10000 && a + n < 0x800000000000ull; }
-static uint64_t tab[2][OWN]; static int which;           /* la tabla que no se usa se arma de nuevo y despues se cambian */
+static uint64_t tab[2][OWN]; static int which;           /* the table not in use is built again, and then they are switched */
 __attribute__((used)) static uint64_t *volatile ctx_owners;    /* NULL: apagado */
 static uint64_t list[OWN / 2]; static uint32_t nlist;
 static struct { uint64_t *at; uint32_t words, off; } rg[RANGES];
@@ -61,8 +61,8 @@ bool ctx_owns(uint64_t obj) {
     return owns(ctx_owners, go);
 }
 
-/* Entradas de los hooks. r11 = casilla (+8: la funcion original). El objeto viene en rdx, rdi o rsi segun la funcion.
- * Si no es del jugador 2 se sigue de largo con los registros intactos. */
+/* Entries of the hooks. r11 = slot (+8: the original function). The object comes in rdx, rdi or rsi depending on the function.
+ * If it is not player 2's, it goes straight on with the registers untouched. */
 #define BODY \
     "testq %rax,%rax\n jz 9f\n movq 0x10(%rax),%rax\n testq %rax,%rax\n jz 9f\n" \
     "pushq %rcx\n movq %rax,%rcx\n shrq $4,%rcx\n" \
@@ -83,12 +83,12 @@ __attribute__((naked)) static void by_rsi(void) { __asm__("movq ctx_owners(%rip)
 
 static HookSlot *slots(void) { return (HookSlot *)((uint8_t *)A + A_HOOKS); }
 static uint64_t num(lua_State *L, int i) { return lua_islightuserdata(L, i) ? (uint64_t)(uintptr_t)lua_touserdata(L, i) : (uint64_t)luaL_checkinteger(L, i); }
-/* hook(direccion, donde): donde = 0 rdx, 1 rdi, 2 rsi. Si la direccion ya tiene un hook de Lua, ese mismo hace las dos cosas. */
+/* hook(address, where): where = 0 rdx, 1 rdi, 2 rsi. If the address already has a hook from Lua, that one does both things. */
 static int l_hook(lua_State *L) {
     static void (*const e[3])(void) = {by_rdx, by_rdi, by_rsi};
     uint64_t fn = num(L, 1); lua_Integer k = luaL_checkinteger(L, 2);
     HookSlot *s = slots(); uint32_t n = A->hooks;
-    if (k < 0 || k > 2 || !fn) return luaL_error(L, "hook de contexto mal pedido");
+    if (k < 0 || k > 2 || !fn) return luaL_error(L, "bad arguments for a context hook");
     if (fn < A->base) fn += A->base;
     for (uint32_t i = 0; i < n; i++) if (s[i].fn == fn) {
         if (s[i].entry == (uintptr_t)e[k]) { lua_pushinteger(L, i); return 1; }
@@ -100,7 +100,7 @@ static int l_hook(lua_State *L) {
     __atomic_store_n(&A->hooks, n + 1, __ATOMIC_RELEASE);
     lua_pushinteger(L, n); return 1;
 }
-static int l_state(lua_State *L) {                       /* estado de un hook: 2 = puesto */
+static int l_state(lua_State *L) {                       /* state of a hook: 2 = in place */
     lua_Integer i = luaL_checkinteger(L, 1);
     lua_pushinteger(L, i >= 0 && i < (lua_Integer)A->hooks ? (lua_Integer)slots()[i].state : -1); return 1;
 }
@@ -110,7 +110,7 @@ static void rebuild(void) {
     for (uint32_t k = 0; k < nlist; k++) { uint32_t i = (uint32_t)(list[k] >> 4) & (OWN - 1); while (t[i]) i = (i + 1) & (OWN - 1); t[i] = list[k]; }
     __atomic_store_n(&ctx_owners, on && nlist ? t : NULL, __ATOMIC_RELEASE);
 }
-/* owner(GameObject, true/false). Devuelve cuantos hay. */
+/* owner(GameObject, true/false). Returns how many there are. */
 static int l_owner(lua_State *L) {
     uint64_t go = num(L, 1); bool add = lua_toboolean(L, 2); uint32_t k = 0;
     while (k < nlist && list[k] != go) k++;
@@ -119,33 +119,33 @@ static int l_owner(lua_State *L) {
     lua_pushinteger(L, nlist); return 1;
 }
 static int l_on(lua_State *L) { on = lua_toboolean(L, 1); rebuild(); return 0; }
-static int l_clear(lua_State *L) {                       /* clear(true): tambien los duenos */
-    if (count) return luaL_error(L, "clear dentro del contexto");
+static int l_clear(lua_State *L) {                       /* clear(true): the owners too */
+    if (count) return luaL_error(L, "clear inside the context");
     if (lua_toboolean(L, 1)) { nlist = 0; rebuild(); }
     nrg = used = 0; return 0;
 }
-/* range(direccion, bytes) -> direccion de la copia del jugador 2, que empieza igual a la del juego */
+/* range(address, bytes) -> address of player 2's copy, which starts the same as the game's */
 static int l_range(lua_State *L) {
     uint64_t a = num(L, 1); lua_Integer n = luaL_checkinteger(L, 2);
-    if (count) return luaL_error(L, "range dentro del contexto");
-    if (nrg == RANGES || n <= 0 || (n & 7) || (a & 7) || used + n > SHADOW || !can_read(a, (size_t)n)) return luaL_error(L, "zona invalida");
+    if (count) return luaL_error(L, "range inside the context");
+    if (nrg == RANGES || n <= 0 || (n & 7) || (a & 7) || used + n > SHADOW || !can_read(a, (size_t)n)) return luaL_error(L, "invalid range");
     rg[nrg].at = (uint64_t *)(uintptr_t)a; rg[nrg].words = (uint32_t)n / 8; rg[nrg].off = used / 8;
     memcpy(shadow + used / 8, (void *)(uintptr_t)a, (size_t)n);
     lua_pushinteger(L, (lua_Integer)(uintptr_t)(shadow + used / 8));
     used += (uint32_t)n; __atomic_store_n(&nrg, nrg + 1, __ATOMIC_RELEASE);
     return 1;
 }
-/* fresh(copia): esa zona vuelve a empezar igual a la del juego */
+/* fresh(copy): that range starts again the same as the game's */
 static int l_fresh(lua_State *L) {
     uint64_t at = num(L, 1);
-    if (count) return luaL_error(L, "fresh dentro del contexto");
+    if (count) return luaL_error(L, "fresh inside the context");
     for (uint32_t i = 0; i < nrg; i++) if ((uint64_t)(uintptr_t)(shadow + rg[i].off) == at) {
         memcpy(shadow + rg[i].off, rg[i].at, rg[i].words * 8);
         lua_pushboolean(L, 1); return 1;
     }
     return 0;
 }
-/* run(funcion, ...): la corre como si fuera el jugador 2 */
+/* run(function, ...): runs it as if it were player 2 */
 static int l_run(lua_State *L) {
     luaL_checktype(L, 1, LUA_TFUNCTION);
     if (!on) return luaL_error(L, "contexto apagado");
@@ -159,7 +159,7 @@ static int l_inside(lua_State *L) { lua_pushboolean(L, ctx_thread == self()); re
 static int l_stats(lua_State *L) {
     lua_pushinteger(L, (lua_Integer)entered); lua_pushinteger(L, ctx_mixed); lua_pushinteger(L, nlist); lua_pushinteger(L, nrg); lua_pushinteger(L, count); return 5;
 }
-/* Memoria del juego por direccion. Lectura: nil si no se puede. */
+/* Game memory by address. Reading: nil if it cannot be read. */
 static int l_get(lua_State *L) {
     uint64_t a = num(L, 1); const char *t = luaL_checkstring(L, 2); size_t n = t[0] == 'b' ? 1 : t[0] == 'q' ? 8 : 4;
     union { uint8_t b; int32_t i; float f; int64_t q; } v;
@@ -168,7 +168,7 @@ static int l_get(lua_State *L) {
     if (t[0] == 'f') lua_pushnumber(L, v.f); else lua_pushinteger(L, t[0] == 'b' ? v.b : t[0] == 'q' ? v.q : v.i);
     return 1;
 }
-static int l_set(lua_State *L) {                         /* set(direccion, tipo, valores...) uno atras del otro */
+static int l_set(lua_State *L) {                         /* set(address, type, values...) one after the other */
     uint64_t a = num(L, 1); const char *t = luaL_checkstring(L, 2); size_t n = t[0] == 'b' ? 1 : t[0] == 'q' ? 8 : 4; int m = lua_gettop(L) - 2;
     if (m <= 0 || !can_read(a, n * (size_t)m)) return luaL_error(L, "direccion invalida");
     if (A->dry) return 0;

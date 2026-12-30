@@ -1,12 +1,12 @@
-"""re3viva con juegos simulados: TDB 70 (RE2 y, se espera, RE3) y TDB 71."""
+"""re3dump with simulated games: TDB 70 (RE2 and RE3) and TDB 71 (RE4)."""
 import struct, subprocess, tempfile, os
-P=struct.pack; H=os.path.dirname(os.path.abspath(__file__)); EXE=os.path.join(H,'..','re3viva_pc')
+P=struct.pack; H=os.path.dirname(os.path.abspath(__file__)); EXE=os.path.join(H,'..','build','re3dump_pc')
 def build70(ns, enc=False):
     pool=bytearray(b"\0"); off={}
     def s(x):
         if x not in off: off[x]=len(pool); pool.extend(x.encode()+b"\0")
         return off[x]
-    # nombre, ns, padre, contenedor, [(metodo, params, retorno)], [(campo, tipo)]
+    # name, namespace, parent, container, [(method, params, return)], [(field, type)]
     T=[("","",0,0,[],[]),("Object","System",0,0,[("ToString",[],1)],[]),("InputSystem",ns,1,0,[("update",[],1),("getPad",[4],1)],[("_Pad",4),("_Mode",4)]),
        ("Nested","",2,2,[],[]),("Int32","System",1,0,[],[]),("RuntimeType","System",1,0,[],[])]+[("T%d"%i,"fill",1,0,[],[]) for i in range(1500)]
     M=[("",[],0)];F=[("",0)];ti=ty=b"";by=bytearray(16);me=mi=b"";pa=b"".join(P("<HHII",0,0,0,i) for i in range(6))
@@ -30,10 +30,10 @@ def build71(ns="chainsaw", enc=False):
     def s(x):
         if x not in off: off[x]=len(pool); pool.extend(x.encode()+b"\0")
         return off[x]
-    BIG=300000                                   # obliga a usar los 19 bits
+    BIG=300000                                   # forces all 19 bits to be used
     T=[("","",0,0,[],[],0),("Object","System",0,0,[("ToString",[],1)],[],0),("InputSystem",ns,1,0,[("update",[],1),("getPad",[4],1)],[("_Pad",4,0x10),("_Mode",BIG,0x18)],0),
        ("Nested","",2,2,[],[],0),("Int32","System",1,0,[],[],0),("RuntimeType","System",1,0,[],[],0),("List`1","System",1,0,[],[],1),("CharacterManager",ns,1,0,[],[],0)]
-    T+=[("T","fill",1,0,[],[],0)]*(BIG-len(T))+[("Alto",ns,1,0,[("lejos",[BIG],BIG)],[("_x",4,0x3FFFFF0)],0)]
+    T+=[("T","fill",1,0,[],[],0)]*(BIG-len(T))+[("High",ns,1,0,[("far",[BIG],BIG)],[("_x",4,0x3FFFFF0)],0)]
     M=[("",[],0)];F=[("",0,0)];ti=[];ty=[];by=bytearray(16);g=len(by);by+=P("<II",5|1<<19,BIG);cache={}
     for i,(n,nn,p,d,ms,fs,gen) in enumerate(T):
         m0,f0=(len(M) if ms else 0),(len(F) if fs else 0);M+=ms;F+=fs
@@ -53,15 +53,15 @@ def build71(ns="chainsaw", enc=False):
         while len(img)%16: img.append(0)
         img[t+o:t+o+8]=P("<Q",len(img)-t); img.extend(b)
     img[t+0x50:t+0x54]=P("<I",len(pool)+20000)
-    code=bytes(range(256))*16*4                           # segmento 0: codigo, no se debe leer
+    code=bytes(range(256))*16*4                           # segment 0: code, must never be read
     eh=bytearray(64);eh[:4]=b"\x7fELF";eh[0x20:0x28]=P("<Q",64);eh[0x36:0x3A]=P("<HH",56,2)
     sh=bytearray(0x20);sh[:4]=b"\x54\x14\xf5\xee";sh[0x18:0x1A]=P("<H",2); e=2 if enc else 0
     hdr=bytes(sh)+P("<4Q",0x800|e,0x1000,0x4000,0x4000)+P("<4Q",0x800|e|1<<20,0x5000,len(img),len(img))+bytes(eh)
     hdr+=P("<IIQQQQQQ",1,1,0,0,0,0x4000,0x4000,16)+P("<IIQQQQQQ",1,6,0x4000,0x4000,0,len(img),len(img),16)
     return hdr.ljust(0x1000,b"\0")+code+bytes(img)
 
-def dos(blob):
-    """Agrega un segmento de codigo adelante: el lector nunca lee zonas de codigo, y la TDB va en la de datos."""
+def two(blob):
+    """Puts a code segment first: the reader never touches code, and the TDB is in the data segment."""
     img=blob[0x1000:].ljust(0x200000,b"\0"); code=bytes(0x4000)
     eh=bytearray(64);eh[:4]=b"\x7fELF";eh[0x20:0x28]=P("<Q",64);eh[0x36:0x3A]=P("<HH",56,2)
     sh=bytearray(0x20);sh[:4]=b"\x54\x14\xf5\xee";sh[0x18:0x1A]=P("<H",2)
@@ -72,19 +72,19 @@ ok=True
 with tempfile.TemporaryDirectory() as d:
     def run(n,blob,rc,txts,**e):
         global ok
-        env={**os.environ,"SALIDA":d,**e}; env.pop("EBOOT",None)
+        env={**os.environ,"OUT":d,**e}; env.pop("EBOOT",None)
         if blob: open(d+"/e.bin","wb").write(blob); env["EBOOT"]=d+"/e.bin"
-        r=subprocess.run([H+"/../re3viva_pc"],capture_output=True,text=True,env=env)
-        g=r.returncode==rc and all(t in r.stdout for t in txts); ok&=g; print("OK " if g else "MAL",n)
+        r=subprocess.run([EXE],capture_output=True,text=True,env=env)
+        g=r.returncode==rc and all(t in r.stdout for t in txts); ok&=g; print("OK " if g else "FAIL",n)
         if not g: print(r.returncode,r.stdout[-2500:],r.stderr[-1500:])
-    for v,b in ((70,lambda n:dos(build70(n))),(71,build71)):
+    for v,b in ((70,lambda n:two(build70(n))),(71,build71)):
         re3=b("offline")
-        for n,e in (("directo",{}),("sin base",{"SINBASE":"1"}),("punteros absolutos",{"ABSOLUTO":"1"})):
-            run("TDB %d RE3, %s"%(v,n),re3,0,["RESULTADO: OK","listo"],**e)
-        f=open(d+"/tdb_viva.bin","rb").read(); g=f[:8]==b"RE2VIVA1" and f[64:67]==b"TDB"; ok&=g; print("OK " if g else "MAL","  foto")
-        run("TDB %d, abierto RE2"%v,b("app.ropeway"),1,["parece RE2"])
-        run("TDB %d, abierto RE4"%v,b("chainsaw"),1,["parece RE4"])
-    vieja=bytearray(dos(build70("offline"))); i=vieja.index(b"TDB\0"); vieja[i+4]=67
-    run("TDB 67 se informa",bytes(vieja),1,["version 67 (descartada)"])
-    run("sin juego",None,1,["no encontrado"])
+        for n,e in (("direct",{}),("no base",{"NOBASE":"1"}),("absolute pointers",{"ABSOLUTE":"1"})):
+            run("TDB %d RE3, %s"%(v,n),re3,0,["RESULT: OK","done"],**e)
+        f=open(d+"/tdb_live.bin","rb").read(); g=f[:8]==b"RE2VIVA1" and f[64:67]==b"TDB"; ok&=g; print("OK " if g else "FAIL","  snapshot")
+        run("TDB %d, RE2 running"%v,b("app.ropeway"),1,["looks like RE2"])
+        run("TDB %d, RE4 running"%v,b("chainsaw"),1,["looks like RE4"])
+    old=bytearray(two(build70("offline"))); i=old.index(b"TDB\0"); old[i+4]=67
+    run("TDB 67 is reported",bytes(old),1,["version 67 (discarded)"])
+    run("no game",None,1,["not found"])
 raise SystemExit(not ok)

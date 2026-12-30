@@ -1,11 +1,11 @@
-/* Mueve el comienzo de una funcion a otro lugar cercano para poder poner un salto encima.
- * Reconoce solo instrucciones comunes: ante cualquier duda se niega. */
+/* Moves the start of a function somewhere nearby so a jump can be placed over it.
+ * Only knows common instructions: when in doubt it refuses. */
 #ifndef ROBO_H
 #define ROBO_H
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
-typedef struct { uint8_t len, disp, rel; bool ends, bad; } Ins;   /* disp: posicion de un disp32 relativo a rip; rel: de un salto */
+typedef struct { uint8_t len, disp, rel; bool ends, bad; } Ins;   /* disp: position of a rip-relative disp32; rel: of a branch */
 static inline Ins ins_len(const uint8_t *p) {
     Ins r = {0};
     int i = 0, imm = 0; bool w = false, o16 = false, modrm = false;
@@ -59,7 +59,7 @@ static inline bool put32(uint8_t *at, uint64_t next, uint64_t to) {
     int64_t d = (int64_t)(to - next); int32_t v = (int32_t)d;
     memcpy(at, &v, 4); return v == d;
 }
-/* code: al menos 24 bytes de la funcion en `fn`. Escribe la copia para `to`. Devuelve su largo, 0 si no se anima. */
+/* code: at least 24 bytes of the function at `fn`. Writes the copy for `to`. Returns its length, 0 if it refuses. */
 static inline int steal(const uint8_t *code, uint64_t fn, uint64_t to, uint8_t *out, int room) {
     int i = 0, o = 0; bool ends = false;
     while (i < 5 && !ends) {
@@ -70,7 +70,7 @@ static inline int steal(const uint8_t *code, uint64_t fn, uint64_t to, uint8_t *
             bool sh = n.len - n.rel == 1; int32_t d;
             if (sh) d = (int8_t)s[n.rel]; else memcpy(&d, s + n.rel, 4);
             uint64_t target = fn + (uint64_t)(i + n.len) + (uint64_t)(int64_t)d;
-            if (target >= fn && target < fn + 8) return 0;          /* vuelve al comienzo: no se puede mover */
+            if (target >= fn && target < fn + 8) return 0;          /* jumps back to the start: it cannot be moved */
             if (!sh) { memcpy(out + o, s, n.len); o += n.len; }
             else if (s[n.rel - 1] == 0xEB) { out[o] = 0xE9; o += 5; }
             else { out[o] = 0x0F; out[o + 1] = (uint8_t)(s[n.rel - 1] + 0x10); o += 6; }
@@ -85,13 +85,13 @@ static inline int steal(const uint8_t *code, uint64_t fn, uint64_t to, uint8_t *
         }
         i += n.len; ends = n.ends;
     }
-    if (ends) { for (; i < 5; i++) if (code[i] != 0xCC && code[i] != 0x90) return 0; return o; }  /* funcion cortita: atras hay relleno */
+    if (ends) { for (; i < 5; i++) if (code[i] != 0xCC && code[i] != 0x90) return 0; return o; }  /* very short function: followed by padding */
     if (o + 5 > room) return 0;
     out[o] = 0xE9;
     return put32(out + o + 1, to + (uint64_t)o + 5, fn + (uint64_t)i) ? o + 5 : 0;
 }
-/* Lo mismo, pero la copia puede quedar a cualquier distancia: todo lo relativo pasa a direccion completa.
- * Mueve por lo menos 6 bytes, lo que ocupa el salto por puntero. code: al menos 32 bytes. */
+/* Same, but the copy may be at any distance: everything relative becomes a full address.
+ * Moves at least 6 bytes, the size of the jump through a pointer. code: at least 32 bytes. */
 static inline int far_jump(uint8_t *o, uint64_t to) { o[0] = 0xFF; o[1] = 0x25; memset(o + 2, 0, 4); memcpy(o + 6, &to, 8); return 14; }
 static inline int steal_far(const uint8_t *code, uint64_t fn, uint8_t *out, int room) {
     int i = 0, o = 0; bool ends = false;
@@ -109,12 +109,12 @@ static inline int steal_far(const uint8_t *code, uint64_t fn, uint8_t *out, int 
             if (op == 0xE9 || op == 0xEB) o += far_jump(out + o, target);
             else if (op == 0xE8) { static const uint8_t c[8] = {0xFF, 0x15, 2, 0, 0, 0, 0xEB, 8}; memcpy(out + o, c, 8); memcpy(out + o + 8, &target, 8); o += 16; }
             else { out[o] = (uint8_t)(0x70 | ((op & 15) ^ 1)); out[o + 1] = 14; o += 2 + far_jump(out + o + 2, target); }
-        } else if (n.disp) {                              /* solo lea reg,[rip+x] y mov reg,[rip+x], de 64 bits */
+        } else if (n.disp) {                              /* only 64-bit lea reg,[rip+x] and mov reg,[rip+x] */
             int32_t d; memcpy(&d, s + n.disp, 4);
             uint64_t target = next + (uint64_t)(int64_t)d;
             if ((s[0] & 0xFB) != 0x48 || (s[1] != 0x8D && s[1] != 0x8B) || n.len != 7) return 0;
             int reg = s[2] >> 3 & 7, hi = s[0] >> 2 & 1;
-            if (reg == 4 || reg == 5) return 0;           /* rsp, rbp, r12, r13: se escriben distinto */
+            if (reg == 4 || reg == 5) return 0;           /* rsp, rbp, r12, r13: encoded differently */
             out[o] = (uint8_t)(0x48 | hi); out[o + 1] = (uint8_t)(0xB8 | reg); memcpy(out + o + 2, &target, 8); o += 10;
             if (s[1] == 0x8B) { out[o] = (uint8_t)(0x48 | hi | hi << 2); out[o + 1] = 0x8B; out[o + 2] = (uint8_t)(reg << 3 | reg); o += 3; }
         } else { memcpy(out + o, s, n.len); o += n.len; }

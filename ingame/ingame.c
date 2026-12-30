@@ -1,4 +1,4 @@
-/* Se llama una vez por cuadro desde el juego. El trabajo pesado se reparte en cuadros distintos. */
+/* Called once per frame from the game. Heavy work is spread across frames. */
 #include <setjmp.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,22 +19,22 @@ static Tdb tdb;
 static ReCore *core;
 jmp_buf *rt_out;
 
-/* Registro circular: log_len solo crece; el payload lee lo nuevo cada decima de segundo. */
+/* Ring log: log_len only grows; the payload reads what is new every tenth of a second. */
 static void put(const char *s) {
     size_t n = strlen(s); uint32_t at = A->log_len; char *l = (char *)A + A_LOG;
     if (n > 60000) n = 60000;
     for (size_t i = 0; i <= n; i++) l[(at + i) % A_LOG_SIZE] = i < n ? s[i] : '\n';
     __atomic_store_n(&A->log_len, at + (uint32_t)n + 1, __ATOMIC_RELEASE);
 }
-void rt_fatal(const char *m) { put("ERROR FATAL"); put(m); longjmp(*rt_out, 1); }
+void rt_fatal(const char *m) { put("FATAL ERROR"); put(m); longjmp(*rt_out, 1); }
 static void on_log(void *ctx, const char *lv, const char *m) {
     (void)ctx;
     char s[1024];
-    if (!strcmp(lv, "informe")) { put("---- informe"); put(m ? m : "?"); put("---- fin del informe"); return; }
+    if (!strcmp(lv, "report")) { put("---- report"); put(m ? m : "?"); put("---- end of report"); return; }
     snprintf(s, sizeof s, "[lua %s] %s", lv, m ? m : "(nil)");
     put(s);
 }
-/* Errores, textos, numeros y recolector: si algo de esto falla, no se sigue. */
+/* Errors, strings, numbers and the collector: if any of this fails, stop here. */
 static bool lua_selftest(lua_State *L) {
     static const char src[] =
         "local ok, e = pcall(error, 'x') assert(not ok and e == 'x')\n"
@@ -47,7 +47,7 @@ static bool lua_selftest(lua_State *L) {
 }
 static uint32_t next_script;
 static int playing;
-static int l_clock(lua_State *L) {                       /* tiempo real, como en Windows */
+static int l_clock(lua_State *L) {                       /* wall-clock time, as on Windows */
     static uint64_t t0; uint64_t t = __builtin_ia32_rdtsc();
     if (!t0) t0 = t;
     lua_pushnumber(L, (double)(t - t0) / (double)A->tsc_hz); return 1;
@@ -55,26 +55,26 @@ static int l_clock(lua_State *L) {                       /* tiempo real, como en
 static int l_report(lua_State *L) { (void)L; recore_report(core); return 0; }
 static int l_ingame(lua_State *L) { (void)L; playing = 1; return 0; }
 static bool tried;
-static void frame_end(void) {                            /* al cerrar cada cuadro */
+static void frame_end(void) {                            /* at the end of each frame */
     uint64_t d = A->frame_cyc; int k = playing;
     A->frame_cyc = 0;
     A->cyc_sum[k] += d; A->cyc_n[k]++; if (d > A->cyc_max[k]) A->cyc_max[k] = d;
     A->errors = (uint32_t)recore_errors(core); A->calls = game_calls; A->exceptions = game_exceptions;
-    if (!A->out_state) {                                 /* un archivo cambiado por cuadro, para que lo guarde el payload */
+    if (!A->out_state) {                                 /* one changed file per frame, for the payload to save */
         lua_State *L = recore_lua(core); int top = lua_gettop(L); size_t n = 0, m = 0;
-        lua_getglobal(L, "__pendiente");
+        lua_getglobal(L, "__next_dirty");
         if (lua_isfunction(L, -1) && !lua_pcall(L, 0, 2, 0) && lua_type(L, -2) == LUA_TSTRING) {
             const char *name = lua_tolstring(L, -2, &m), *data = lua_tolstring(L, -1, &n);
             if (data && n <= A_OUT_SIZE && m < sizeof A->out_name) {
                 memcpy((char *)A + A_OUT, data, n); memcpy(A->out_name, name, m + 1); A->out_len = (uint32_t)n;
                 __atomic_store_n(&A->out_state, 1, __ATOMIC_RELEASE);
-            } else put("un archivo del mod es demasiado grande para guardarlo");
+            } else put("a mod file is too large to be saved");
         }
         lua_settop(L, top);
     }
 }
-/* Caja negra: ante una caida, anota donde fue y le da tiempo al payload a copiarlo. */
-typedef struct { void (*fn)(int, void *, void *); int flags; uint32_t mask[4]; } Act;      /* struct sigaction de la consola */
+/* Black box: on a crash, record where it happened and give the payload time to copy it. */
+typedef struct { void (*fn)(int, void *, void *); int flags; uint32_t mask[4]; } Act;      /* the console's struct sigaction */
 _Static_assert(sizeof(Act) == 32, "Act");
 static int (*sys_action)(int, const Act *, Act *);
 static void (*sys_sleep)(unsigned);
@@ -94,7 +94,7 @@ static void on_fault(int sig, void *info, void *uc) {
         __atomic_store_n(&A->fault, (uint32_t)sig, __ATOMIC_SEQ_CST);
     }
     for (int i = 0; i < 300 && !A->fault_ack; i++) sys_sleep(10000);
-    sys_action(sig, &before[sig], NULL);                 /* que siga su curso normal */
+    sys_action(sig, &before[sig], NULL);                 /* let it take its normal course */
 }
 static void catch_faults(void) {
     static const int s[] = {4, 5, 8, 10, 11};            /* ILL TRAP FPE BUS SEGV */
@@ -104,9 +104,9 @@ static void catch_faults(void) {
         Act a = {on_fault, 0x40, {0}};
         ok += !sys_action(s[i], &a, &before[s[i]]);
     }
-    char m[64]; snprintf(m, sizeof m, "caja negra: %d de 5", ok); put(m);
+    char m[64]; snprintf(m, sizeof m, "black box: %d of 5", ok); put(m);
 }
-/* Bloque que el vigia usa para fabricar un control de prueba. */
+/* Block monitor.lua uses to build a fake controller. */
 static uint32_t pad_mem[256] __attribute__((aligned(64)));
 static int l_pad(lua_State *L) {
     lua_Integer i = luaL_optinteger(L, 1, -1);
@@ -122,48 +122,48 @@ static int l_state(lua_State *L) {
 }
 static void step(void) {
     char s[256];
-    if (A->state == S_NEW) {                             /* cuadro 1: solo Lua */
+    if (A->state == S_NEW) {                             /* frame 1: Lua only */
         rt_init(A);
         lua_State *L = luaL_newstate();
-        if (!L) rt_fatal("sin memoria para Lua");
+        if (!L) rt_fatal("out of memory for Lua");
         bool ok = lua_selftest(L);
         lua_close(L);
-        if (!ok) rt_fatal("Lua no dio el resultado esperado");
-        put("Lua corre dentro del juego");
+        if (!ok) rt_fatal("Lua did not give the expected result");
+        put("Lua is running inside the game");
         if (A->f_sigaction && A->f_usleep) catch_faults();
         A->state = S_LUA;
-    } else if (A->state == S_LUA) {                      /* cuadro 2: tipos del juego y script */
-        if (A->size - A_HEAP < TDB_HEAP) rt_fatal("el juego dio poca memoria: no alcanza para los tipos");
+    } else if (A->state == S_LUA) {                      /* frame 2: game types and script */
+        if (A->size - A_HEAP < TDB_HEAP) rt_fatal("the game granted too little memory for the type database");
         const char *e = tdb_open(&tdb, (const void *)(uintptr_t)A->tdb, A->tdb_avail);
         if (e) rt_fatal(e);
         A->types = tdb.ntypes;
-        snprintf(s, sizeof s, "tipos del juego leidos: %u", tdb.ntypes);
+        snprintf(s, sizeof s, "game types read: %u", tdb.ntypes);
         put(s);
         ReBackend b = {.log = on_log, .dry = A->dry};
         game_backend(&b, &tdb, A);
         if (!A->dry) hooks_init(A, &b, &tdb);
-        if (!(core = recore_new(&tdb, &b, "."))) rt_fatal("no pude crear el nucleo");
+        if (!(core = recore_new(&tdb, &b, "."))) rt_fatal("could not create the core");
         hooks_core(core);
         lua_State *L = recore_lua(core);
         lua_getglobal(L, "os"); lua_pushcfunction(L, l_clock); lua_setfield(L, -2, "clock"); lua_pop(L, 1);
-        lua_register(L, "__informe", l_report); lua_register(L, "__partida", l_ingame);
+        lua_register(L, "__report", l_report); lua_register(L, "__in_game", l_ingame);
         ctx_init(A); ctx_lua(L);
-        lua_register(L, "__control", l_pad); lua_register(L, "__estado", l_state);
+        lua_register(L, "__test_pad", l_pad); lua_register(L, "__stats", l_state);
         next_script = 0;
         for (uint32_t i = 0; i < A->nfiles; i++) {
-            lua_getglobal(L, "__guardado"); lua_pushstring(L, A->file[i].name);
+            lua_getglobal(L, "__restore"); lua_pushstring(L, A->file[i].name);
             lua_pushlstring(L, (const char *)A + A_SCRIPT + A->file[i].off, A->file[i].len);
             if (lua_pcall(L, 2, 0, 0)) { put(lua_tostring(L, -1)); lua_pop(L, 1); }
         }
         A->state = S_LOAD;
-    } else if (A->state == S_LOAD) {                     /* un script por cuadro */
+    } else if (A->state == S_LOAD) {                     /* one script per frame */
         uint64_t t0 = __builtin_ia32_rdtsc();
         uint32_t i = next_script++;
         lua_State *L = recore_lua(core); int top = lua_gettop(L);
         const char *src = (const char *)A + A_SCRIPT + A->script[i].off; size_t len = A->script[i].len;
         bool ok = recore_load(core, src, len, A->script[i].name);
         lua_settop(L, top); if (len > 100000) lua_gc(L, LUA_GCCOLLECT);
-        snprintf(s, sizeof s, "script %s: %s, %u KB, memoria total %u KB", A->script[i].name, ok ? "cargado" : "FALLO", A->script[i].len >> 10, (unsigned)(A->heap_used >> 10));
+        snprintf(s, sizeof s, "script %s: %s, %u KB, total memory %u KB", A->script[i].name, ok ? "loaded" : "FAILED", A->script[i].len >> 10, (unsigned)(A->heap_used >> 10));
         put(s);
         A->unloaded += !ok;
         A->load_cyc += __builtin_ia32_rdtsc() - t0;
@@ -172,11 +172,11 @@ static void step(void) {
         if (A->stop) { if (A->entries) entries_remove(); A->entries = 0; A->stopped = 1; A->state = S_PAUSE; return; }
         if (!A->entries && !tried) {
             tried = true;
-            void *mine = game_thread_context(), *given = game_context(NULL);     /* deben coincidir: si no, no se confia */
+            void *mine = game_thread_context(), *given = game_context(NULL);     /* they must match, or neither is trusted */
             game_context(given);
-            if (mine != given) put("contexto del hilo: NO coincide");
+            if (mine != given) put("thread context: MISMATCH");
             A->entries = mine == given && entries_install(frame_end);
-            put(A->entries ? "momentos del cuadro: enganchados" : "momentos del cuadro: NO encontrados, corre todo junto");
+            put(A->entries ? "frame stages: attached" : "frame stages: NOT found, everything runs at once");
         }
         if (!A->entries) {
             static const char *const ev[] = {"UpdateBehavior", "UpdateMotion", "UpdateConstraintsBegin", "LateUpdateBehavior", "BeginRendering", "EndRendering"};
@@ -198,7 +198,7 @@ static void step(void) {
 __attribute__((visibility("default"))) void core_frame(Arena *a, void *ctx) {
     if (a->state == S_FAIL || a->state == S_PAUSE) return;
     A = a;
-    if (a->state == S_RUN && !lua_enter()) return;           /* otro hilo esta usando Lua: este cuadro se saltea */
+    if (a->state == S_RUN && !lua_enter()) return;           /* another thread is using Lua: skip this frame */
     bool locked = a->state == S_RUN;
     void *old = game_context(ctx);
     jmp_buf here, *prev = rt_out;

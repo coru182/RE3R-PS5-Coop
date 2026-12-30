@@ -12,8 +12,8 @@ extern const size_t recore_prelude_len;
 
 #define CORE(L) (*(ReCore **)lua_getextraspace(L))
 enum { VEC = 4 };
-typedef struct { float v[VEC]; int n; } Vec;               /* n: 2,3,4; 5 = cuaternion (x,y,z,w) */
-typedef struct { uint32_t id; } Ref;                       /* tipo, metodo o campo */
+typedef struct { float v[VEC]; int n; } Vec;               /* n: 2,3,4; 5 = quaternion (x,y,z,w) */
+typedef struct { uint32_t id; } Ref;                       /* type, method or field */
 typedef struct { uint64_t addr; uint32_t type; bool owned; } Obj;
 typedef struct { uint32_t type, size; uint64_t align; uint8_t data[]; } Val;
 #define T_TYPE "RETypeDefinition"
@@ -36,7 +36,7 @@ static void count(lua_State *L, const char *group, const char *key) {
     lua_pop(L, 2);
 }
 
-/* ------------------------------------------------- tipos, metodos, campos */
+/* ------------------------------------------------- types, methods, fields */
 static int push_ref(lua_State *L, const char *mt, uint32_t id) {
     if (!id) { lua_pushnil(L); return 1; }
     luaL_getsubtable(L, LUA_REGISTRYINDEX, mt[2] == 'T' ? "recore.ty" : mt[2] == 'M' ? "recore.me" : "recore.fi");
@@ -71,13 +71,13 @@ static int ty_isa(lua_State *L) {
 static int ty_method(lua_State *L) {
     SELF(T_TYPE); const char *n = luaL_checkstring(L, 2);
     uint32_t m = tdb_find_method(t, id, n);
-    if (!m) { char k[512]; snprintf(k, sizeof k, "%s:%s", t->full[id], n); count(L, "metodos no encontrados", k); }
+    if (!m) { char k[512]; snprintf(k, sizeof k, "%s:%s", t->full[id], n); count(L, "methods not found", k); }
     return push_ref(L, T_METH, m);
 }
 static int ty_field(lua_State *L) {
     SELF(T_TYPE); const char *n = luaL_checkstring(L, 2);
     uint32_t f = tdb_find_field(t, id, n);
-    if (!f) { char k[512]; snprintf(k, sizeof k, "%s:%s", t->full[id], n); count(L, "campos no encontrados", k); }
+    if (!f) { char k[512]; snprintf(k, sizeof k, "%s:%s", t->full[id], n); count(L, "fields not found", k); }
     return push_ref(L, T_FIELD, f);
 }
 static int list(lua_State *L, const char *mt, uint32_t first, uint32_t n) {
@@ -105,7 +105,7 @@ static int me_func(lua_State *L) {
     return 1;
 }
 
-/* Direccion a partir de lo que pase el script. */
+/* Address from whatever the script passes. */
 static uint64_t to_addr(lua_State *L, int i) {
     Obj *o; Val *v;
     switch (lua_type(L, i)) {
@@ -124,7 +124,7 @@ static int do_invoke(lua_State *L, uint32_t m, uint64_t obj, int first) {
     char k[512];
     if (c->b.invoke && c->b.invoke(c->b.ctx, L, m, obj, first, lua_gettop(L) - first + 1)) return 1;
     snprintf(k, sizeof k, "%s:%s", c->t->full[tdb_method_declaring(c->t, m)], tdb_method_name(c->t, m));
-    count(L, "llamadas al juego", k);
+    count(L, "game calls", k);
     lua_pushnil(L);
     return 1;
 }
@@ -136,24 +136,24 @@ static int fi_decl(lua_State *L) { SELF(T_FIELD); return push_ref(L, T_TYPE, tdb
 static int fi_static(lua_State *L) { SELF(T_FIELD); lua_pushboolean(L, tdb_field_flags(t, id) & TDB_STATIC); return 1; }
 static int fi_offp(lua_State *L) { SELF(T_FIELD); lua_pushinteger(L, tdb_field_offset(t, id)); return 1; }
 static int fi_offb(lua_State *L) {
-    /* El corrimiento base esta justo antes de la vtable, que crea el juego al arrancar. */
+    /* The base offset sits right before the vtable, which the game creates at startup. */
     SELF(T_FIELD); ReCore *c = CORE(L); const char *vt = tdb_type_vt(t, tdb_field_declaring(t, id));
     int32_t base = 0;
-    /* En una foto la direccion es de la consola: solo se sigue si el backend confirma que se puede leer. */
-    if (vt && c->b.readable && c->b.readable(c->b.ctx, (uintptr_t)vt - 8, 4)) memcpy(&base, vt - 8, 4); else count(L, "avisos", "get_offset_from_base sin juego: falta el corrimiento base");
+    /* In a snapshot the address belongs to the console: only follow it if the backend says it is readable. */
+    if (vt && c->b.readable && c->b.readable(c->b.ctx, (uintptr_t)vt - 8, 4)) memcpy(&base, vt - 8, 4); else count(L, "avisos", "get_offset_from_base without the game: base offset unavailable");
     lua_pushinteger(L, (lua_Integer)base + tdb_field_offset(t, id)); return 1;
 }
 static int read_field(lua_State *L, uint32_t f, uint64_t obj) {
     ReCore *c = CORE(L);
     if (!f || !c->b.get_field || !c->b.get_field(c->b.ctx, L, f, obj)) {
-        if (f) count(L, "lecturas de campos del juego", tdb_field_name(c->t, f));
+        if (f) count(L, "game field reads", tdb_field_name(c->t, f));
         lua_pushnil(L);
     }
     return 1;
 }
 static int fi_data(lua_State *L) { SELF(T_FIELD); return read_field(L, id, to_addr(L, 2)); }
 
-/* --------------------------------------------------- objetos administrados */
+/* --------------------------------------------------- managed objects */
 static int push_obj(lua_State *L, uint64_t addr, uint32_t type) {
     Obj *o = lua_newuserdatauv(L, sizeof *o, 0);
     ReCore *c = CORE(L);
@@ -184,14 +184,14 @@ static int call_named(lua_State *L, uint32_t type, uint64_t addr) {
     uint32_t m = type ? tdb_find_method(CORE(L)->t, type, n) : 0;
     if (m) return do_invoke(L, m, addr, 3);
     char k[512]; snprintf(k, sizeof k, "%s:%s", type ? CORE(L)->t->full[type] : "?", n);
-    count(L, "metodos no encontrados", k);
+    count(L, "methods not found", k);
     lua_pushnil(L); return 1;
 }
 static int ob_call(lua_State *L) { OBJ(); return call_named(L, o->type, o->addr); }
 static int ob_get(lua_State *L) { OBJ(); return read_field(L, o->type ? tdb_find_field(CORE(L)->t, o->type, luaL_checkstring(L, 2)) : 0, o->addr); }
 static int arr_size(lua_State *L) {
     OBJ(); ReCore *c = CORE(L);
-    if (!c->b.array || !c->b.array(c->b.ctx, L, o->addr, -1)) return luaL_error(L, "no es un array");
+    if (!c->b.array || !c->b.array(c->b.ctx, L, o->addr, -1)) return luaL_error(L, "not an array");
     return 1;
 }
 static int arr_get(lua_State *L) {
@@ -210,33 +210,33 @@ static int arr_all(lua_State *L) {
     }
     return 1;
 }
-/* Lo que el mod use sobre un objeto y no exista queda anotado. */
+/* Anything the mod uses on an object that does not exist is counted. */
 static int ob_index(lua_State *L) {
     luaL_getmetatable(L, T_OBJ); lua_pushvalue(L, 2); lua_rawget(L, -2);
-    if (lua_isnil(L, -1)) { char k[128]; snprintf(k, sizeof k, "objeto:%s", luaL_tolstring(L, 2, NULL)); count(L, "API sin implementar", k); lua_pushnil(L); }
+    if (lua_isnil(L, -1)) { char k[128]; snprintf(k, sizeof k, "object:%s", luaL_tolstring(L, 2, NULL)); count(L, "unimplemented API", k); lua_pushnil(L); }
     return 1;
 }
 static int ob_set(lua_State *L) {
     OBJ(); ReCore *c = CORE(L);
     uint32_t f = o->type ? tdb_find_field(c->t, o->type, luaL_checkstring(L, 2)) : 0;
     luaL_checkany(L, 3);
-    if (f && c->b.dry) count(L, "cambios evitados (ensayo)", tdb_field_name(c->t, f));
+    if (f && c->b.dry) count(L, "writes skipped (dry run)", tdb_field_name(c->t, f));
     else if (!f || !c->b.set_field || !c->b.set_field(c->b.ctx, L, f, o->addr, 3))
-        count(L, "escrituras de campos del juego", luaL_checkstring(L, 2));
+        count(L, "game field writes", luaL_checkstring(L, 2));
     return 0;
 }
 
-/* Memoria: valores propios (con limites) u objetos del juego (si el backend lo permite). */
+/* Memory: own values (bounds checked) or game objects (if the backend allows it). */
 static uint8_t *mem(lua_State *L, size_t n, bool wr) {
     lua_Integer off = luaL_checkinteger(L, 2);
     Val *v = luaL_testudata(L, 1, T_VAL);
     if (v) {
-        luaL_argcheck(L, off >= 0 && (uint64_t)off + n <= v->size, 2, "fuera del ValueType");
+        luaL_argcheck(L, off >= 0 && (uint64_t)off + n <= v->size, 2, "outside the ValueType");
         return v->data + off;
     }
     OBJ(); ReCore *c = CORE(L);
-    if (!o->addr || !c->b.readable || !c->b.readable(c->b.ctx, o->addr + off, n)) luaL_error(L, "memoria del juego no disponible");
-    if (wr && c->b.dry) { static uint64_t trash; count(L, "cambios evitados (ensayo)", "escritura directa en memoria"); return (uint8_t *)&trash; }
+    if (!o->addr || !c->b.readable || !c->b.readable(c->b.ctx, o->addr + off, n)) luaL_error(L, "game memory unavailable");
+    if (wr && c->b.dry) { static uint64_t trash; count(L, "writes skipped (dry run)", "direct memory write"); return (uint8_t *)&trash; }
     return (uint8_t *)(uintptr_t)(o->addr + off);
 }
 #define RW(name, T, push, get) \
@@ -254,9 +254,9 @@ RW(double, double, lua_pushnumber, luaL_checknumber)
 
 static Val *push_val(lua_State *L, uint32_t type) {
     uint32_t n = tdb_type_size(CORE(L)->t, type);
-    /* En los tipos por valor el tamano incluye 0x10 de cabecera de objeto. Se reserva de mas. */
+    /* For value types the size includes a 0x10 object header. Over-allocate. */
     if (n < 16) n = 16;
-    if (n > 1 << 20) luaL_error(L, "ValueType demasiado grande");
+    if (n > 1 << 20) luaL_error(L, "ValueType too large");
     Val *v = lua_newuserdatauv(L, sizeof *v + n, 0);
     memset(v, 0, sizeof *v + n);
     v->type = type; v->size = n;
@@ -265,14 +265,14 @@ static Val *push_val(lua_State *L, uint32_t type) {
 }
 static int va_new(lua_State *L) {
     uint32_t ty = arg_type(L, 1);
-    luaL_argcheck(L, ty, 1, "tipo invalido");
+    luaL_argcheck(L, ty, 1, "invalid type");
     push_val(L, ty); return 1;
 }
 #define VAL() Val *v = luaL_checkudata(L, 1, T_VAL)
 static int va_addr(lua_State *L) { VAL(); lua_pushinteger(L, (lua_Integer)(uintptr_t)v->data); return 1; }
 static int va_type(lua_State *L) { VAL(); return push_ref(L, T_TYPE, v->type); }
 static int va_call(lua_State *L) { VAL(); return call_named(L, v->type, (uint64_t)(uintptr_t)v->data); }
-/* Dentro de un valor propio los campos numericos se pueden leer sin el juego. */
+/* Numeric fields of an own value can be read without the game. */
 static int va_field(lua_State *L, bool set) {
     VAL(); const Tdb *t = CORE(L)->t;
     uint32_t f = tdb_find_field(t, v->type, luaL_checkstring(L, 2));
@@ -287,7 +287,7 @@ static int va_field(lua_State *L, bool set) {
     bool fl = !strcmp(ty, "System.Single"), b1 = !strcmp(ty, "System.Boolean");
     bool i4 = !strcmp(ty, "System.Int32") || !strcmp(ty, "System.UInt32");
     if ((!fl && !b1 && !i4) || off + 4 > v->size) {
-        count(L, "campos de ValueType sin soporte todavia", ty);
+        count(L, "unsupported ValueType fields", ty);
         if (!set) lua_pushnil(L);
         return !set;
     }
@@ -309,17 +309,17 @@ static int va_set(lua_State *L) { return va_field(L, true); }
 /* --------------------------------------------------------------------- sdk */
 static int s_find(lua_State *L) {
     const char *n = luaL_checkstring(L, 1); uint32_t ty = tdb_find_type(CORE(L)->t, n);
-    if (!ty) count(L, "tipos no encontrados", n);
+    if (!ty) count(L, "types not found", n);
     return push_ref(L, T_TYPE, ty);
 }
 static int s_typeof(lua_State *L) {
     const Tdb *t = CORE(L)->t; const char *n = luaL_checkstring(L, 1);
     uint32_t ty = tdb_find_type(t, n);
-    if (!ty) { count(L, "tipos no encontrados", n); lua_pushnil(L); return 1; }
+    if (!ty) { count(L, "types not found", n); lua_pushnil(L); return 1; }
     ReCore *c = CORE(L);
     uint64_t live = c->b.runtime_type ? c->b.runtime_type(c->b.ctx, ty) : 0;
     if (live) return push_obj(L, live, c->b.object_type ? c->b.object_type(c->b.ctx, live) : 0);
-    /* Sin juego: un objeto de relleno, distinto para cada tipo. */
+    /* Without the game: a placeholder object, distinct per type. */
     luaL_getsubtable(L, LUA_REGISTRYINDEX, "recore.typeof");
     if (lua_rawgeti(L, -1, ty) == LUA_TNIL) {
         lua_pop(L, 1);
@@ -331,7 +331,7 @@ static int s_typeof(lua_State *L) {
 static int singleton(lua_State *L, bool native) {
     ReCore *c = CORE(L); const char *n = luaL_checkstring(L, 1);
     uint32_t ty = tdb_find_type(c->t, n);
-    if (!ty) count(L, "tipos no encontrados", n);
+    if (!ty) count(L, "types not found", n);
     uint64_t a = c->b.singleton ? c->b.singleton(c->b.ctx, n, native) : 0;
     if (!a) lua_pushnil(L);
     else if (native) lua_pushlightuserdata(L, (void *)(uintptr_t)a);
@@ -345,13 +345,13 @@ static int s_callnat(lua_State *L) {
     const char *n = luaL_checkstring(L, 3);
     uint32_t m = ty ? tdb_find_method(CORE(L)->t, ty, n) : 0;
     if (m) return do_invoke(L, m, obj, 4);
-    count(L, "metodos no encontrados", n);
+    count(L, "methods not found", n);
     lua_pushnil(L); return 1;
 }
 static int s_hook(lua_State *L) {
     ReCore *c = CORE(L);
     Ref *r = luaL_testudata(L, 1, T_METH);
-    if (!r) return luaL_error(L, "sdk.hook: el metodo no existe");
+    if (!r) return luaL_error(L, "sdk.hook: method does not exist");
     char k[512];
     snprintf(k, sizeof k, "%s:%s", c->t->full[tdb_method_declaring(c->t, r->id)], tdb_method_name(c->t, r->id));
     luaL_getsubtable(L, LUA_REGISTRYINDEX, "recore.hooks");
@@ -361,7 +361,7 @@ static int s_hook(lua_State *L) {
     if (lua_isfunction(L, 3)) { lua_pushvalue(L, 3); lua_setfield(L, -2, "post"); }
     lua_rawseti(L, -2, ++c->nhooks);
     bool on = c->b.hook && c->b.hook(c->b.ctx, r->id, c->nhooks);
-    count(L, on ? "hooks instalados" : tdb_method_function(c->t, r->id) ? "hooks pedidos, funcion ubicada" : "hooks pedidos, sin direccion", k);
+    count(L, on ? "hooks installed" : tdb_method_function(c->t, r->id) ? "hooks requested, function located" : "hooks requested, no address", k);
     lua_pushinteger(L, c->nhooks); return 1;
 }
 static int s_toptr(lua_State *L) { lua_pushlightuserdata(L, (void *)(uintptr_t)to_addr(L, 1)); return 1; }
@@ -381,7 +381,7 @@ static int s_tomanaged(lua_State *L) {
     ReCore *c = CORE(L); uint64_t a = to_addr(L, 1);
     uint32_t ty = a && c->b.object_type ? c->b.object_type(c->b.ctx, a) : 0;
     if (ty) return push_obj(L, a, ty);
-    if (to_addr(L, 1)) count(L, "avisos", "to_managed_object necesita el juego en memoria");
+    if (to_addr(L, 1)) count(L, "avisos", "to_managed_object needs the live game");
     lua_pushnil(L); return 1;
 }
 static int s_toval(lua_State *L) {
@@ -389,40 +389,40 @@ static int s_toval(lua_State *L) {
     if (!a || !ty || !c->b.readable || !c->b.readable(c->b.ctx, a, tdb_type_size(c->t, ty))) { lua_pushnil(L); return 1; }
     Val *v = push_val(L, ty); memcpy(v->data, (void *)(uintptr_t)a, tdb_type_size(c->t, ty)); return 1;
 }
-static int s_needgame(lua_State *L) { count(L, "llamadas al juego", lua_tostring(L, lua_upvalueindex(1))); lua_pushnil(L); return 1; }
+static int s_needgame(lua_State *L) { count(L, "game calls", lua_tostring(L, lua_upvalueindex(1))); lua_pushnil(L); return 1; }
 static int s_instance(lua_State *L) {
     ReCore *c = CORE(L); const char *n = luaL_checkstring(L, 1); uint32_t ty = tdb_find_type(c->t, n);
-    if (!ty) count(L, "tipos no encontrados", n);
+    if (!ty) count(L, "types not found", n);
     uint64_t a = 0;
-    if (ty && c->b.dry) count(L, "cambios evitados (ensayo)", "sdk.create_instance");
+    if (ty && c->b.dry) count(L, "writes skipped (dry run)", "sdk.create_instance");
     else if (ty && c->b.new_instance) a = c->b.new_instance(c->b.ctx, ty);
     if (a) return push_obj(L, a, c->b.object_type ? c->b.object_type(c->b.ctx, a) : ty);
-    count(L, "no se pudo crear", n); lua_pushnil(L); return 1;
+    count(L, "could not create", n); lua_pushnil(L); return 1;
 }
 static int s_resource(lua_State *L) {
     ReCore *c = CORE(L); const char *n = luaL_checkstring(L, 1), *p = luaL_checkstring(L, 2);
     uint64_t a = !c->b.dry && c->b.resource ? c->b.resource(c->b.ctx, n, p) : 0;
-    if (!a) { count(L, "no se pudo crear", p); lua_pushnil(L); return 1; }
+    if (!a) { count(L, "could not create", p); lua_pushnil(L); return 1; }
     ((Res *)lua_newuserdatauv(L, sizeof(Res), 0))->addr = a; luaL_setmetatable(L, T_RES); return 1;
 }
 static int re_holder(lua_State *L) {
     ReCore *c = CORE(L); Res *r = luaL_checkudata(L, 1, T_RES); const char *n = luaL_checkstring(L, 2); uint32_t ty = tdb_find_type(c->t, n);
     uint64_t a = ty && c->b.holder ? c->b.holder(c->b.ctx, r->addr, ty) : 0;
     if (a) return push_obj(L, a, ty);
-    count(L, "no se pudo crear", n); lua_pushnil(L); return 1;
+    count(L, "could not create", n); lua_pushnil(L); return 1;
 }
-static int re_self(lua_State *L) { lua_settop(L, 1); return 1; }     /* los recursos quedan retenidos mientras dura el juego */
+static int re_self(lua_State *L) { lua_settop(L, 1); return 1; }     /* resources stay retained for as long as the game runs */
 static int re_addr(lua_State *L) { lua_pushinteger(L, (lua_Integer)((Res *)luaL_checkudata(L, 1, T_RES))->addr); return 1; }
 static int s_string(lua_State *L) {
     ReCore *c = CORE(L); size_t n; const char *p = luaL_checklstring(L, 1, &n);
     uint64_t a = c->b.new_string ? c->b.new_string(c->b.ctx, p, n) : 0;
     if (a) return push_obj(L, a, tdb_find_type(c->t, "System.String"));
-    count(L, "llamadas al juego", "sdk.create_managed_string"); lua_pushnil(L); return 1;
+    count(L, "game calls", "sdk.create_managed_string"); lua_pushnil(L); return 1;
 }
 static int s_version(lua_State *L) { lua_pushinteger(L, CORE(L)->t->version); return 1; }
 static int s_gamens(lua_State *L) { lua_pushfstring(L, "offline.%s", luaL_checkstring(L, 1)); return 1; }
 
-/* ---------------------------------------------------------------- vectores */
+/* ---------------------------------------------------------------- vectors */
 static const char *vname(int n) { return n == 2 ? "Vector2f" : n == 3 ? "Vector3f" : n == 4 ? "Vector4f" : "Quaternion"; }
 static Vec *vpush(lua_State *L, int n) {
     Vec *v = lua_newuserdatauv(L, sizeof *v, 0);
@@ -441,7 +441,7 @@ static int v_new(lua_State *L) {
     float a[4];
     for (int i = 0; i < d; i++) a[i] = (float)luaL_checknumber(L, i + 1);
     Vec *v = vpush(L, n);
-    if (n == 5) { v->v[3] = a[0]; memcpy(v->v, a + 1, 12); }  /* se construye como (w, x, y, z) */
+    if (n == 5) { v->v[3] = a[0]; memcpy(v->v, a + 1, 12); }  /* constructed as (w, x, y, z) */
     else memcpy(v->v, a, 4 * d);
     return 1;
 }
@@ -459,7 +459,7 @@ static int v_index(lua_State *L) {
 }
 static int v_newindex(lua_State *L) {
     Vec *v = vget(L, 1); int c = comp(L, v, 2);
-    if (c < 0) return luaL_error(L, "componente de vector invalido");
+    if (c < 0) return luaL_error(L, "invalid vector component");
     v->v[c] = (float)luaL_checknumber(L, 3); return 0;
 }
 static void qmul(const float *a, const float *b, float *r) {
@@ -473,7 +473,7 @@ static void cross(const float *a, const float *b, float *r) {
 }
 static int v_addsub(lua_State *L) {
     float s = (float)lua_tonumber(L, lua_upvalueindex(1)); Vec *a = vget(L, 1), *b = vget(L, 2), *r;
-    if (a->n != b->n) return luaL_error(L, "vectores de distinto tamano");
+    if (a->n != b->n) return luaL_error(L, "vectors of different size");
     r = vpush(L, a->n);
     for (int i = 0; i < 4; i++) r->v[i] = a->v[i] + s * b->v[i];
     return 1;
@@ -484,13 +484,13 @@ static int v_mul(lua_State *L) {
         Vec *v = a ? a : b; float s = (float)luaL_checknumber(L, a ? 2 : 1);
         r = vpush(L, v->n); for (int i = 0; i < 4; i++) r->v[i] = v->v[i] * s;
     } else if (a->n == 5 && b->n == 5) { r = vpush(L, 5); qmul(a->v, b->v, r->v); }
-    else if (a->n == 5) {                                   /* rotar un vector */
+    else if (a->n == 5) {                                   /* rotate a vector */
         float u[3], w[3]; r = vpush(L, b->n);
         cross(a->v, b->v, u); cross(a->v, u, w);
         for (int i = 0; i < 3; i++) r->v[i] = b->v[i] + 2 * (a->v[3] * u[i] + w[i]);
         r->v[3] = b->v[3];
     } else if (a->n == b->n) { r = vpush(L, a->n); for (int i = 0; i < 4; i++) r->v[i] = a->v[i] * b->v[i]; }
-    else return luaL_error(L, "multiplicacion de vectores incompatible");
+    else return luaL_error(L, "incompatible vector multiplication");
     return 1;
 }
 static int v_neg(lua_State *L) { Vec *a = vget(L, 1), *r = vpush(L, a->n); for (int i = 0; i < 4; i++) r->v[i] = -a->v[i]; return 1; }
@@ -541,16 +541,16 @@ static void reg_vec(lua_State *L, int n) {
     lua_setglobal(L, vname(n));
 }
 
-/* ------------------------------------------------------- soporte del preludio */
+/* ------------------------------------------------------- prelude support */
 static int p_log(lua_State *L) { corelog(CORE(L), luaL_checkstring(L, 1), luaL_tolstring(L, 2, NULL)); return 0; }
 static int p_storage(lua_State *L) { lua_getfield(L, LUA_REGISTRYINDEX, "recore.storage"); return 1; }
 static int p_thread(lua_State *L) { uint64_t v; __asm__("movq %%fs:0, %0" : "=r"(v)); lua_pushinteger(L, (lua_Integer)v); return 1; }
 static int p_count(lua_State *L) { count(L, luaL_checkstring(L, 1), luaL_checkstring(L, 2)); return 0; }
-/* Rutas siempre dentro de la carpeta de datos. */
+/* Paths always stay inside the data folder. */
 static FILE *open_data(lua_State *L, const char *mode) {
     const char *n = luaL_checkstring(L, 1); char p[1024];
-    if (*n == '/' || *n == '\\' || strchr(n, ':') || strstr(n, "..")) luaL_error(L, "ruta no permitida: %s", n);
-    if (snprintf(p, sizeof p, "%s/%s", CORE(L)->dir, n) >= (int)sizeof p) luaL_error(L, "ruta demasiado larga");
+    if (*n == '/' || *n == '\\' || strchr(n, ':') || strstr(n, "..")) luaL_error(L, "path not allowed: %s", n);
+    if (snprintf(p, sizeof p, "%s/%s", CORE(L)->dir, n) >= (int)sizeof p) luaL_error(L, "path too long");
     for (char *c = p; *c; c++) if (*c == '\\') *c = '/';
     return fopen(p, mode);
 }
@@ -604,7 +604,7 @@ ReCore *recore_new(const Tdb *t, const ReBackend *b, const char *dir) {
     lua_State *L = c->L = luaL_newstate();
     if (!L) { free(c); return NULL; }
     CORE(L) = c;
-    /* Igual que un mod: sin os.execute, io ni carga de bibliotecas nativas. */
+    /* Same sandbox as a regular script: no os.execute, io or native libraries. */
     static const luaL_Reg libs[] = {{"_G", luaopen_base}, {"table", luaopen_table}, {"string", luaopen_string}, {"math", luaopen_math},
         {"utf8", luaopen_utf8}, {"os", luaopen_os}, {"debug", luaopen_debug}, {"coroutine", luaopen_coroutine}, {NULL, NULL}};
     for (const luaL_Reg *l = libs; l->func; l++) { luaL_requiref(L, l->name, l->func, 1); lua_pop(L, 1); }
@@ -665,7 +665,7 @@ int recore_fire(ReCore *c, const char *ev) {
 }
 int recore_missing(ReCore *c) {
     lua_State *L = c->L; int n = 0;
-    lua_getfield(L, LUA_REGISTRYINDEX, "recore.stats"); luaL_getsubtable(L, -1, "API sin implementar");
+    lua_getfield(L, LUA_REGISTRYINDEX, "recore.stats"); luaL_getsubtable(L, -1, "unimplemented API");
     for (lua_pushnil(L); lua_next(L, -2); lua_pop(L, 1)) n++;
     lua_pop(L, 2); return n;
 }
@@ -675,13 +675,13 @@ void recore_report(ReCore *c) {
         "for _,k in ipairs(g) do local r,t={},0 for n,c in pairs(s[k]) do r[#r+1]={n,c} t=t+c end\n"
         "table.sort(r,function(a,b) if a[2]~=b[2] then return a[2]>b[2] end return a[1]<b[1] end)\n"
         "o[#o+1]=string.format('%s: %d distintos, %d veces',k,#r,t)\n"
-        "for i=1,math.min(#r,k:find('no encontrados') and 60 or k:find('hooks') and 400 or 25) do o[#o+1]=string.format('    %6d  %s',r[i][2],r[i][1]) end\n"
+        "for i=1,math.min(#r,k:find('not found') and 60 or k:find('hooks') and 400 or 25) do o[#o+1]=string.format('    %6d  %s',r[i][2],r[i][1]) end\n"
         "end return table.concat(o,'\\n')";
     lua_State *L = c->L;
     if (luaL_loadstring(L, src) == LUA_OK) {
         lua_getfield(L, LUA_REGISTRYINDEX, "recore.stats");
         lua_pcall(L, 1, 1, 0);
     }
-    corelog(c, "informe", lua_tostring(L, -1));
+    corelog(c, "report", lua_tostring(L, -1));
     lua_pop(L, 1);
 }

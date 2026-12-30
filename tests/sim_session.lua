@@ -1,4 +1,4 @@
--- For the simulator (tests/test_coop3.py): player 2 comes in with the buttons, uses the menu and goes out, with the functions of the
+-- For the simulator (tests/test_coop.py): player 2 comes in with the buttons, uses the menu and goes out, with the functions of the
 -- game behind it. tests/test_session.lua checks what is decided; this one, that every name exists and nothing breaks on the way.
 local C, H, good, bad = nil, nil, 0, 0
 local function say(x) log.info("[sim] " .. x) end
@@ -29,7 +29,7 @@ local plan = coroutine.wrap(function()
     hold[2] = STICKS
     till("its menu opens", function() return C.board.open == 2 end)
     hold[2] = 0 wait(30)
-    check("over the interface of the game", __dibujo.high == 2 and C.off2 == true)
+    check("over the interface of the game", __draw.high == 2 and C.off2 == true)
     press(2, R1) press(2, DOWN) press(2, RIGHT) wait(150)
     check("endless ammunition for player 2", S.set.endless == 1)
     press(2, DOWN) press(2, RIGHT)

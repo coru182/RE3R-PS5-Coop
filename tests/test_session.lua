@@ -74,7 +74,7 @@ local function world(o)                                 -- o: file (options), it
     lines, missing, files, killed, screen, language = {}, {}, { ["coop_settings.json"] = o.file, ["player2.json"] = o.items }, {}, {}, o.tongue or 1
     W = { busy = false, coming = false, prefabs = {}, outs = {}, removed = {}, let = {}, kept = 0, rays = 0, brought = 0, forgot = 0, chosen = 0 }
     dofile("ingame/menu.lua") dofile("ingame/session.lua")
-    __dibujo = {}
+    __draw = {}
     S = __session
     singles["SurvivorManager"] = make("SurvivorManager", {
         get_Npc = function() return W.npc end, get_PrefabInfoList = function() return W.prefabs end,
@@ -291,7 +291,7 @@ check("a short L3 + R3 brings player 2, without the menu", W.brought == 1 and no
 C.pad.b = L3R3 frames(70)
 check("one second: the menu", C.board.open == 2 and C.off2 == true)
 C.pad.b = 0 frames(5)
-check("on the half of player 2, over everything", (shows("RESIDENT EVIL 3") or 0) > 960 and __dibujo.high == 2)
+check("on the half of player 2, over everything", (shows("RESIDENT EVIL 3") or 0) > 960 and __draw.high == 2)
 check("with its version", shows(S.VERSION) ~= nil)
 check("player 1 keeps playing", W.mask.f.Bits == 0)
 check("on Play", shows("Player 2 leaves") ~= nil and shows("Resume") ~= nil)
@@ -317,11 +317,11 @@ check("back to the usual", S.set.camera == 100 and S.set.endless == 0 and files[
 C.pad.b = CIRCLE frames(3)
 check("Circle closes it, and the game does not get that Circle", not C.board.open and C.off2 == true)
 C.pad.b = 0 frames(2)
-check("afterwards it does", C.off2 == false and __dibujo.high == nil)
+check("afterwards it does", C.off2 == false and __draw.high == nil)
 C.pad.b = L3R3 frames(70) C.pad.b = 0 frames(5) press(C.pad, DOWN) press(C.pad, CROSS) frames(60)
 check("player 2 leaves from the menu", not C.joined and not C.board.open)
 C.pad.b = L3R3 frames(70) C.pad.b = 0 frames(5)
-check("without player 2 the menu takes the middle of the screen", C.board.open == 2 and (shows("RESIDENT EVIL 3") or 0) < 960 and __dibujo.high == 1)
+check("without player 2 the menu takes the middle of the screen", C.board.open == 2 and (shows("RESIDENT EVIL 3") or 0) < 960 and __draw.high == 1)
 press(C.pad, DOWN)
 check("and offers to join", shows("Player 2 joins") ~= nil)
 press(C.pad, DOWN)

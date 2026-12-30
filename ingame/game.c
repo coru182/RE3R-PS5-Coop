@@ -1,6 +1,6 @@
-/* Llama funciones y lee objetos vivos del juego.
- * Convencion de RE3 en PS5: (contexto, objeto, argumentos...). Las estructuras se devuelven
- * por memoria: (resultado, contexto, objeto, argumentos...). Las estaticas no llevan objeto. */
+/* Calls functions and reads live game objects.
+ * RE3 calling convention on PS5: (context, object, args...). Structs are returned
+ * through memory: (result, context, object, args...). Static methods take no object. */
 #include "game.h"
 #include <stdio.h>
 #include <string.h>
@@ -15,7 +15,7 @@ static uint8_t *ctx;
 uint32_t game_calls, game_exceptions;
 void *game_context(void *c) { void *o = ctx; ctx = c; return o; }
 
-/* Funciones propias del motor en esta version de RE3 (desde el inicio del ejecutable). */
+/* Engine functions in this build of RE3 (offsets from the start of the executable). */
 enum { F_CONTEXT = 0x23129f0, F_ADDREF = 0x23103c0, F_RELEASE = 0x2310810, F_RESOURCE = 0x233d370, F_RES_ADDREF = 0x2339090, F_BEGIN = 0x2328f80, F_LOCALS = 0x2329b10, F_END = 0x2328fe0, G_VM = 0x95809f0, G_RESMGR = 0x95809e8, G_TYPES = 0x95c57c0 };
 static uint64_t q(uint64_t a);
 static uint32_t pad_m[3];
@@ -26,13 +26,13 @@ void *game_thread_context(void) {
 }
 static uint64_t q(uint64_t a) { uint64_t v; memcpy(&v, (void *)(uintptr_t)a, 8); return v; }
 static bool sane(uint64_t a) { return a >= 0x10000 && a < 0x800000000000ull && !(a & 7); }
-/* Donde el juego anota que una funcion termino con error. */
+/* Where the game records that a function ended with an exception. */
 static uint64_t *pending(void) {
     uint64_t f = sane((uintptr_t)ctx) ? q((uintptr_t)ctx + 0x50) : 0;
     return sane(f) ? (uint64_t *)(uintptr_t)(f + 0x18) : NULL;
 }
 
-/* Tipo real de un objeto: objeto -> vtable -> entrada en la TDB. 0 si no parece un objeto. */
+/* Actual type of an object: object -> vtable -> TDB entry. 0 if it does not look like an object. */
 static uint32_t type_of(uint64_t o) {
     if (!sane(o)) return 0;
     uint64_t vt = q(o);
@@ -59,7 +59,7 @@ static enum Kind kind_of(uint32_t ty) {
         int ok = tdb_type_objkind(T, ty);
         if (l && n[l - 1] == '*') k = K_PTR;
         else if (ok == 3) k = K_STR;
-        else if (is_type(tdb_type_parent(T, ty), "System.Enum")) {          /* se guarda como su entero */
+        else if (is_type(tdb_type_parent(T, ty), "System.Enum")) {          /* stored as its underlying integer */
             uint32_t f = tdb_find_field(T, ty, "value__");
             k = f ? kind_of(tdb_field_type(T, f)) : K_I32;
         } else if (ok == 5) k = K_STRUCT;
@@ -70,19 +70,19 @@ static enum Kind kind_of(uint32_t ty) {
 }
 
 uint32_t game_type_of(uint64_t o) { return type_of(o); }
-/* Los structs grandes se devuelven en memoria. Los de hasta 16 bytes van en registros, salvo estos,
- * que del lado de C++ tienen constructor. Sale de los envoltorios del juego; solo lo usan los hooks. */
+/* Large structs are returned in memory. Those up to 16 bytes go in registers, except these,
+ * which have a constructor on the C++ side. Derived from the game's own wrappers; only hooks use it. */
 bool game_returns_memory(uint32_t ty) {
     static const char *const M[] = {"via.Point", "via.Range", "via.RangeI", "via.Size", "via.Rect", "via.Sphere", "via.Plane", "System.Guid",
         "via.GameObjectRef", "via.GameIntentData", "via.hid.hmd.FieldOfView", "System.Collections.Generic.KeyValuePair`2"};
     enum Kind k = kind_of(ty);
     if (k != K_STRUCT) return k >= K_VEC2;
-    if (tdb_type_size(T, ty) > 32) return true;              /* incluye 16 de encabezado */
+    if (tdb_type_size(T, ty) > 32) return true;              /* includes a 16 byte header */
     for (size_t i = 0; i < sizeof M / sizeof *M; i++) if (is_type(ty, M[i])) return true;
     return false;
 }
 
-/* Texto del juego (UTF-16) a texto de Lua (UTF-8). */
+/* Game text (UTF-16) to Lua text (UTF-8). */
 static void push_text(lua_State *L, uint64_t s) {
     int32_t n; memcpy(&n, (void *)(uintptr_t)(s + 0x10), 4);
     if (n < 0 || n > 65536) { lua_pushnil(L); return; }
@@ -102,7 +102,7 @@ static bool push_value(lua_State *L, uint32_t ty, enum Kind k, const uint8_t *p)
     union { uint64_t u; int64_t i; double d; float f[4]; int32_t i32; uint32_t u32; int16_t i16; uint16_t u16; int8_t i8; uint8_t u8; } v = {0};
     static const uint8_t len[] = {0, 0, 1, 1, 1, 2, 2, 4, 4, 8, 4, 8, 8, 8, 8, 8, 12, 16, 16};
     if (k == K_NONE) return false;
-    if (k == K_STRUCT) {                                     /* viaja como una copia de sus bytes */
+    if (k == K_STRUCT) {                                     /* travels as a copy of its bytes */
         uint32_t n = tdb_type_size(T, ty);
         if (n <= 0x10) return false;
         recore_push_value(L, ty, p, n - 0x10); return true;
@@ -137,7 +137,7 @@ static bool push_value(lua_State *L, uint32_t ty, enum Kind k, const uint8_t *p)
     return true;
 }
 
-/* call_raw(funcion, 6 enteros, 8 xmm, pila, cantidad, xmm0 de salida) */
+/* call_raw(function, 6 integers, 8 xmm, stack, count, xmm0 out) */
 __attribute__((naked)) static uint64_t call_raw(const void *fn, const uint64_t *in, const double *fl, const uint64_t *st, size_t n, double *out) {
     __asm__(
         "pushq %rbp\n movq %rsp,%rbp\n pushq %rbx\n pushq %r12\n pushq %r13\n pushq %r14\n"
@@ -152,7 +152,7 @@ __attribute__((naked)) static uint64_t call_raw(const void *fn, const uint64_t *
         "leaq -32(%rbp),%rsp\n popq %r14\n popq %r13\n popq %r12\n popq %rbx\n popq %rbp\n ret");
 }
 
-/* Llamada simple con enteros. 0 si no se pudo o si el juego dio error. */
+/* Simple integer call. 0 if it was not possible or the game raised an exception. */
 static uint64_t simple(uint32_t m, uint64_t obj, uint64_t a) {
     const void *fn = m ? tdb_method_function(T, m) : NULL;
     uint64_t *ex = pending(), in[6] = {0}; double fl[8] = {0}, x; int n = 0;
@@ -165,14 +165,14 @@ static uint64_t simple(uint32_t m, uint64_t obj, uint64_t a) {
     if (*ex) { *ex = 0; game_exceptions++; return 0; }
     return r;
 }
-/* Object.GetType solo mira objeto -> vtable -> tipo: alcanza con un objeto que tenga eso. */
+/* Object.GetType only looks at object -> vtable -> type: an object with just that is enough. */
 static uint64_t runtime_type(void *c, uint32_t ty) {
     (void)c;
     uint64_t vt[1] = {(uint64_t)(uintptr_t)T->types + ty * 0x50ull}, fake[2] = {(uint64_t)(uintptr_t)vt, 0};
     uint64_t r = simple(tdb_find_method(T, tdb_find_type(T, "System.Object"), "GetType()"), (uint64_t)(uintptr_t)fake, 0);
     return type_of(r) ? r : 0;
 }
-/* El juego crea un texto del largo pedido y se le pone el contenido. */
+/* The game creates a string of the requested length, then its contents are filled in. */
 static uint64_t new_string(void *c, const char *s, size_t n) {
     (void)c;
     uint32_t st = tdb_find_type(T, "System.String");
@@ -195,7 +195,7 @@ static uint64_t new_string(void *c, const char *s, size_t n) {
     if (k < 2) { memset((void *)(uintptr_t)(r + 0x14 + k * 2), 0, 2); len = (int32_t)k; memcpy((void *)(uintptr_t)(r + 0x10), &len, 4); }
     return r;
 }
-/* En el ensayo solo se llaman funciones que por su nombre consultan. */
+/* A dry run only calls functions whose name suggests a query. */
 static bool looks_readonly(const char *n) {
     static const char *const ok[] = {"get", "Get", "is", "Is", "has", "Has", "find", "Find", "op_", "Contains", "contains", "ToString", "calc", "Calc", "Count", "Equals"};
     for (size_t i = 0; i < sizeof ok / sizeof *ok; i++) if (!strncmp(n, ok[i], strlen(ok[i]))) return true;
@@ -209,7 +209,7 @@ static bool array(void *c, lua_State *L, uint64_t a, int64_t i) {
     if (n < 0) return false;
     if (i < 0) { lua_pushinteger(L, n); return true; }
     if (i >= n) return false;
-    uint64_t d = q(a + 0x10) - (uint64_t)(uintptr_t)T->types;            /* tipo de los elementos */
+    uint64_t d = q(a + 0x10) - (uint64_t)(uintptr_t)T->types;            /* element type */
     uint32_t et = d % 0x50 == 0 && d / 0x50 < T->ntypes ? (uint32_t)(d / 0x50) : 0;
     if (!et) return false;
     enum Kind k = kind_of(et);
@@ -218,8 +218,8 @@ static bool array(void *c, lua_State *L, uint64_t a, int64_t i) {
     return push_value(L, et, k, (const uint8_t *)(uintptr_t)(a + 0x20 + (uint64_t)i * w));
 }
 
-/* Se llama a traves del envoltorio del propio juego, como hace el motor con sus scripts: el sabe en
- * que registro va cada argumento y como vuelve el resultado. Aca solo se llena esta ficha. */
+/* Calls go through the game's own wrapper, as the engine does with its scripts: it knows which
+ * register each argument goes in and how the result comes back. Only this record is filled in here. */
 typedef struct {
     uint64_t pad0[2]; uint64_t method; uint64_t pad1[3]; const uint64_t *in; uint64_t out, self, pad2[7];
 } Call;
@@ -231,17 +231,17 @@ static bool invoke(void *c, lua_State *L, uint32_t m, uint64_t obj, int first, i
     __attribute__((aligned(16))) uint8_t ret[256] = {0}, tmp[8][16];
     size_t nt = 0;
     if (!tdb_method_function(T, m) || !ex) return false;
-    if (*ex) return false;                                   /* habia un error del juego sin atender: no meterse */
+    if (*ex) return false;                                   /* an unhandled game exception was already pending: stay out of it */
     bool stat = tdb_method_flags(T, m) & TDB_STATIC;
     uint32_t decl = tdb_method_declaring(T, m);
-    if (!stat && (!sane(obj) || (tdb_type_objkind(T, decl) != 5 && !type_of(obj)))) return luaL_error(L, "%s: el objeto no existe", tdb_method_name(T, m));
+    if (!stat && (!sane(obj) || (tdb_type_objkind(T, decl) != 5 && !type_of(obj)))) return luaL_error(L, "%s: the object does not exist", tdb_method_name(T, m));
     if (dry && !looks_readonly(tdb_method_name(T, m))) {
         char k[300]; snprintf(k, sizeof k, "%s:%s", T->full[decl], tdb_method_name(T, m));
-        recore_count(L, "cambios evitados (ensayo)", k);
+        recore_count(L, "writes skipped (dry run)", k);
         lua_pushnil(L); return true;
     }
     uint32_t np = tdb_method_nparams(T, m), rt = tdb_method_return(T, m), id = tdb_method_invoke_id(T, m);
-    if ((uint32_t)(nargs < 0 ? 0 : nargs) < np) return luaL_error(L, "%s: faltan argumentos", tdb_method_name(T, m));
+    if ((uint32_t)(nargs < 0 ? 0 : nargs) < np) return luaL_error(L, "%s: missing arguments", tdb_method_name(T, m));
     enum Kind rk = kind_of(rt);
     if (rk == K_NONE || np > 12 || !id || id >= N_WRAPPERS) return false;
     bool mem = rk >= K_VEC2;
@@ -252,7 +252,7 @@ static bool invoke(void *c, lua_State *L, uint32_t m, uint64_t obj, int first, i
         int a = first + (int)i;
         double d; const float *v;
         switch (kind_of(tdb_method_param_type(T, m, i))) {
-        case K_F32: case K_F64: d = luaL_checknumber(L, a); memcpy(&in[i], &d, 8); break;     /* el envoltorio lo achica */
+        case K_F32: case K_F64: d = luaL_checknumber(L, a); memcpy(&in[i], &d, 8); break;     /* the wrapper narrows it */
         case K_VEC2: case K_VEC3: case K_VEC4: case K_QUAT:
             if (!(v = recore_to_vec(L, a)) || nt == 8) return false;
             memcpy(tmp[nt], v, 16); in[i] = (uint64_t)(uintptr_t)tmp[nt++];
@@ -279,16 +279,16 @@ static bool invoke(void *c, lua_State *L, uint32_t m, uint64_t obj, int first, i
     if (*ex) {
         uint32_t t = type_of(*ex);
         *ex = 0; game_exceptions++;
-        return luaL_error(L, "%s.%s: el juego devolvio un error (%s)", T->full[tdb_method_declaring(T, m)], tdb_method_name(T, m), t ? T->full[t] : "?");
+        return luaL_error(L, "%s.%s: the game raised an exception (%s)", T->full[tdb_method_declaring(T, m)], tdb_method_name(T, m), t ? T->full[t] : "?");
     }
-    /* El boton Create no llega a los juegos: el panel tactil hace de Back. */
+    /* The Create button never reaches games: the touchpad acts as Back. */
     if (m == pad_m[0] || m == pad_m[1] || m == pad_m[2]) f.out |= (f.out & 0x10000) >> 2;
-    if (rk == K_F32) { double d; float x; memcpy(&d, &f.out, 8); x = (float)d; memcpy(ret, &x, 4); }   /* vuelve como double */
+    if (rk == K_F32) { double d; float x; memcpy(&d, &f.out, 8); x = (float)d; memcpy(ret, &x, 4); }   /* comes back as a double */
     else if (!mem) memcpy(ret, &f.out, 8);
     return push_value(L, rt, rk, ret);
 }
 
-/* Direccion de un campo: objeto + inicio de los campos de su clase + posicion. */
+/* Address of a field: object + start of its class' fields + offset. */
 static uint8_t *field_at(uint32_t f, uint64_t obj) {
     if (tdb_field_flags(T, f) & TDB_STATIC || !sane(obj)) return NULL;
     uint64_t vt = (uintptr_t)tdb_type_vt(T, tdb_field_declaring(T, f));
@@ -300,11 +300,11 @@ static uint8_t *field_at(uint32_t f, uint64_t obj) {
 static bool get_field(void *c, lua_State *L, uint32_t f, uint64_t obj) {
     (void)c;
     uint32_t ty = tdb_field_type(T, f), fl = tdb_field_flags(T, f);
-    if ((fl & TDB_STATIC) && (fl & 0x40)) {                  /* constante: su valor esta en la TDB */
+    if ((fl & TDB_STATIC) && (fl & 0x40)) {                  /* constant: its value is in the TDB */
         const void *d = tdb_field_literal(T, f);
         return d && push_value(L, ty, kind_of(ty), d);
     }
-    if (fl & TDB_STATIC) {                                   /* <X>k__BackingField estatico: lo contesta su get_X */
+    if (fl & TDB_STATIC) {                                   /* static <X>k__BackingField: answered by its get_X */
         const char *n = tdb_field_name(T, f), *e = strstr(n, ">k__BackingField"); char g[128];
         if (*n != '<' || !e || e - n > 100) return false;
         strcpy(g, "get_"); memcpy(g + 4, n + 1, (size_t)(e - n - 1)); g[4 + (e - n - 1)] = 0;
@@ -314,7 +314,7 @@ static bool get_field(void *c, lua_State *L, uint32_t f, uint64_t obj) {
     uint8_t *p = field_at(f, obj);
     return p && push_value(L, ty, kind_of(ty), p);
 }
-/* owner: el objeto que contiene el campo, o 0 si es un valor suelto (ahi no se guardan objetos). */
+/* owner: the object containing the field, or 0 for a detached value (no objects stored there). */
 static bool store(lua_State *L, uint32_t ty, uint8_t *p, uint64_t owner, int i) {
     float fl; double d; uint64_t v; const float *w;
     enum Kind k = kind_of(ty);
@@ -334,7 +334,7 @@ static bool store(lua_State *L, uint32_t ty, uint8_t *p, uint64_t owner, int i) 
         if (!owner || (v && !type_of(v))) return false;
         store_object(owner, (uint64_t *)(void *)p, v); return true;
     case K_PTR: v = recore_to_addr(L, i); memcpy(p, &v, 8); return true;
-    case K_STRUCT: {                                         /* solo una copia del mismo tipo */
+    case K_STRUCT: {                                         /* only a copy of the same type */
         size_t n; const void *d = recore_to_value(L, i, ty, &n);
         uint32_t z = tdb_type_size(T, ty);
         if (!d || z <= 16 || n < z - 16) return false;
@@ -351,7 +351,7 @@ static bool get_raw(void *c, lua_State *L, uint32_t ty, const void *p) { (void)c
 static bool set_raw(void *c, lua_State *L, uint32_t ty, void *p, int i) { (void)c; return store(L, ty, p, 0, i); }
 static uint32_t object_type(void *c, uint64_t a) { (void)c; return type_of(a); }
 static bool readable(void *c, uint64_t a, size_t n) { (void)c; (void)n; return a >= 0x10000 && a < 0x800000000000ull; }
-/* El motor envuelve asi cada paso de su codigo a los scripts: sin esto, lo que se crea no se limpia. */
+/* The engine wraps every script step this way: without it, whatever is created is never cleaned up. */
 void game_frame_enter(void *c) {
     int32_t *refs = (int32_t *)(void *)((uint8_t *)c + 0x78);
     if (!refs[0]) ((void (*)(void *))at(F_BEGIN))(c);
@@ -365,7 +365,7 @@ void game_frame_leave(void *c) {
     if (!--refs[1] && (locals > 1 || heap[9] > heap[8])) ((void (*)(void *))at(F_LOCALS))(c);
     if (!--refs[0]) { ((void (*)(void *))at(F_LOCALS))(c); ((void (*)(void *))at(F_END))(c); }
 }
-/* ---- vida de los objetos: contador en +8; negativo o cero = local, todavia de una sola funcion */
+/* ---- object lifetime: counter at +8; negative or zero = local, still owned by a single function */
 static uint64_t dead[8192]; static uint32_t ndead;
 static int32_t refs(uint64_t o) { return __atomic_load_n((int32_t *)(uintptr_t)(o + 8), __ATOMIC_RELAXED); }
 static bool retain(void *c, uint64_t o, bool force) {
@@ -374,14 +374,14 @@ static bool retain(void *c, uint64_t o, bool force) {
     ((void (*)(uint64_t))at(F_ADDREF))(o);
     return true;
 }
-/* Liberar puede destruir el objeto: se hace despues, en un momento tranquilo del hilo principal. */
+/* Releasing may destroy the object: deferred to a quiet point of the main thread. */
 static void release(void *c, uint64_t o) { (void)c; if (ndead < sizeof dead / sizeof *dead) dead[ndead++] = o; else A->filtered++; }
 void game_drain(void) {
     uint32_t n = ndead; static uint64_t now[8192];
     memcpy(now, dead, n * 8); ndead = 0;
     for (uint32_t i = 0; i < n; i++) if (type_of(now[i]) && refs(now[i]) > 0) ((void (*)(uint64_t))at(F_RELEASE))(now[i]);
 }
-/* Guardar un objeto en un campo, igual que lo hacen los setters del juego. */
+/* Store an object in a field, exactly as the game's setters do. */
 static void store_object(uint64_t owner, uint64_t *p, uint64_t v) {
     if (refs(owner) < 0) { *p = v; return; }
     if (*p == v) return;
@@ -394,7 +394,7 @@ static uint64_t new_instance(void *c, uint32_t ty) {
     uint64_t o = t ? simple(tdb_find_method(T, tdb_find_type(T, "System.Activator"), "CreateInstance(System.Type)"), 0, t) : 0;
     return type_of(o) ? o : 0;
 }
-/* Los tipos de recursos no estan en la TDB: el motor los tiene en su propia lista {puntero, cantidad}. */
+/* Resource types are not in the TDB: the engine keeps them in its own list {pointer, count}. */
 static uint64_t engine_type(const char *name) {
     uint64_t list = q(A->base + G_TYPES); uint32_t n; memcpy(&n, (void *)(uintptr_t)(A->base + G_TYPES + 8), 4);
     if (!sane(list) || n > 200000) return 0;
@@ -420,12 +420,12 @@ static uint64_t holder(void *c, uint64_t res, uint32_t ty) {
     memcpy((void *)(uintptr_t)(o + 0x10), &res, 8);
     return o;
 }
-/* Los administradores del juego se piden con su propio get_Instance. */
+/* Game managers are requested through their own get_Instance. */
 static uint64_t singleton(void *c, const char *type, bool native) {
     (void)c;
     uint64_t *ex = pending();
     uint32_t ty = tdb_find_type(T, type), m = ty && !native ? tdb_find_method(T, ty, "get_Instance") : 0;
-    /* Los de via.* son estaticos: el mod solo necesita algo que no sea nil para pasarlo de vuelta. */
+    /* via.* ones are static: the mod only needs a non-nil value to hand back. */
     static uint64_t token[2];
     if (native) return ty ? (uint64_t)(uintptr_t)token : 0;
     const void *fn = m ? tdb_method_function(T, m) : NULL;

@@ -1,9 +1,9 @@
 /build/
 /re3host
 /re3*_pc
-/test_robo3
 *.elf
 __pycache__/
+/core_report.txt
 
 # Never commit game files or memory snapshots.
 *.bin

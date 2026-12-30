@@ -1,7 +1,7 @@
-/* Lee por stdin: direccion bytes(64 hex); escribe largo y copia lejana, para compararlos con capstone. */
+/* Reads "address bytes(64 hex)" from stdin; writes the length and the far copy (near, with an argument), to compare them with capstone. */
 #include <stdio.h>
 #include <string.h>
-#include "robo.h"
+#include "relocate.h"
 int main(void) {
     unsigned long long a; char h[80];
     while (scanf("%llx %79s", &a, h) == 2) {

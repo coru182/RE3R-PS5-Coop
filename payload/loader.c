@@ -1,4 +1,5 @@
-/* re3coop: hace correr el nucleo Lua adentro de RE3 y lo acompana hasta que se cierra. El juego no toca archivos: los mensajes se leen desde aca. */
+/* The loader: puts the Lua core into RE3, serves its hook and save requests, and stays with the
+ * game until it closes. The game itself never touches files: messages are read from here. */
 #include <dirent.h>
 #include <errno.h>
 #include <stdarg.h>
@@ -9,13 +10,13 @@
 #include <time.h>
 #include <unistd.h>
 #include "arena.h"
-#include "imagen.h"
-#include "juego3.h"
-#include "robo.h"
-extern const uint8_t bridge[], bridge_end[], bridge_size[], bridge_back[], core_so[], core_so_end[], script[], script_end[], script0[], script0_end[], script1[], script1_end[], script2[], script2_end[], script3[], script3_end[], script4[], script4_end[], script5[], script5_end[];
+#include "image_loader.h"
+#include "game_version.h"
+#include "relocate.h"
+extern const uint8_t bridge[], bridge_end[], bridge_size[], bridge_back[], core_so[], core_so_end[], script[], script_end[], script0[], script0_end[], script1[], script1_end[], script2[], script2_end[], script3[], script3_end[], script4[], script4_end[];
 
 #ifndef WAIT_S
-#define WAIT_S 0                                         /* 0: acompana al juego hasta que se cierre */
+#define WAIT_S 0                                         /* 0: stay with the game until it closes */
 #endif
 #ifndef DETACH
 #define DETACH 0
@@ -49,7 +50,7 @@ static bool put(uint64_t a, const void *d, size_t n) {
     return true;
 }
 static bool set(uint64_t v) { return !plat_write(3, pid, slot, &v, 8); }
-/* Espera a que el juego conteste en la casilla. */
+/* Waits for the game to answer in the slot. */
 static bool answer(uint64_t from, uint64_t *v) {
     for (int i = 0; i < 300; i++) {
         if (!rd64(pid, slot, v)) return false;
@@ -58,13 +59,13 @@ static bool answer(uint64_t from, uint64_t *v) {
     }
     return false;
 }
-/* ---- hooks: el juego los pide en una tabla, aca se escriben en su codigo */
-/* RE3 casi no tiene lugar libre junto al codigo. Lo normal es un salto por puntero (6 bytes) hacia la memoria
- * del nucleo. Si el comienzo de la funcion no se puede llevar tan lejos, va en uno de los pocos lugares cercanos. */
+/* ---- hooks: the game requests them in a table, they are written into its code here */
+/* RE3 has almost no free space next to its code. Normally it is a 6-byte jump through a pointer into the core's
+ * memory. When the start of the function cannot be moved that far, one of the few slots nearby is used instead. */
 enum { NNEAR = (0x5e40000 - NEAR_AT) / 48, NPTR = (EXE_END - PTRS_AT) / 8 };
 static struct { uint64_t fn; uint8_t old[8]; } done[MAX_HOOKS];
 static uint32_t ndone, nseen, nrej, nnear, nfar;
-static bool ptrs_free;                                   /* la zona de punteros estaba en cero */
+static bool ptrs_free;                                   /* the pointer area was all zeros */
 static bool check_ptrs(void) {
     static uint8_t b[NPTR * 8];
     if (!plat_read(pid, base + PTRS_AT, b, sizeof b)) return false;
@@ -78,19 +79,19 @@ static bool install(uint64_t mem, uint32_t i, const HookSlot *h) {
     memset(c, 0xCC, sizeof c);
     if (h->fn < base || h->fn >= base + TEXT_END - 32 || (h->fn & 7) || h->fn == base + UPDATE_AT || ndone == MAX_HOOKS) return false;
     if (!plat_peek(pid, h->fn, code, sizeof code)) return false;
-    c[0] = 0x49; c[1] = 0xBB; memcpy(c + 2, &at, 8);     /* movabs r11, casilla; jmp [r11] */
+    c[0] = 0x49; c[1] = 0xBB; memcpy(c + 2, &at, 8);     /* movabs r11, slot; jmp [r11] */
     c[10] = 0x41; c[11] = 0xFF; c[12] = 0x23;
     memcpy(in, code, 8);
     bool far = ptrs_free && nfar < NPTR && steal_far(code, h->fn, c + 16, FAR_STEP - 16) > 0;
     if (far) {
         uint64_t stub = mem + A_FAR + (uint64_t)nfar * FAR_STEP, ptr = base + PTRS_AT + 8ull * nfar;
-        in[0] = 0xFF; in[1] = 0x25; tramp = stub + 16;   /* jmp [puntero] */
+        in[0] = 0xFF; in[1] = 0x25; tramp = stub + 16;   /* jmp [pointer] */
         if (!put32(in + 2, h->fn + 6, ptr) || !put(stub, c, sizeof c) || !put(ptr, &stub, 8)) return false;
     } else {
         uint64_t cave = base + NEAR_AT + 48ull * nnear;
         tramp = cave + 16; memset(c + 16, 0xCC, sizeof c - 16);
         if (nnear == NNEAR || !steal(code, h->fn, tramp, c + 16, 32)) return false;
-        in[0] = 0xE9;
+            in[0] = 0xE9;
         if (!put32(in + 1, h->fn + 5, cave) || !put(cave, c, 48)) return false;
     }
     if (!put(at + 8, &tramp, 8)) return false;
@@ -103,14 +104,14 @@ static void serve_hooks(uint64_t mem, uint32_t count) {
     for (; nseen < count && nseen < MAX_HOOKS; nseen++) {
         HookSlot h; uint64_t at = mem + A_HOOKS + nseen * sizeof h;
         if (!plat_read(pid, at, &h, sizeof h) || h.state == H_NEW) return;
-        if (h.state != H_ASKED) { nrej++; say("  hook %u at executable+0x%llx: skipped, %u functions share it", nseen, (unsigned long long)(h.fn - base), h.shared); continue; }
+        if (h.state != H_ASKED) { nrej++; say("  hook %u at executable+0x%llx: skipped, shared by %u functions", nseen, (unsigned long long)(h.fn - base), h.shared); continue; }
         uint32_t st = install(mem, nseen, &h) ? H_ACTIVE : H_REJECTED;
         put(at + offsetof(HookSlot, state), &st, 4);
         if (st != H_ACTIVE || h.shared > 1) say("  hook %u at executable+0x%llx (used by %u): %s", nseen, (unsigned long long)(h.fn - base), h.shared, st == H_ACTIVE ? "installed" : "REJECTED");
         nrej += st != H_ACTIVE;
     }
 }
-/* Devuelve todo a su estado original y deja el puente en pausa. */
+/* Restores everything and leaves the bridge paused. */
 static bool detach(uint64_t mem) {
     bool ok = true;
     for (uint32_t i = 0; i < ndone; i++) ok = !plat_write(3, pid, done[i].fn, done[i].old, 8) && ok;
@@ -120,9 +121,9 @@ static bool detach(uint64_t mem) {
     usleep(300000);
     return ok;
 }
-/* Que se estaba haciendo: numeros de funcion de la TDB, para buscarlos despues. */
+/* What was running: TDB method numbers, to look them up later. */
 static void black_box(const Arena *h) {
-    say("  last: call %u, hook %u, event %u, frames %u, hooks %u/%u, state %u", h->last_call, h->last_hook, h->last_event, h->frames, ndone, h->hooks, h->state);
+    say("  last: call %u, hook %u, stage %u, frames %u, hooks %u/%u, state %u", h->last_call, h->last_hook, h->last_event, h->frames, ndone, h->hooks, h->state);
 }
 static void where(uint64_t mem, uint64_t v, const char *n) {
     if (v >= base && v < base + EXE_END) say("  %s 0x%llx = executable+0x%llx", n, (unsigned long long)v, (unsigned long long)(v - base));
@@ -159,20 +160,20 @@ static bool add_script(const char *name, const void *d, size_t n) {
     say("  script %s, %zu bytes", name, n);
     return true;
 }
-/* Los .lua del mod, en orden alfabetico, y al final el que controla el ensayo. 0 = bien */
+/* The modules, then the .lua files the player added to /data/re3core/mod in alphabetical order, then coop.lua. 0 = ok */
 static int load_scripts(void) {
     char dir[256], names[MAX_SCRIPTS][256], p[600]; int n = 0;
     if (!(text = calloc(1, A_SCRIPT_SIZE))) return 1;
     snprintf(dir, sizeof dir, "%s/mod", plat_dir());
     DIR *d = opendir(dir);
-    for (struct dirent *e; d && (e = readdir(d)) && n < MAX_SCRIPTS - 7; ) {
+    for (struct dirent *e; d && (e = readdir(d)) && n < MAX_SCRIPTS - 6; ) {
         size_t l = strlen(e->d_name);
         if (l > 4 && !strcmp(e->d_name + l - 4, ".lua")) snprintf(names[n++], sizeof names[0], "%s", e->d_name);
     }
     if (d) closedir(d);
     qsort(names, (size_t)n, sizeof names[0], (int (*)(const void *, const void *))strcmp);
-    if (!add_script("antes", script0, (size_t)(script0_end - script0)) || !add_script("dibujo", script1, (size_t)(script1_end - script1)) || !add_script("piezas", script2, (size_t)(script2_end - script2))
-        || !add_script("jugador", script3, (size_t)(script3_end - script3)) || !add_script("menu", script4, (size_t)(script4_end - script4)) || !add_script("session", script5, (size_t)(script5_end - script5))) return 1;
+    if (!add_script("draw", script0, (size_t)(script0_end - script0)) || !add_script("pieces", script1, (size_t)(script1_end - script1)) || !add_script("playable", script2, (size_t)(script2_end - script2))
+        || !add_script("menu", script3, (size_t)(script3_end - script3)) || !add_script("session", script4, (size_t)(script4_end - script4))) return 1;
     for (int i = 0; i < n; i++) {
         snprintf(p, sizeof p, "%s/%s", dir, names[i]);
         FILE *f = fopen(p, "rb"); if (!f) return 1;
@@ -182,10 +183,10 @@ static int load_scripts(void) {
         free(b); fclose(f);
         if (!ok) return 1;
     }
-    return !add_script("prueba", script, (size_t)(script_end - script));
+    return !add_script("coop", script, (size_t)(script_end - script));
 }
-/* ---- archivos del mod: /data/re3core/datos. Cada uno se escribe aparte y despues reemplaza al
- * anterior, que queda como .bak: un corte de luz nunca deja el archivo a medias. */
+/* ---- mod files: /data/re3core/data. Each is written separately and then replaces the previous one,
+ * which is kept as .bak: a power cut never leaves a half-written file. */
 static __typeof__(((Arena *)0)->file) fil; static uint32_t nfil, nsaved;
 static uint8_t *slurp(const char *p, size_t *n) {
     FILE *f = fopen(p, "rb"); if (!f) return NULL;
@@ -193,34 +194,41 @@ static uint8_t *slurp(const char *p, size_t *n) {
     uint8_t *b = z > 0 && z <= A_OUT_SIZE ? malloc((size_t)z) : NULL;
     if (b && fread(b, 1, (size_t)z, f) != (size_t)z) { free(b); b = NULL; }
     fclose(f); *n = (size_t)z;
-    if (b) {                                             /* un json entero termina en } o ] */
+    if (b) {                                             /* a complete json ends in } or ] */
         size_t e = *n; while (e && (b[e - 1] == ' ' || b[e - 1] == '\n' || b[e - 1] == '\r' || b[e - 1] == '\t')) e--;
         if (!e || (b[e - 1] != '}' && b[e - 1] != ']')) { free(b); b = NULL; }
     }
     return b;
 }
-static void load_files(void) {
-    char dir[256], p[600]; snprintf(dir, sizeof dir, "%s/datos", plat_dir()); mkdir(dir, 0777);
+static void load_folder(const char *folder) {
+    char dir[256], p[600]; snprintf(dir, sizeof dir, "%s/%s", plat_dir(), folder);
     DIR *d = opendir(dir);
     for (struct dirent *e; d && (e = readdir(d)) && nfil < MAX_SCRIPTS; ) {
         size_t l = strlen(e->d_name), n;
         if (l < 6 || l >= sizeof fil[0].name || strcmp(e->d_name + l - 5, ".json")) continue;
+        uint32_t k = 0; while (k < nfil && strcmp(fil[k].name, e->d_name)) k++;
+        if (k < nfil) continue;
         snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
         uint8_t *b = slurp(p, &n);
         if (!b) { say("  %s is damaged, using the previous copy", e->d_name); strcat(p, ".bak"); b = slurp(p, &n); }
         if (!b || text_len + n + 1 > A_SCRIPT_SIZE) { say("  %s: could not be read", e->d_name); free(b); continue; }
         fil[nfil].off = (uint32_t)text_len; fil[nfil].len = (uint32_t)n; memcpy(fil[nfil].name, e->d_name, l + 1); nfil++;
         memcpy(text + text_len, b, n); text_len += n + 1; free(b);
-        say("  saved file: %s, %zu bytes", e->d_name, n);
+        say("  saved data: %s/%s, %zu bytes", folder, e->d_name, n);
     }
     if (d) closedir(d);
+}
+static void load_files(void) {
+    char dir[256]; snprintf(dir, sizeof dir, "%s/data", plat_dir()); mkdir(dir, 0777);
+    load_folder("data");
+    load_folder("datos");                                /* where the builds before the first release kept them */
 }
 static void save_file(uint64_t mem, const Arena *h) {
     static uint8_t b[A_OUT_SIZE]; char name[sizeof h->out_name], p[600], t[620], k[620]; uint32_t n = h->out_len, zero = 0;
     memcpy(name, h->out_name, sizeof name); name[sizeof name - 1] = 0;
     bool ok = n <= sizeof b && !strchr(name, '/') && !strstr(name, "..") && plat_read(pid, mem + A_OUT, b, n);
     if (ok) {
-        snprintf(p, sizeof p, "%s/datos/%s", plat_dir(), name); snprintf(t, sizeof t, "%s.tmp", p); snprintf(k, sizeof k, "%s.bak", p);
+        snprintf(p, sizeof p, "%s/data/%s", plat_dir(), name); snprintf(t, sizeof t, "%s.tmp", p); snprintf(k, sizeof k, "%s.bak", p);
         FILE *f = fopen(t, "wb");
         ok = f && fwrite(b, 1, n, f) == n && !fflush(f) && !fsync(fileno(f));
         if (f && fclose(f)) ok = false;
@@ -238,24 +246,24 @@ static uint64_t tsc_rate(void) {
 static uint32_t drain(uint64_t mem, uint32_t from, uint32_t to) {
     static char b[A_LOG_SIZE + 1];
     if (to == from) return from;
-    if (to - from > A_LOG_SIZE) from = to - A_LOG_SIZE;       /* llego tarde: se pierde lo mas viejo */
+    if (to - from > A_LOG_SIZE) from = to - A_LOG_SIZE;       /* too late: the oldest part is lost */
     uint32_t n = to - from, o = from % A_LOG_SIZE, k = n < A_LOG_SIZE - o ? n : A_LOG_SIZE - o;
     if (!plat_read(pid, mem + A_LOG + o, b, k) || (n > k && !plat_read(pid, mem + A_LOG, b + k, n - k))) return from;
     b[n] = 0;
     for (char *l = strtok(b, "\n"); l; l = strtok(NULL, "\n")) {
         say("  | %s", l);
-        char *at = strstr(l, "] @");                     /* el script pide mostrarlo en pantalla */
+        char *at = strstr(l, "] @");                     /* the script wants it shown on screen */
         if (!at) continue;
         char m[300];
         snprintf(m, sizeof m, "re3coop: %s", at + 3);
-        if (!strncmp(at + 3, "FIN ", 4)) { finished = true; snprintf(last_msg, sizeof last_msg, "%s", at + 7); }
-        else if (!strncmp(at + 3, "FALLO ", 6)) { finished = failed = true; snprintf(last_msg, sizeof last_msg, "%s", at + 3); }
+        if (!strncmp(at + 3, "END ", 4)) { finished = true; snprintf(last_msg, sizeof last_msg, "%s", at + 7); }
+        else if (!strncmp(at + 3, "FAILED", 6)) { finished = failed = true; snprintf(last_msg, sizeof last_msg, "%s", at + 3); }
         else plat_notify(m);
     }
     return to;
 }
 
-/* Por que no se encontro el juego: RE3 en otra version, otro juego, o ninguno abierto. */
+/* Why the game was not found: another version of RE3, another game, or none open. */
 static const char *no_game(const Proc *ps, int n, char *msg, size_t size) {
     const char *other = NULL;
     for (int i = 0; i < n; i++) {
@@ -279,7 +287,7 @@ int main(void) {
     flog = fopen(path, "w");
     say("re3coop " VERSION " (build " BUILD "), firmware 0x%08x", plat_firmware());
 
-    /* 1. comprobaciones: hasta el paso 3 no se escribe nada */
+    /* 1. checks: nothing is written before step 3 */
     Proc ps[16];
     int n = plat_games(ps, 16), why = 0;
     for (int i = 0; i < n && !pid; i++) {
@@ -299,9 +307,9 @@ int main(void) {
     if (pc < 0 || !(pc & 4)) return end(1, "the free space is not executable. Nothing was modified.");
 
     ptrs_free = check_ptrs();
-    say("  pointer area: %s", ptrs_free ? "free" : "IN USE, there is only room for a few hooks");
+    say("  pointer area: %s", ptrs_free ? "free" : "IN USE, only a few hooks will fit");
 
-    /* 2. preparar todo de este lado */
+    /* 2. prepare everything on this side */
     size_t so = (size_t)(core_so_end - core_so), bl = (size_t)(bridge_end - bridge);
     uint64_t f_mmap = plat_sym(pid, "mmap");
     if (!f_mmap) return end(1, "mmap not found in the game. Nothing was modified.");
@@ -328,7 +336,7 @@ int main(void) {
     uint64_t hz = tsc_rate();
     say("clock %.0f MHz, scripts %u, %.1f MB", hz / 1e6, nscr, text_len / 1048576.0);
 
-    /* 3. conectar el puente; el juego pide la memoria */
+    /* 3. attach the bridge; the game requests the memory */
     say("step 1: attaching the bridge");
     if (!put(cave, br, bl)) return end(2, "could not write the bridge. The game is unchanged.");
     uint8_t in[8] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90};
@@ -348,7 +356,7 @@ int main(void) {
     say("step 2: preparing the memory");
     if (!set(mem | 4) || !answer(mem | 4, &v) || v != (mem | 8)) { detach(0); return end(3, "the game could not prepare the memory."); }
 
-    /* 4. copiar el nucleo ya acomodado a su direccion, y comprobarlo */
+    /* 4. copy the core, already relocated to its address, and verify it */
     say("step 3: copying the core");
     uint8_t *m = calloc(1, A_HEAP), *chk = malloc(A_HEAP);
     if (!m || !chk) { detach(mem); return end(3, "the payload is out of memory."); }
@@ -359,10 +367,10 @@ int main(void) {
     a->size = size; a->tdb = base + TDB_AT; a->tdb_avail = TDB_END - TDB_AT; a->tsc_hz = hz; a->base = base;
     a->f_sigaction = plat_sym(pid, "sigaction"); a->f_usleep = plat_sym(pid, "usleep");
     if (!a->f_usleep) a->f_usleep = plat_sym(pid, "sceKernelUsleep");
-#ifdef SIN_CAJA_NEGRA
+#ifdef NO_BLACK_BOX
     a->f_sigaction = 0;
 #endif
-    say("  crash reports: %s", a->f_sigaction && a->f_usleep ? "yes" : "no");
+    say("  black box: %s", a->f_sigaction && a->f_usleep ? "yes" : "no");
     a->nscripts = nscr; memcpy(a->script, scr, sizeof scr);
     a->nfiles = nfil; memcpy(a->file, fil, sizeof fil);
     memcpy(m + A_SCRIPT, text, text_len);
@@ -377,7 +385,7 @@ int main(void) {
     say("  copied and verified");
     if (plat_exec(pid, mem, size)) { detach(mem); return end(3, "could not make it executable. It was never executed."); }
 
-    /* 5. correr y escuchar */
+    /* 5. run and listen */
     say("step 4: starting Lua inside the game");
     if (!set(mem | 1)) { detach(mem); return end(3, "could not start."); }
     Arena h;
@@ -392,22 +400,22 @@ int main(void) {
         seen = drain(mem, seen, h.log_len);
         if (h.out_state == 1) save_file(mem, &h);
         if (h.fault) { crash_report(mem, &h); return end(8, "the game crashed. Details are in re3coop.txt."); }
-        if (!told && h.state == S_RUN && h.hooks && nseen == h.hooks) { told = 1; say("  hooks: %u installed (%u by pointer, %u nearby), %u skipped", ndone, nfar, nnear, nrej); }
+        if (!told && h.state == S_RUN && h.hooks && nseen == h.hooks) { told = 1; say("  hooks: %u installed (%u through a pointer, %u nearby), %u skipped", ndone, nfar, nnear, nrej); }
         still = h.frames == last ? still + 1 : 0;
         last = h.frames;
         if (h.state == S_FAIL) break;
-        if (still == 900) { black_box(&h); say("  no frames from the game for 90 seconds"); }   /* suspendido, o trabado */
+        if (still == 900) { black_box(&h); say("  no frames for 90 seconds"); }   /* suspended, or stuck */
     }
     if (!alive) { black_box(&h); say("  files saved: %u times", nsaved); return end(0, "RE3 closed. Player 2 data is saved."); }
     if (!finished && h.state == S_RUN && still <= 900 && !DETACH) { say("  hooks installed %u, calls skipped while waiting %u, game calls %u, game exceptions %u", ndone, h.missed, h.calls, h.exceptions); return end(0, "done listening. The mod keeps running until RE3 is closed."); }
-    if (h.state == S_RUN && still <= 900) {              /* que el juego suelte sus momentos en un punto tranquilo */
+    if (h.state == S_RUN && still <= 900) {              /* let the game release its stages at a quiet point */
         uint32_t one = 1;
         put(mem + offsetof(Arena, stop), &one, 4);
         for (int i = 0; i < 200 && !h.stopped; i++) { usleep(10000); if (!plat_read(pid, mem, &h, sizeof h)) break; }
-        say("  frame events: %s", h.stopped ? "given back" : "could NOT be given back");
+        say("  frame stages: %s", h.stopped ? "restored" : "could NOT be restored");
     }
 
-    /* 6. desconectar siempre */
+    /* 6. always detach */
     bool off = detach(mem);
     uint32_t f1 = 0, f2 = 0;
     alive = plat_read(pid, mem, &h, sizeof h);
@@ -417,11 +425,11 @@ int main(void) {
     f2 = h.frames;
     say("  state %u, frames %u, errors %u, types %u, memory used %.1f MB (peak %.1f)", h.state, f2, h.errors, h.types, h.heap_used / 1048576.0, h.heap_peak / 1048576.0);
     double ms = 1000.0 / (double)hz;
-    say("  loading the scripts: %.0f ms", (double)h.load_cyc * ms);
+    say("  script loading: %.0f ms", (double)h.load_cyc * ms);
     for (int k = 0; k < 2; k++) if (h.cyc_n[k])
-        say("  time per frame %s: average %.2f ms, maximum %.1f ms (%llu frames)", k ? "in game" : "in the menu", (double)h.cyc_sum[k] / (double)h.cyc_n[k] * ms, (double)h.cyc_max[k] * ms, (unsigned long long)h.cyc_n[k]);
+        say("  time per frame %s: average %.2f ms, max %.1f ms (%llu frames)", k ? "in game" : "in the menu", (double)h.cyc_sum[k] / (double)h.cyc_n[k] * ms, (double)h.cyc_max[k] * ms, (unsigned long long)h.cyc_n[k]);
     say("  game calls %u, game exceptions %u", h.calls, h.exceptions);
-    say("  hooks installed %u (%u by pointer, %u nearby), calls skipped while waiting %u", ndone, nfar, nnear, h.missed);
+    say("  hooks installed %u (%u through a pointer, %u nearby), calls skipped while waiting %u", ndone, nfar, nnear, h.missed);
     say("  after detaching: %u more frames", f2 - f1);
     if (!alive) return end(4, "the game closed while detaching.");
     if (!off || f1 != f2) return end(4, "did not detach cleanly. Close RE3.");

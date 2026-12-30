@@ -1,5 +1,5 @@
--- Fuego automatico, pies y lugar de escucha de ingame/coop3.lua contra objetos de mentira.
--- Uso: lua tests/test_aim3.lua ingame/coop3.lua
+-- Fuego automatico, pies y lugar de escucha de ingame/coop.lua contra objetos de mentira.
+-- Uso: lua tests/test_parts.lua ingame/coop.lua
 local src = io.open(arg[1]):read("a"):gsub("C%.T%(", "__T(")
 function __T(en, es) return es or en end                -- los textos del jugador, en castellano
 local function cut(from, to) local a = assert(src:find(from, 1, true), from) return src:sub(a, assert(src:find(to, a, true), to) - 1) end

@@ -114,7 +114,7 @@ Inventory and kept items confirmed on console. Healing player 1 is not yet confi
 
 - Player 2's inventory now looks like the game's own: a grid with the game's item pictures, counts, name, description and health readout.
 - With a healing item selected, Square heals player 1 when they are close.
-- Player 2's ammo and healing items are kept between sessions, in `/data/re3core/datos/player2.json`. Delete that file to start over.
+- Player 2's ammo and healing items are kept between sessions, in `/data/re3core/data/player2.json`. Delete that file to start over.
 - Player 2's interface goes away in the same frame the pause menu opens.
 
 ## 26

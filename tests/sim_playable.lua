@@ -1,12 +1,12 @@
--- Para el simulador (tests/test_coop3.py): pide el personaje jugable, lo usa un rato y vuelve al de antes. El juego de mentira
--- no tiene las piezas que se leen directo de la memoria, asi que se arman aca.
+-- For the simulator (tests/test_coop.py): asks for the playable character, uses it for a while and goes back to the companion.
+-- The pretend game lacks the parts that are read straight from memory, so they are made here.
 local n, stage, held = 0, 0, {}
 local function new(t) local o = sdk.create_instance(t or "System.Object"):add_ref() held[#held + 1] = o return o:get_address() end
 local function s(k) return sdk.get_managed_singleton(k) end
 local function say(x) log.info("[sim] " .. x) end
 local mcc, old, touched, DEAD = nil, {}, 0, 0x7E5A5A5A7E5A5A5A
--- Como el juego: en cada cuadro la ficha de la camara es otra y la anterior ya no es de nadie. Si alguien le escribe algo a una
--- ficha vieja, en la consola le esta escribiendo a otra cosa que quedo en ese lugar.
+-- Like the game: the camera record is a new one on every frame and the previous one belongs to nobody. On the console, whoever
+-- writes to an old record is writing to something else that took its place.
 local function renew()
     local X, st = __ctx, new()
     X.set(st + 0x60, "f", 50, 50, 0.1, 1000)
@@ -38,34 +38,34 @@ re.on_frame(function()
     if stage == 0 and n > 120 then
         memory()
         local list = s("offline.SurvivorManager"):call("get_PrefabInfoList")
-        R.list = { { info = list:call("get_Item", 0), ty = 0, path = "sim", how = "de mentira" } }
+        R.list = { { info = list:call("get_Item", 0), ty = 0, path = "sim", how = "pretend" } }
         C.who, stage = "playable", 1
-        say("pide el jugable")
+        say("asking for the playable")
     elseif stage == 1 and C.real then stage, n = 2, 0
     elseif stage == 2 and n == 60 then
         local before = R.muted or 0
         R.as(function() s("offline.camera.CameraSystem"):call("exitAllCameraShake") end)
         s("offline.camera.CameraSystem"):call("exitAllCameraShake")
-        say("pedidos frenados adentro: " .. (R.muted or 0) - before)
+        say("requests stopped inside: " .. (R.muted or 0) - before)
         local e, _, own, zones, inside = __ctx.stats()
-        say(string.format("objetos %d, zonas %d, adentro %s, personaje jugable %s", own, zones, tostring(inside), tostring(C.p2:get_type_definition():get_full_name())))
+        say(string.format("objects %d, ranges %d, inside %s, playable character %s", own, zones, tostring(inside), tostring(C.p2:get_type_definition():get_full_name())))
         local mine, theirs, seen = R.mine.status:get_address(), __ctx.get(mcc + 0x58, "q"), nil
         R.as(function() seen = __ctx.get(mcc + 0x58, "q") end)
-        say(string.format("ficha de la camara: adentro la suya %s, afuera la del juego %s, lejos %.0f", tostring(seen == mine), tostring(__ctx.get(mcc + 0x58, "q") == theirs and theirs ~= mine), __ctx.get(mine + 0x6C, "f")))
-        -- la prueba 34: algo que el juego crea en el lugar de una ficha vieja, mientras corre el jugador 2, tiene que quedar entero
+        say(string.format("camera record: inside their own %s, outside the game's %s, far %.0f", tostring(seen == mine), tostring(__ctx.get(mcc + 0x58, "q") == theirs and theirs ~= mine), __ctx.get(mine + 0x6C, "f")))
+        -- something the game creates in the place of an old record while player 2 runs has to stay intact
         local broken, NEW = 0, 0x1122334455667788
         R.as(function() for _, o in ipairs(old) do for i = 0x10, 0x1A8, 8 do __ctx.set(o + i, "q", NEW) end end end)
         for _, o in ipairs(old) do for i = 0x10, 0x1A8, 8 do if __ctx.get(o + i, "q") ~= NEW then broken = broken + 1 end __ctx.set(o + i, "q", DEAD) end end
-        say("roto de lo que ocupa el lugar de una ficha vieja: " .. broken)
+        say("damage to what took the place of an old record: " .. broken)
         C.pick(1)
         R.lend(C.p1:call("get_GameObject")) R.lend()
     elseif stage == 2 and n == 240 then
-        say("lecturas del control " .. tostring((R.read or 0) > 100) .. ", a mano " .. tostring(R.by_hand))
+        say("pad reads " .. tostring((R.read or 0) > 100) .. ", by hand " .. tostring(R.by_hand))
         C.who, stage = "companion", 3
     elseif stage == 3 and not R.stage and not C.real and n > 300 then
         local _, _, own, zones = __ctx.stats()
-        say(string.format("volvio el de antes: %s, objetos %d, zonas %d", tostring(C.p2:get_type_definition():get_full_name()), own, zones))
-        say("fichas viejas de la camara con algo escrito: " .. touched)
+        say(string.format("the companion is back: %s, objects %d, ranges %d", tostring(C.p2:get_type_definition():get_full_name()), own, zones))
+        say("old camera records written to: " .. touched)
         stage = 4
     end
 end)

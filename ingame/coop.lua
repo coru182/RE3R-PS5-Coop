@@ -954,7 +954,7 @@ local function control()
     local m = min(1, sqrt(lx * lx + ly * ly))
     -- Mientras cambia de arma baja los brazos: si sigue apuntando se queda con los movimientos del arma anterior.
     C.tap = down                                    -- lo recien apretado, para los pasos con la X
-    -- Esquivar, caminar de costado y la media vuelta los tiene solo un personaje de los que se manejan (jugador.lua).
+    -- Esquivar, caminar de costado y la media vuelta los tiene solo un personaje de los que se manejan (playable.lua).
     if down & B.R1 ~= 0 and not C.real and (C.dodges or 0) < 2 then
         C.dodges = (C.dodges or 0) + 1
         C.note = { s = C.T("ONLY THE PLAYABLE CHARACTER CAN DODGE (L3 + R3: OPTIONS)", "SOLO EL PERSONAJE JUGABLE ESQUIVA (L3 + R3: OPCIONES)"), t = C.n + 180 }
@@ -3736,7 +3736,7 @@ C.bag_setup = function()
     local COLS, SEEN, LEAST = 4, 5, 8              -- casilleros por fila, filas a la vista, y casilleros que se ven siempre
     local FULL_TIME = 90
     local CROSS_TIME, CROSS_BYE = 60, 14            -- la cruceta del juego: 60 cuadros desde que se aprieta, y lo que tarda en irse
-    local function pieces() return __piezas end     -- las del juego, si se pudieron armar
+    local function pieces() return __pieces end     -- las del juego, si se pudieron armar
     local function arm_name(ty)
         local ok, s = pcall(function() return single("gamemastering.ItemManager"):call("getWeaponName", ty, 0) end)
         s = ok and s and tostring(s) or ""
@@ -4122,7 +4122,7 @@ C.bag_setup = function()
         box(x, y, w, S, hud.tone(q and 0x1E1E1E or 0x141414, a * 0.8), hud.tone(here and 0xF4F4F4 or GRAY, a * (here and 1 or q and 0.65 or 0.4)))
         if here then for i = 0, 5 do draw.filled_rect(x + 2, y + 6 + i * (S - 12) / 6, w - 4, (S - 12) / 6, hud.tone(0xD4DCDC, a * (0.62 - i * 0.07))) end end
         if not q then hud.mark("X", x + 15, y + 6, hud.tone(0x9CA89C, a * 0.45), 62, 1.42) return end
-        if __dibujo and __dibujo.icons == false then
+        if __draw and __draw.icons == false then
             for i, s in ipairs(wrap(q.s, 15, w - 12)) do if i <= 3 then hud.words(s, x + w / 2, y + 10 + i * 17, hud.WHITE, a, 15, true) end end
         else draw.icon(q.arm and 2 or 1, q.id, x + 3, y + 3, w - 6, S - 6, hud.tone(0xFFFFFF, a)) end
         if q.pad or q.ty and q.ty == gun.ty then
@@ -4398,9 +4398,9 @@ if __session then
     try("session", __session.start, C, { try = try, alive = alive, single = single, each = each, addr = addr, obj = obj, let_go = let_go,
         busy = function() return C.p1 ~= nil and busy() end, coming = function() return spawn.stage == "wait" end })
 end
--- El personaje jugable (jugador.lua): lo que necesita de aca.
-if __jugador then
-    try("playable", __jugador, C, { try = try, comp = comp, addr = addr, single = single, each = each, alive = alive, obj = obj, B = B, WT = WT, codes = PLAYER, names = NAMES, arsenal = arsenal, moves = moves,
+-- El personaje jugable (playable.lua): lo que necesita de aca.
+if __playable then
+    try("playable", __playable, C, { try = try, comp = comp, addr = addr, single = single, each = each, alive = alive, obj = obj, B = B, WT = WT, codes = PLAYER, names = NAMES, arsenal = arsenal, moves = moves,
         free_part = free_part, wounds = wounds, grabbed = grabbed, hit = life.on_hit, busy = busy, side = side_of_p1, gun = function() return gun end,
         settle = function() spawn.stage, C.armed = "ready", true end, let_go = let_go })
 end
@@ -4416,7 +4416,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
             if R then R.lost() end
             C.forget()
         end
-        if ready == 12 then __partida() __dibujo.play = true end
+        if ready == 12 then __in_game() __draw.play = true end
     end
     if C.n % 30 == 0 and ready > 0 then try("controllers", find_pad) end
     try("session", __session.step, ready >= 16 and C.p1 ~= nil)
@@ -4464,13 +4464,13 @@ end)
 re.on_frame(function()
     if C.n == 1 then log.info("@" .. C.T("Mod ready. Load your save.", "Mod listo. Cargá tu partida.")) end
     if C.n % 1800 == 0 and C.n > 0 then
-        local h, m, k, a, x = __estado()
+        local h, m, k, a, x = __stats()
         local now = os.clock()
         local fps = C.beat and 1800 / max(0.001, now - C.beat) or 0
         C.beat = now
         log.info(string.format("pulse: frame %d, %.0f per second, co-op %.2f ms (max %.1f), hooks %d, waits %d, memory %d KB", C.n, fps, a, x, h, m, k))
     end
-    if __piezas then try("pieces", __piezas.step, cam.on == true and C.p2 ~= nil and not C.menu) end
+    if __pieces then try("pieces", __pieces.step, cam.on == true and C.p2 ~= nil and not C.menu) end
     if C.board then try("co-op menu", C.board.draw) end
     if not cam.on then return end
     if not cam.since or C.n - cam.since < 12 then return end   -- al dividir, el dibujo tarda unos cuadros en acomodarse a las mitades

@@ -1,6 +1,6 @@
-/* Hooks manejados desde Lua, con el mismo trato que REFramework: pre recibe los argumentos y puede
- * cambiarlos o cancelar la funcion; post recibe el resultado y puede cambiarlo.
- * El codigo del juego lo modifica el payload; aca solo se anota el pedido. */
+/* Hooks driven from Lua, with REFramework semantics: pre receives the arguments and may change
+ * them or skip the function; post receives the result and may change it.
+ * The payload patches the game's code; this side only files the request. */
 #include "hook.h"
 #include <setjmp.h>
 #include <stdlib.h>
@@ -18,7 +18,7 @@ static volatile uint64_t owner;
 static int depth;
 extern jmp_buf *rt_out;
 
-/* Lo que guarda la entrada comun, en este orden exacto. */
+/* What the common entry stub saves, in this exact order. */
 typedef struct {
     uint64_t in[6]; HookSlot *slot; uint64_t rax;
     __attribute__((aligned(16))) uint8_t xmm[8][16];     /* 0x40 */
@@ -43,7 +43,7 @@ bool lua_enter(void) {
 void lua_leave(void) { if (!--depth) __atomic_store_n(&owner, 0, __ATOMIC_RELEASE); }
 
 static bool is_float(uint32_t ty) { const char *n = T->full[ty]; return !strcmp(n, "System.Single") || !strcmp(n, "System.Double"); }
-/* Donde esta cada argumento, en el orden en que los ve el script: [resultado], contexto, objeto, parametros. */
+/* Where each argument lives, in the order the script sees them: [result], context, object, params. */
 static int layout(Frame *f, uint8_t **at, int max) {
     uint32_t m = f->slot->method[0], np = tdb_method_nparams(T, m), ni = 0, nf = 0, ns = 0;
     int n = 0;
@@ -56,7 +56,7 @@ static int layout(Frame *f, uint8_t **at, int max) {
     }
     return n;
 }
-/* Direccion compartida entre clases: solo interesa si el objeto es de la clase pedida. */
+/* Address shared between classes: only relevant when the object is of the requested class. */
 static bool wanted(const Frame *f, uint32_t k) {
     const HookSlot *s = f->slot; uint32_t m = s->method[k];
     if (s->shared < 2) return true;
@@ -64,7 +64,7 @@ static bool wanted(const Frame *f, uint32_t k) {
     uint32_t ty = game_type_of(f->in[game_returns_memory(tdb_method_return(T, m)) ? 2 : 1]);
     return ty && tdb_is_a(T, ty, tdb_method_declaring(T, m));
 }
-static bool push_fn(lua_State *L, uint32_t id, const char *which) {      /* deja la funcion, o nada */
+static bool push_fn(lua_State *L, uint32_t id, const char *which) {      /* pushes the function, or nothing */
     lua_getfield(L, LUA_REGISTRYINDEX, "recore.hooks");
     lua_rawgeti(L, -1, id);
     if (lua_istable(L, -1)) lua_getfield(L, -1, which); else lua_pushnil(L);
@@ -82,7 +82,7 @@ static void body(Frame *f, bool post) {
     void *old_ctx = game_context(NULL); uint32_t old_hook = A->last_hook;
     A->last_hook = s->method[0];
     game_context((void *)(uintptr_t)f->in[game_returns_memory(tdb_method_return(T, s->method[0])) ? 1 : 0]);
-    lua_getfield(L, LUA_REGISTRYINDEX, "recore.storage");               /* por si es un hook dentro de otro */
+    lua_getfield(L, LUA_REGISTRYINDEX, "recore.storage");               /* in case this is a hook inside another */
     int saved = lua_gettop(L);
     if (!post) {
         lua_newtable(L); f->ref = luaL_ref(L, LUA_REGISTRYINDEX);
@@ -98,13 +98,13 @@ static void body(Frame *f, bool post) {
             else if (lua_isinteger(L, -1) && lua_tointeger(L, -1) == 1) f->skip = 1;
             lua_pop(L, 1);
         }
-        for (int i = 0; i < n; i++) {                                    /* lo que el script haya cambiado */
+        for (int i = 0; i < n; i++) {                                    /* whatever the script changed */
             lua_rawgeti(L, args, i + 1);
             if (!lua_isnil(L, -1)) { uint64_t v = recore_to_addr(L, -1); memcpy(at[i], &v, 8); }
             lua_pop(L, 1);
         }
-        /* En PC, REFramework deja una direccion en rax al cancelar: una funcion que contesta si o no
-         * termina contestando "si", y el mod cuenta con eso (por ejemplo al levantar objetos). */
+        /* On PC, REFramework leaves an address in rax when a call is skipped, so a yes/no function ends up
+         * answering "yes", and the mod relies on it (when picking up items, for instance). */
         if (f->skip && !strcmp(T->full[tdb_method_return(T, s->method[0])], "System.Boolean")) f->r_rax = 1;
     } else {
         set_storage(L, f->ref);
@@ -138,8 +138,8 @@ static bool run(Frame *f, bool post) {
     lua_leave();
     return true;
 }
-/* 0 = seguir directo a la original, 1 = llamarla y despues post, 2 = no llamarla.
- * pad[0] de la casilla: la funcion corre como el jugador 2 si el objeto es suyo (ctx.c). */
+/* 0 = go straight to the original, 1 = call it and then post, 2 = skip it.
+ * pad[0] of the slot: the function runs as player 2 if the object is theirs (ctx.c). */
 __attribute__((used)) static uint32_t hook_enter(Frame *f) {
     f->ref = 0; f->skip = 0; f->r_rax = f->r_rdx = 0; memset(f->r_xmm, 0, sizeof f->r_xmm);
     __atomic_add_fetch(&f->slot->calls, 1, __ATOMIC_RELAXED);
@@ -160,7 +160,7 @@ __attribute__((used)) static void hook_leave(Frame *f) {
     if (f->pad2[0]) ctx_leave();
 }
 
-/* r11 = casilla del hook. La original se llama con una copia de los argumentos que van por pila. */
+/* r11 = hook slot. The original is called with a copy of the stack arguments. */
 __attribute__((naked)) static void entry(void) {
     __asm__(
         "pushq %rbp\n movq %rsp,%rbp\n subq $0x120,%rsp\n"
@@ -200,8 +200,8 @@ static bool add(void *c, uint32_t m, int id) {
     __atomic_store_n(&A->hooks, n + 1, __ATOMIC_RELEASE);
     return true;
 }
-/* El compilador junta funciones iguales en una sola direccion. Antes de tocar una hay que saber
- * cuantas la usan: con varias se filtra por clase, y una vacia que usan miles se deja en paz. */
+/* The compiler folds identical functions into one address. Before touching one, find out how many
+ * share it: a few are filtered by class; an empty one used by thousands is left alone. */
 void hooks_commit(void) {
     enum { N = 2048, MANY = 2000 };
     static uint16_t h[N]; static uint32_t from;
@@ -215,7 +215,7 @@ void hooks_commit(void) {
         if (!fn) continue;
         for (uint32_t k = SPOT(fn); h[k]; k = (k + 1) % N) if (slots[h[k] - 1].fn == fn) { slots[h[k] - 1].shared++; break; }
     }
-    /* las entradas de contexto (ctx.c) no filtran por clase: solo sirven para una funcion que no comparte nadie */
+    /* context entries (ctx.c) do not filter by class: they only suit a function nobody else shares */
     for (; from < n; from++) __atomic_store_n(&slots[from].state, slots[from].shared > (slots[from].entry == (uintptr_t)entry ? MANY : 1) ? H_REJECTED : H_ASKED, __ATOMIC_RELEASE);
 }
 void hooks_init(Arena *a, ReBackend *b, const Tdb *t) {
@@ -226,7 +226,7 @@ void hooks_init(Arena *a, ReBackend *b, const Tdb *t) {
 }
 void hooks_core(ReCore *c) { core = c; }
 
-/* ---- momentos del cuadro: la tabla del motor guarda un puntero a cada uno */
+/* ---- frame stages: the engine's table keeps a pointer to each */
 enum { G_APP = 0x95809e0, TABLE = 0x6F8, STEP = 0xD0, ENTRIES = 1024, NEV = 6 };
 static const char *const EV[NEV] = {"UpdateBehavior", "UpdateMotion", "UpdateConstraintsBegin", "LateUpdateBehavior", "BeginRendering", "EndRendering"};
 static void (**slot_fn[NEV])(void *), (*orig[NEV])(void *);
@@ -267,7 +267,7 @@ bool entries_install(void (*on_end)(void)) {
         uint8_t *e = app + TABLE + k * STEP; const char *name; uint64_t f;
         memcpy(&name, e + 0x18, 8); memcpy(&f, e + 8, 8);
         uint64_t off = (uint64_t)(uintptr_t)name - A->base;
-        if (off < 0x5e40000 || off > 0x6b5c000 || f < A->base || f - A->base > 0x5e40000) continue;   /* nombre en constantes, funcion en codigo */
+        if (off < 0x5e40000 || off > 0x6b5c000 || f < A->base || f - A->base > 0x5e40000) continue;   /* name in the constants, function in the code */
         for (int i = 0; i < NEV; i++) if (!orig[i] && !strcmp(name, EV[i])) { slot_fn[i] = (void (**)(void *))(void *)(e + 8); orig[i] = *slot_fn[i]; found++; }
     }
     if (found != NEV) { memset(orig, 0, sizeof orig); return false; }

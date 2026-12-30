@@ -1,8 +1,8 @@
 -- Piezas originales del juego para la mitad del jugador 2: casilleros, pulso, descripcion, cruceta de accesos rapidos, contador
 -- de balas y cartel de objeto. De cada una se arma otra interfaz igual (mismo recurso) en la salida 2 y se la maneja por los
--- nombres de sus partes y de sus estados, como hace el juego con la del jugador 1. Si alguna no esta, dibuja coop3.lua.
+-- nombres de sus partes y de sus estados, como hace el juego con la del jugador 1. Si alguna no esta, dibuja coop.lua.
 local P = { on = true, bad = {}, h = {}, n = 0, told = 0 }
-__piezas = P
+__pieces = P
 local GUI, N = "via.gui.GUI", "offline.gui."
 local SRC = {
     slots = { ty = "EsInventorySlotBehavior", need = "main/c_position_move/mode/c_list/c_slot_item00/c_item/icon_item" },
@@ -15,7 +15,7 @@ local SRC = {
 }
 local ORDER = { "ammo", "card", "quick", "slots", "vital", "caption", "guide" }
 P.ORDER = ORDER
-local FITTED, FIT, SAFE, ANCHORS = 0x80, 0x90, 0x130, 0x1D0             -- via.gui.GUI, igual que en coop3.lua
+local FITTED, FIT, SAFE, ANCHORS = 0x80, 0x90, 0x130, 0x1D0             -- via.gui.GUI, igual que en coop.lua
 local NODE_ALL, NODE_DIRTY, CHILD, NEXT = 0x4C, 0x4E, 0x118, 0x38
 local function say(s) if P.told < 700 then P.told = P.told + 1 log.info("[pieces] " .. s) end end
 local function comp(go, t) return go and go:call("getComponent(System.Type)", sdk.typeof(t)) end

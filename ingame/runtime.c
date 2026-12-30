@@ -1,5 +1,5 @@
-/* Lo minimo de C que necesita el nucleo dentro del juego: memoria propia, textos y
- * saltos. Ninguna funcion de archivos existe aca: siempre fallan. */
+/* The minimum C runtime the core needs inside the game: own heap, strings and
+ * jumps. File functions do not exist here: they always fail. */
 #include <stddef.h>
 #include <stdint.h>
 #include "arena.h"
@@ -7,11 +7,11 @@
 static uint8_t *cur, *lim;
 static struct Free { struct Free *next; } *bins[256];
 static Arena *ar;
-typedef struct { uint64_t cap, bin; } Head;             /* 16 bytes, mantiene la alineacion */
+typedef struct { uint64_t cap, bin; } Head;             /* 16 bytes, keeps alignment */
 
 void rt_init(Arena *a) { ar = a; cur = (uint8_t *)a + A_HEAP; lim = (uint8_t *)a + a->size; }
 
-/* Hasta 1 KB en pasos de 16; mas arriba, cuatro tamanos por potencia de dos. */
+/* Up to 1 KB in steps of 16; above that, four sizes per power of two. */
 static unsigned bin_of(size_t n, size_t *cap) {
     if (n <= 1024) { unsigned b = n ? (unsigned)((n + 15) >> 4) : 1; *cap = (size_t)b << 4; return b; }
     unsigned p = 63 - (unsigned)__builtin_clzll(n - 1);
@@ -55,7 +55,7 @@ void *realloc(void *p, size_t n) {
     if (n <= h->cap && n * 4 >= h->cap) return p;
     void *q = malloc(n);
     if (q) { memcpy(q, p, h->cap < n ? h->cap : n); free(p); }
-    else if (n <= h->cap) return p;                      /* achicar no puede fallar */
+    else if (n <= h->cap) return p;                      /* shrinking cannot fail */
     return q;
 }
 int memcmp(const void *a, const void *b, size_t n) { const uint8_t *x = a, *y = b; for (; n--; x++, y++) if (*x != *y) return *x - *y; return 0; }
@@ -94,7 +94,7 @@ void rt_fatal(const char *m);
 _Noreturn void abort(void) { rt_fatal("abort"); __builtin_unreachable(); }
 _Noreturn void exit(int c) { (void)c; rt_fatal("exit"); __builtin_unreachable(); }
 
-/* Archivos, sistema y calendario: no disponibles adentro del juego. */
+/* Files, system and locale: unavailable inside the game. */
 static int err;
 int *__error(void) { return &err; }
 int __isthreaded = 1;
@@ -102,15 +102,15 @@ void *__stdinp, *__stdoutp, *__stderrp;
 #define NO(type, name, val) type name() { return val; }
 #pragma clang diagnostic ignored "-Wdeprecated-non-prototype"
 #pragma clang diagnostic ignored "-Wincompatible-library-redeclaration"
-/* Lua solo usa el primer campo: el punto decimal. */
+/* Lua only uses the first field: the decimal point. */
 void *localeconv(void) { static const char *c[16]; c[0] = "."; return c; }
 NO(void *, fopen, 0) NO(void *, freopen, 0) NO(void *, tmpfile, 0) NO(int, fclose, -1) NO(int, feof, 1) NO(int, ferror, 1)
 NO(int, fflush, 0) NO(void *, fgets, 0) NO(int, fprintf, 0) NO(int, fputc, -1) NO(int, fputs, -1) NO(size_t, fread, 0) NO(size_t, fwrite, 0)
 NO(int, fseek, -1) NO(long, ftell, -1) NO(int, getc, -1) NO(int, ungetc, -1) NO(int, __srget, -1) NO(int, setvbuf, -1)
 NO(void *, getenv, 0) NO(int, remove, -1) NO(int, rename, -1) NO(int, system, -1) NO(void *, tmpnam, 0) NO(void *, setlocale, 0)
-/* Calendario propio (hora UTC). */
+/* Own calendar (UTC). */
 struct tm { int tm_sec, tm_min, tm_hour, tm_mday, tm_mon, tm_year, tm_wday, tm_yday, tm_isdst; long tm_gmtoff; char *tm_zone; };
-static long days(long y, int m, int d) {                 /* dias desde 1970; m: 1..12 */
+static long days(long y, int m, int d) {                 /* days since 1970; m: 1..12 */
     y -= m <= 2;
     long era = (y >= 0 ? y : y - 399) / 400, yoe = y - era * 400, doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
     return era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
@@ -161,6 +161,6 @@ size_t strftime(char *restrict o, size_t max, const char *restrict f, const stru
     return n;
 }
 void clearerr() {}
-long clock(void) { return 0; }                           /* os.clock se reemplaza en ingame.c */
+long clock(void) { return 0; }                           /* os.clock is replaced in ingame.c */
 double difftime(long a, long b) { return (double)(a - b); }
-char *strerror(int e) { (void)e; return (char *)"no disponible"; }
+char *strerror(int e) { (void)e; return (char *)"unavailable"; }

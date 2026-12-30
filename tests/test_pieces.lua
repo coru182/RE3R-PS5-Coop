@@ -80,8 +80,8 @@ sdk = { typeof = function(t) return t end, get_native_singleton = function() ret
     find_type_definition = function() return { get_method = function() return { call = function(_, _, name) local o = object(name) made[name] = o return o end } end } end,
     get_managed_singleton = function() return { call = function(_, f, o, id) o.pic = f .. id pics[#pics + 1] = id end } end }
 log = { info = function(s) lines[#lines + 1] = s end } Vector3f = { new = function(x, y, z) return { x = x, y = y, z = z } end }
-local _, e = pcall(dofile, "ingame/piezas.lua") if e then print(e) end
-local P = __piezas
+local _, e = pcall(dofile, "ingame/pieces.lua") if e then print(e) end
+local P = __pieces
 for _ = 1, 70 do P.step(true) end
 local A = made.re3coop_ps5_ammo
 check(A and A.g.sets.set_RenderOutputID == 2 and A.g.sets.set_Segment == 6 and A.drawn == false, "la copia va a la salida del jugador 2, en la misma capa, y espera escondida")

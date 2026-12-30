@@ -1,5 +1,5 @@
 -- The session of player 2: how it comes in and goes out, what stays in the saved games, the options and their menu.
--- coop3.lua hands over what this needs in __session.start(C, H). Before that, only the texts and the options are used.
+-- coop.lua hands over what this needs in __session.start(C, H). Before that, only the texts and the options are used.
 local S = { VERSION = "0.1.0 alpha", BUILD = 36 }
 __session = S
 local N = "offline."
@@ -345,7 +345,7 @@ function S.start(C, H)
         board.step(pads)
         C.off2 = board.holds(2)                     -- what player 2 presses is for the menu; for player 1, the game has to be told
         try("block", hold_back, board.holds(1))
-        if __dibujo then __dibujo.high = board.open and (C.view and board.open or 1) or nil end      -- that half goes over the interface of the game
+        if __draw then __draw.high = board.open and (C.view and board.open or 1) or nil end      -- that half goes over the interface of the game
         if not ready then s.seen = nil return end
         if not s.seen then                          -- a saved game has just loaded
             s.seen, s.tried = C.n, nil

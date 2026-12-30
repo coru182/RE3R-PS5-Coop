@@ -2,7 +2,7 @@
 -- todos sus movimientos. Esquiva, camina de costado, apunta, recarga y siente su retroceso. El juego supone que hay uno solo:
 -- lo que corre para el jugador 2 ve su propio control, su camara y sus cosas (ver ctx.c), y lo que le pediria a la camara, a la
 -- pantalla o al control del jugador 1 va a los suyos o no llega.
-function __jugador(C, H)
+function __playable(C, H)
     local X, N = __ctx, "offline."
     local floor, max, min, abs, sin, cos, sqrt, pi = math.floor, math.max, math.min, math.abs, math.sin, math.cos, math.sqrt, math.pi
     local try, comp, addr, single, each, alive, obj, B, WT = H.try, H.comp, H.addr, H.single, H.each, H.alive, H.obj, H.B, H.WT

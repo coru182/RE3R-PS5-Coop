@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* La 71 (RE4) guarda indices de 19 bits y las funciones como distancia de 32 bits. */
+/* v71 (RE4) uses 19-bit indices and stores functions as a 32-bit distance. */
 #define WIDE(t) ((t)->version >= 71)
 #define SZ_TYPE(v) ((v) >= 71 ? 0x48u : 0x50u)
 #define SZ_METHOD(v) ((v) >= 71 ? 12u : 16u)
@@ -57,13 +57,13 @@ uint32_t tdb_type_fields(const Tdb *t, uint32_t ty, uint32_t *count) {
     return span(r32(type_at(t, ty) + 0x2C), r32(timpl_at(t, ty) + 0x14), t->nfields, count);
 }
 
-/* ---------------------------------------------------------------- metodos */
+/* ---------------------------------------------------------------- methods */
 static const uint8_t *method_at(const Tdb *t, uint32_t m) { return t->methods + (size_t)(m < t->nmethods ? m : 0) * SZ_METHOD(t->version); }
 static const uint8_t *mimpl_at(const Tdb *t, uint32_t m) {
     uint32_t i = WIDE(t) ? r32(method_at(t, m) + 4) & WIDE_MASK : (uint32_t)(r64(method_at(t, m)) >> 18) & 0xFFFFF;
     return t->mimpl + (size_t)(i < t->nmimpl ? i : 0) * SZ_MIMPL;
 }
-/* {u16 cantidad, u16 invocador, u32 retorno, u32 parametros[]} */
+/* {u16 count, u16 invoker, u32 return, u32 params[]} */
 static const uint8_t *plist(const Tdb *t, uint32_t m, uint32_t *n) {
     const uint8_t *d = method_at(t, m);
     uint32_t off = WIDE(t) ? r32(d + 4) >> 19 << 13 | r32(d) >> 19 : (uint32_t)(r64(d) >> 38);
@@ -95,14 +95,14 @@ const void *tdb_method_function(const Tdb *t, uint32_t m) {
     if (WIDE(t)) { int32_t e = tdb_method_encoded(t, m); return e && t->fnbase ? (const void *)(uintptr_t)(t->fnbase + (int64_t)e) : NULL; }
     return (const void *)(uintptr_t)r64(method_at(t, m) + 8); }
 
-/* Metodo generico sin concretar: sus tipos se llaman "!0", "!!0"... */
+/* Open generic method: its types are named "!0", "!!0"... */
 static bool is_open_generic(const Tdb *t, uint32_t m) {
     if (strchr(tdb_type_name(t, tdb_method_return(t, m)), '!')) return true;
     for (uint32_t i = 0, n = tdb_method_nparams(t, m); i < n; i++)
         if (strchr(tdb_type_name(t, tdb_method_param_type(t, m, i)), '!')) return true;
     return false;
 }
-/* Compara "A, B)" con los parametros reales, sin mirar espacios. */
+/* Compares "A, B)" with the real parameters, ignoring spaces. */
 static bool same_params(const Tdb *t, uint32_t m, const char *want) {
     uint32_t n = tdb_method_nparams(t, m);
     for (uint32_t i = 0; i < n; i++) {
@@ -132,7 +132,7 @@ uint32_t tdb_find_method(const Tdb *t, uint32_t ty, const char *name) {
     return 0;
 }
 
-/* ----------------------------------------------------------------- campos */
+/* ----------------------------------------------------------------- fields */
 static const uint8_t *field_at(const Tdb *t, uint32_t f) { return t->fields + (size_t)(f < t->nfields ? f : 0) * SZ_FIELD; }
 static const uint8_t *fimpl_at(const Tdb *t, uint32_t f) {
     uint32_t i = WIDE(t) ? (uint32_t)(r64(field_at(t, f)) >> 19) & WIDE_MASK : (uint32_t)(r64(field_at(t, f)) >> 18) & 0xFFFFF;
@@ -149,7 +149,7 @@ const void *tdb_field_literal(const Tdb *t, uint32_t f) {
     if (WIDE(t)) i = r32(p + 4) >> 26 | (r32(p + 8) >> 28) << 6 | (uint32_t)(r64(field_at(t, f)) >> 57 & 0x3F) << 10;
     if (i >= t->ninit) return NULL;
     int32_t off = (int32_t)r32(t->init + 4ull * i);
-    return off >= 0 && off + 16ull <= t->bytesize ? t->bytes + off : NULL;      /* los textos constantes van aparte */
+    return off >= 0 && off + 16ull <= t->bytesize ? t->bytes + off : NULL;      /* string constants are stored elsewhere */
 }
 uint32_t tdb_find_field(const Tdb *t, uint32_t ty, const char *name) {
     for (int d = 0; ty && d < 256; d++, ty = tdb_type_parent(t, ty)) {
@@ -160,7 +160,7 @@ uint32_t tdb_find_field(const Tdb *t, uint32_t ty, const char *name) {
     return 0;
 }
 
-/* ---------------------------------------------------------------- nombres */
+/* ---------------------------------------------------------------- names */
 typedef struct { char *s; size_t n, cap; bool oom; } Buf;
 static void put(Buf *b, const char *s) {
     size_t l = strlen(s);
@@ -212,7 +212,7 @@ uint32_t tdb_find_type(const Tdb *t, const char *name) {
 
 const char *tdb_open(Tdb *t, const void *base, size_t avail) { return tdb_open_at(t, base, avail, (uintptr_t)base); }
 
-/* Las tablas son relativas en disco; se acepta tambien que el juego las haya hecho absolutas. */
+/* Tables are relative on disk; also accept the absolute form the game writes at startup. */
 static uint64_t rel(uint64_t p, uint64_t live) { return p >= live && p - live < (1u << 30) ? p - live : p; }
 
 uint64_t tdb_measure(const void *h, uint64_t live) {
@@ -236,10 +236,10 @@ uint64_t tdb_measure(const void *h, uint64_t live) {
 const char *tdb_open_at(Tdb *t, const void *base, size_t avail, uint64_t live) {
     const uint8_t *b = base;
     memset(t, 0, sizeof *t);
-    if (avail < 0x100 || memcmp(b, "TDB", 4)) return "no hay una TDB en esa direccion";
+    if (avail < 0x100 || memcmp(b, "TDB", 4)) return "no TDB at that address";
     t->base = b; t->avail = avail;
     t->version = r32(b + 4);
-    if (t->version < 69 || t->version > 71) return "version de TDB no soportada (se espera 69, 70 o 71)";
+    if (t->version < 69 || t->version > 71) return "unsupported TDB version (expected 69, 70 or 71)";
     t->ntypes = r32(b + 0x0C); t->nmethods = r32(b + 0x10); t->nfields = r32(b + 0x14);
     t->ntimpl = r32(b + 0x18); t->nfimpl = r32(b + 0x1C); t->nmimpl = r32(b + 0x20);
     t->nparams = r32(b + 0x30); t->strsize = r32(b + 0x50); t->bytesize = r32(b + 0x54);
@@ -253,13 +253,13 @@ const char *tdb_open_at(Tdb *t, const void *base, size_t avail, uint64_t live) {
         {&pool, s, t->strsize}, {&t->bytes, s + 8, t->bytesize}};
     for (size_t i = 0; i < sizeof tab / sizeof *tab; i++) {
         uint64_t p = rel(r64(b + tab[i].off), live);
-        if (p > avail || tab[i].size > avail - p || !tab[i].size) return "una tabla de la TDB cae fuera de rango";
+        if (p > avail || tab[i].size > avail - p || !tab[i].size) return "a TDB table is out of range";
         *tab[i].out = b + p;
     }
     t->strings = (const char *)pool;
     uint64_t ip = rel(r64(b + 0xB8), live); t->ninit = r32(b + (WIDE(t) ? 0x38 : 0x40));
     if (ip && ip < avail && 4ull * t->ninit <= avail - ip) t->init = b + ip; else t->ninit = 0;
-    if (t->strings[t->strsize - 1]) return "la tabla de textos no termina en cero";
+    if (t->strings[t->strsize - 1]) return "the string table is not zero terminated";
     t->strmask = 1;
     while (t->strmask < t->strsize) t->strmask <<= 1;
     t->strmask--;
@@ -269,14 +269,14 @@ const char *tdb_open_at(Tdb *t, const void *base, size_t avail, uint64_t live) {
     t->hashmask = cap - 1;
     t->hash = calloc(cap, sizeof *t->hash);
     t->full = calloc(t->ntypes, sizeof *t->full);
-    if (!t->hash || !t->full) { tdb_close(t); return "sin memoria"; }
+    if (!t->hash || !t->full) { tdb_close(t); return "out of memory"; }
     Buf nb = {0};
     for (uint32_t i = 0; i < t->ntypes; i++) {
         nb.n = 0;
         put(&nb, "");
         if (i && !nb.oom) build_name(t, i, &nb, 0);
         t->full[i] = nb.oom ? NULL : malloc(nb.n + 1);
-        if (!t->full[i]) { free(nb.s); tdb_close(t); return "sin memoria para los nombres"; }
+        if (!t->full[i]) { free(nb.s); tdb_close(t); return "out of memory for names"; }
         memcpy(t->full[i], nb.s, nb.n + 1);
         if (!nb.n) continue;
         uint32_t h = hash_str(nb.s) & t->hashmask;
@@ -284,7 +284,7 @@ const char *tdb_open_at(Tdb *t, const void *base, size_t avail, uint64_t live) {
         if (!t->hash[h]) t->hash[h] = i;
     }
     free(nb.s);
-    if (!tdb_find_type(t, "System.Object")) { tdb_close(t); return "los nombres de la TDB no se leen bien"; }
+    if (!tdb_find_type(t, "System.Object")) { tdb_close(t); return "TDB names cannot be read"; }
     return NULL;
 }
 void tdb_close(Tdb *t) {

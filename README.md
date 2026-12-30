@@ -113,7 +113,7 @@ Player 2 is one of the game's companions, driven by the mod. It walks, fights an
 
 ## Settings
 
-Everything is in the options menu, and is kept in `/data/re3core/datos/coop_settings.json`:
+Everything is in the options menu, and is kept in `/data/re3core/data/coop_settings.json`:
 
 | In the menu | Key | Values |
 |---|---|---|
@@ -170,8 +170,8 @@ Tested on a PS5 Pro, mostly on the opening section of the game.
 | Path | Contents |
 |---|---|
 | `core/` | Type database reader and the REFramework-compatible Lua API |
-| `ingame/` | Code that runs inside the game. `coop3.lua` is the co-op itself, `session.lua` joining, leaving and the options, `menu.lua` their menu |
-| `payload/` | PS5 programs: the loader (`lua3.c`) and two diagnostic tools |
+| `ingame/` | Code that runs inside the game. `coop.lua` is the co-op itself, `session.lua` joining, leaving and the options, `menu.lua` their menu |
+| `payload/` | PS5 programs: the loader (`loader.c`) and two diagnostic tools |
 | `host/` | Runs a Lua script against the type database on a PC |
 | `tests/` | Tests and simulated game |
 | `third_party/lua/` | Lua 5.4.7 |

@@ -2,7 +2,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include "viva.h"
+#include "platform.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,13 +14,13 @@
 #include <ps5/kernel.h>
 #include <ps5/mdbg.h>
 
-/* En 14.23 el identificador empieza en 0x10 (visto en consola). */
+/* On 14.23 the title id starts at 0x10 (observed on console). */
 typedef struct { uint32_t app_id, u1[2], app_type; char title_id[10]; char u2[0x40]; } AppInfo;
 _Static_assert(offsetof(AppInfo, title_id) == 0x10, "AppInfo");
 int sceKernelGetAppInfo(pid_t pid, AppInfo *info);
 typedef struct { char head[45]; char message[3075]; } Note;
 int sceKernelSendNotificationRequest(int dev, Note *n, size_t size, int block);
-/* Estan en el SDK pero no en su cabecera publica. */
+/* In the SDK, but not in its public header. */
 extern unsigned long KERNEL_ADDRESS_DMAP_BASE;
 int kernel_proc_getpaddr(int pid, unsigned long vaddr, unsigned long *paddr, unsigned long *plen);
 
@@ -29,7 +29,7 @@ static void *query(int what, int arg, size_t *n) {
     for (int t = 0; t < 4; t++) {
         size_t sz = 0;
         if (sysctl(mib, 4, NULL, &sz, NULL, 0)) return NULL;
-        sz += sz / 4 + 65536;                             /* la lista puede crecer entre las dos consultas */
+        sz += sz / 4 + 65536;                             /* the list may grow between the two queries */
         void *b = malloc(sz);
         if (!b) return NULL;
         if (!sysctl(mib, 4, b, &sz, NULL, 0)) { *n = sz; return b; }
@@ -57,7 +57,7 @@ int plat_games(Proc *out, int max) {
             if (e) memset(&a, 0, sizeof a);
             a.title_id[9] = 0;
             for (char *c = a.title_id; *c; c++) if (*c < 33 || *c > 126) { *c = 0; break; }
-            /* Los programas del sistema llevan NPXS. Todo lo demas se revisa; la TDB dice si es el juego. */
+            /* System apps use NPXS. Everything else is checked; the TDB tells whether it is RE3. */
             bool app = a.title_id[0] && strncmp(a.title_id, "NPXS", 4), boot = strcasestr(k->ki_comm, "eboot") != NULL;
             bool dup = false;
             for (int i = 0; i < n; i++) dup |= out[i].pid == k->ki_pid;
@@ -90,7 +90,7 @@ int plat_regions(int pid, Region *out, int max) {
     return n;
 }
 
-/* mdbg puede devolver exito sin haber leido: se marca el final y se comprueba que haya cambiado. */
+/* mdbg may report success without reading anything: mark the tail and check that it changed. */
 static bool by_mdbg(int pid, uint64_t addr, uint8_t *b, size_t n) {
     size_t k = n < 16 ? n : 16;
     for (int t = 0; t < 2; t++) {
@@ -101,7 +101,7 @@ static bool by_mdbg(int pid, uint64_t addr, uint8_t *b, size_t n) {
     }
     return false;
 }
-/* Segundo camino: ubicar la pagina en memoria fisica y leerla desde el kernel. */
+/* Second path: locate the page in physical memory and read it from the kernel. */
 static bool by_kernel(int pid, uint64_t addr, uint8_t *b, size_t n) {
     for (size_t i = 0; i < n; ) {
         unsigned long pa, len;
@@ -114,15 +114,15 @@ static bool by_kernel(int pid, uint64_t addr, uint8_t *b, size_t n) {
     }
     return true;
 }
-static int way;                                           /* 0 sin decidir, 1 mdbg, 2 kernel */
+static int way;                                           /* 0 undecided, 1 mdbg, 2 kernel */
 bool plat_read(int pid, uint64_t addr, void *buf, size_t n) {
     if (way != 2 && by_mdbg(pid, addr, buf, n)) { way = 1; return true; }
-    if (way == 1) return false;                           /* mdbg anda: la direccion no es valida */
+    if (way == 1) return false;                           /* mdbg works: the address is not valid */
     if (!by_kernel(pid, addr, buf, n)) return false;
     way = 2;
     return true;
 }
-/* Como mdbg_copyin del SDK, pero comprobando cuantos bytes se escribieron de verdad. */
+/* Like the SDK's mdbg_copyin, but checking how many bytes were actually written. */
 #ifndef SYS_mdbg_call
 #define SYS_mdbg_call 573
 #endif
@@ -148,10 +148,10 @@ static int mdbg_put(int pid, uint64_t addr, const void *buf, size_t n) {
         }
         a.src += r.len; a.dst += r.len; a.len -= r.len;
     }
-    if (kernel_set_ucred_authid(me, auth) || kernel_set_ucred_caps(me, caps)) say("  warning: could not give back the payload's permissions");
+    if (kernel_set_ucred_authid(me, auth) || kernel_set_ucred_caps(me, caps)) say("  warning: could not restore the payload's credentials");
     return err;
 }
-/* No cruza de pagina: el que llama solo escribe tramos cortos y alineados. */
+/* Never crosses a page: callers only write short, aligned pieces. */
 static int phys_put(int pid, uint64_t addr, const void *buf, size_t n) {
     unsigned long pa, len;
     if ((addr & 4095) + n > 4096) return -110;
@@ -165,7 +165,7 @@ int plat_write(int how, int pid, uint64_t addr, const void *buf, size_t n) {
     if (old < 0) return -120;
     if (kernel_set_vmem_protection(pid, (intptr_t)addr, n, old | 3)) return -121;
     int e = mdbg_put(pid, addr, buf, n);
-    if (kernel_set_vmem_protection(pid, (intptr_t)addr, n, old)) say("  warning: could not give back the permissions of the area");
+    if (kernel_set_vmem_protection(pid, (intptr_t)addr, n, old)) say("  warning: could not restore the region's protection");
     return e;
 }
 uint64_t plat_sym(int pid, const char *name) {
@@ -188,11 +188,11 @@ uint64_t plat_sym(int pid, const char *name) {
 int plat_exec(int pid, uint64_t addr, size_t n) {
     if (kernel_set_vmem_protection(pid, (intptr_t)addr, n, 7)) return -1;
     int p = plat_protection(pid, addr), q = plat_protection(pid, addr + n - 1);
-    say("  permissions of the new memory: %d and %d", p, q);
+    say("  protection of the new memory: %d and %d", p, q);
     return p == 7 && q == 7 ? 0 : -2;
 }
 bool plat_peek(int pid, uint64_t addr, void *buf, size_t n) { return by_kernel(pid, addr, buf, n); }
-/* Ubica la pagina una sola vez y la copia de a 4 KB: buscarla es lo que mas tarda. */
+/* Finds the page once and copies it in 4 KB pieces: looking it up is what takes the longest. */
 size_t plat_peek_run(int pid, uint64_t addr, void *buf, size_t n) {
     unsigned long pa, len;
     size_t i = 0;
@@ -203,9 +203,9 @@ size_t plat_peek_run(int pid, uint64_t addr, void *buf, size_t n) {
         if (kernel_copyout((intptr_t)(KERNEL_ADDRESS_DMAP_BASE + pa + i), (uint8_t *)buf + i, n - i < 4096 ? n - i : 4096)) break;
     return i < n ? i : n;
 }
-const char *plat_reader(void) { return way == 1 ? "mdbg" : way == 2 ? "kernel" : "ninguna"; }
+const char *plat_reader(void) { return way == 1 ? "mdbg" : way == 2 ? "kernel" : "none"; }
 int plat_protection(int pid, uint64_t addr) { return kernel_get_vmem_protection(pid, (intptr_t)addr, 1); }
-/* Lo que ve el juego como /app0 esta en /mnt/sandbox/<titulo>_NNN/app0. */
+/* What the game sees as /app0 is in /mnt/sandbox/<title>_NNN/app0. */
 long long plat_exe_file(const char *title, void *head, size_t n) {
     DIR *d = opendir("/mnt/sandbox");
     long long size = -1;
@@ -231,7 +231,7 @@ void plat_notify(const char *m) {
     snprintf(n.message, sizeof n.message, "%s", m);
     sceKernelSendNotificationRequest(0, &n, sizeof n, 0);
 }
-#ifndef DIR_CONSOLA
-#define DIR_CONSOLA "/data/re3core"
+#ifndef CONSOLE_DIR
+#define CONSOLE_DIR "/data/re3core"
 #endif
-const char *plat_dir(void) { return DIR_CONSOLA; }
+const char *plat_dir(void) { return CONSOLE_DIR; }

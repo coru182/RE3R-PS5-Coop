@@ -1,9 +1,9 @@
-/* Lista tipos, metodos y campos de una foto de la consola.  uso: tdblista foto > salida */
+/* Lists every type, method and field of a console snapshot.  usage: re3list tdb_live.bin > listing.txt */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "tdb.h"
-#include "viva.h"
+#include "platform.h"
 int main(int c, char **v) {
     FILE *f = c > 1 ? fopen(v[1], "rb") : NULL; VivaHeader h; Tdb t;
     if (!f || fread(&h, sizeof h, 1, f) != 1 || h.size > 1u << 30) return 2;
