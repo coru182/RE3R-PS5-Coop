@@ -142,6 +142,8 @@ Every run writes a log to `/data/re3core/re3coop.txt`. Start there.
 | *Turn ray tracing off in Options, Graphics* | The mod could not turn it off by itself. Do it in the game's options |
 | *the game crashed* | Open an issue and attach the log |
 
+If player 2 gets stuck or stops moving, for example after a cutscene, leave and join again. They come back as a new character next to player 1, unless the story has its own companion there: then the mod takes over that same one.
+
 If the console hangs, do not repeat the same steps: restart it, and open an issue with the log.
 
 ## Status
