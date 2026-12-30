@@ -35,7 +35,7 @@ Raccoon City es más fácil con compañía. El jugador 1 juega la campaña de si
 4. Esperá el aviso "Mod listo" y cargá una partida con el control del jugador 1. El otro es el del jugador 2.
 5. El jugador 2 entra manteniendo el **panel táctil** y apretando **Options** en el segundo control.
 
-Los pasos 2 a 5 se repiten cada vez que abrís el juego. Con el trazado de rayos prendido no se puede dividir la pantalla: el mod lo apaga mientras juega el jugador 2 y después lo vuelve a prender.
+Los pasos 2 a 5 se repiten cada vez que abrís el juego. Con el trazado de rayos prendido no se puede dividir la pantalla: el mod lo apaga mientras juega el jugador 2 y después lo vuelve a prender. Si cerrás el juego sin que haya salido el jugador 2, revisá esa opción la próxima vez: puede haber quedado apagada.
 
 ## Controles
 
