@@ -99,7 +99,7 @@ local x, y = where(A.g, 1920, 1080, 8) check(math.abs(x - 960) < 0.1 and math.ab
 P.step(true) P.step(true) check(A.drawn == false, "si nadie lo pide, se esconde")
 local gun, herb = { arm = 1, ty = 21, id = 21, key = "a21", n = 30, full = true, wide = true, pad = 4 }, { heal = 2, id = 2, n = 1, hide = true }
 for i = 0, 19 do local s = made.re3coop_ps5_slots.g.view.kids.main.kids.c_position_move.kids.mode.kids.c_list s.p = { x = 732, y = 168 } s = s.kids[string.format("c_slot_item%02d", i)] s.p = { x = 60 + i % 4 * 112, y = 60 + i // 4 * 112 } end   -- como en el juego: contados desde la lista
-local view = { list = { [0] = gun, [1] = "tapado", [2] = herb }, total = 12, cursor = 2, gun = 21, fits = {} }
+local view = { list = { [0] = gun, [1] = "covered", [2] = herb }, total = 12, cursor = 2, gun = 21, fits = {} }
 P.step(true) check(P.slots(view) == true, "los casilleros se arman")
 local G = made.re3coop_ps5_slots.g local mode = G.view.kids.main.kids.c_position_move.kids.mode local L = mode.kids.c_list.kids
 local a, b, c, d = L.c_slot_item00, L.c_slot_item01, L.c_slot_item02, L.c_slot_item03

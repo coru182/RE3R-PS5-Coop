@@ -164,7 +164,7 @@ local function find_sheet()
         local h = t and t:call("get_UVSequence")
         if h then
             local z = t:call("get_Size")
-            return h, string.format("cartel de objeto, medida %s x %s", tostring(z and z:get_field("w")), tostring(z and z:get_field("h")))
+            return h, string.format("item sign, size %s x %s", tostring(z and z:get_field("w")), tostring(z and z:get_field("h")))
         end
     end
     local g = master()
@@ -174,10 +174,10 @@ local function sheet(o)                                  -- se pone antes de col
     local ok, h, from = pcall(find_sheet)
     if not ok or not h then
         UI.icons, UI.again = false, UI.now + 300         -- mientras tanto van los nombres
-        if not UI.nosheet then UI.nosheet = true log.info("[dibujo] sin lamina de iconos: " .. tostring(ok and "no esta" or h)) end
+        if not UI.nosheet then UI.nosheet = true log.info("[drawing] no icon sheet: " .. tostring(ok and "is missing" or h)) end
         return false
     end
-    if not UI.sheet then UI.sheet = from log.info("[dibujo] lamina de iconos: " .. from) end
+    if not UI.sheet then UI.sheet = from log.info("[drawing] icon sheet: " .. from) end
     M("via.gui.Texture", "set_AssetType"):call(o, 0)
     M("via.gui.Texture", "set_UVSequence"):call(o, h)
     return true
@@ -196,7 +196,7 @@ local function make(host, k)
     if flags & 0x40 ~= 0 then o:write_dword(0x50, flags & ~0x40) end
     if not UI.named then
         UI.named = true
-        log.info(string.format("[dibujo] nombre inicial %x, marcas %x; ahora '%s'", was, flags, tostring(o:call("get_Name"))))
+        log.info(string.format("[drawing] initial name %x, marks %x; now '%s'", was, flags, tostring(o:call("get_Name"))))
     end
     local ok = host.view:call("addChild", o)
     if ok ~= true then
@@ -205,10 +205,10 @@ local function make(host, k)
         local dup = first and first.o:call("duplicate", k .. host.made .. "_ps5")
         if not UI.diag then
             UI.diag = true
-            log.info(string.format("[dibujo] addChild dio %s (%s %d, nombre inicial %x, marcas %x); clon %s", tostring(ok), t, host.made, was, flags, tostring(dup)))
+            log.info(string.format("[drawing] addChild gave %s (%s %d, initial name %x, marks %x); clone %s", tostring(ok), t, host.made, was, flags, tostring(dup)))
             local c, i = host.view:call("get_Child"), 0
             while c and i < 6 do
-                log.info(string.format("[dibujo]   hijo %d: %s '%s' orden %s, +10 %x +30 %x +38 %x +50 %x, vista %x", i, c:get_type_definition():get_full_name(), tostring(c:call("get_Name")),
+                log.info(string.format("[drawing]   child %d: %s '%s' order %s, +10 %x +30 %x +38 %x +50 %x, view %x", i, c:get_type_definition():get_full_name(), tostring(c:call("get_Name")),
                     tostring(c:call("get_Priority")), c:read_qword(0x10), c:read_qword(0x30), c:read_qword(0x38), c:read_dword(0x50), host.view:get_address()))
                 c, i = c:call("get_Next"), i + 1
             end
@@ -246,7 +246,7 @@ local function put(host, k, e, v)
             e.kind, e.id = v[6], v[7]
             UI.shown_icons = (UI.shown_icons or 0) + 1
             if UI.shown_icons <= 24 then
-                log.info(string.format("[dibujo] icono de %s %d: serie %s, dibujo %s, hoja %s", v[6] == 1 and "objeto" or "arma", v[7],
+                log.info(string.format("[drawing] icon of %s %d: series %s, picture %s, sheet %s", v[6] == 1 and "item" or "weapon", v[7],
                     tostring(o:call("get_UVSequenceNo")), tostring(o:call("get_UVPatternNo")), tostring(o:call("get_UVSequence") ~= nil)))
             end
         end
@@ -319,7 +319,7 @@ local function prepare(h)                                -- cuando cargo: escond
     while c and k < 200 do c:call("set_ForceInvisible", true) c, k = c:call("get_Next"), k + 1 end
     h.go:call("set_DrawSelf", true)
     h.view = v
-    log.info(string.format("[dibujo] capa lista: base %s, %d elementos escondidos, salida %s", tostring(h.src), k, tostring(h.gui:call("get_RenderOutputID"))))
+    log.info(string.format("[drawing] layer ready: based on %s, %d elements hidden, output %s", tostring(h.src), k, tostring(h.gui:call("get_RenderOutputID"))))
     return true
 end
 local function inside(h, k, v)
@@ -344,7 +344,7 @@ local function flush(list)
                     if not e and budget > 0 then
                         budget = budget - 1
                         e = make(h, k)
-                        if not e and k ~= "i" and not UI.bad then UI.bad = true log.info("[dibujo] no pude crear " .. KIND[k]) end
+                        if not e and k ~= "i" and not UI.bad then UI.bad = true log.info("[drawing] could not create " .. KIND[k]) end
                         pool[m] = e
                     end
                     if e then
@@ -366,7 +366,7 @@ local function flush(list)
                     if e.on then M("via.gui.PlayObject", "set_Visible"):call(e.o, false) e.on = false end
                 end
                 h["n" .. k] = m
-                if m > (h["max" .. k] or 0) and n % 60 == 0 then h["max" .. k] = m log.info(string.format("[dibujo] salida %s: %d %s a la vista", tostring(h.out), m, KIND[k])) end
+                if m > (h["max" .. k] or 0) and n % 60 == 0 then h["max" .. k] = m log.info(string.format("[drawing] output %s: %d %s in sight", tostring(h.out), m, KIND[k])) end
             end
         end
     end
@@ -376,7 +376,7 @@ local function layers()
     local half = __coop and __coop.view                  -- lo que ocupa el jugador 1, cuando el coop dividio la pantalla
     if half and not UI.told then
         UI.told = true
-        log.info(string.format("[dibujo] pantalla dividida en %.2f; camara principal: salida %s, zona %s %s", half, tostring(out), tostring(r), tostring(b)))
+        log.info(string.format("[drawing] screen split at %.2f; main camera: output %s, area %s %s", half, tostring(out), tostring(r), tostring(b)))
     end
     if half then out, r, b = 1, half, 1 end
     if not out then return false end
@@ -437,7 +437,7 @@ re.on_frame(function()
     end)
     if not ok then
         broken = broken + 1
-        log.info("[dibujo] error: " .. tostring(e))
+        log.info("[drawing] error: " .. tostring(e))
         hosts, UI.ready, wait = {}, false, n + 60
     elseif UI.ready and n % 600 == 0 then broken = 0 end
 end)

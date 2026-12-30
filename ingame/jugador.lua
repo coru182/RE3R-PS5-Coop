@@ -10,7 +10,7 @@ function __jugador(C, H)
     local MOST = 3                                  -- fallas seguidas antes de dejarlo
     local R = { logs = 0, fails = 0, keep = {} }
     C.R = R
-    local function told(s) if R.logs < 300 then R.logs = R.logs + 1 log.info("[jugable] " .. s) end end
+    local function told(s) if R.logs < 300 then R.logs = R.logs + 1 log.info("[playable] " .. s) end end
     local function note(s, n) C.note = { s = s, t = C.n + (n or 150) } end
     local function q(a) return a ~= 0 and X.get(a, "q") or 0 end
     local function s(n) return addr(sdk.get_managed_singleton(n)) end
@@ -23,9 +23,9 @@ function __jugador(C, H)
     local function roots()
         local r = { is = s(N .. "InputSystem"), sm = s(N .. "SurvivorManager"), pm = s(N .. "PlayerManager"), cs = s(N .. "camera.CameraSystem"),
             im = s(N .. "gamemastering.InventoryManager"), em = s(N .. "EquipmentManager"), at = s("hikako.AdaptiveTriggerManager") }
-        for _, k in ipairs({ "is", "sm", "pm", "cs", "im", "em" }) do if r[k] == 0 then return nil, "falta " .. k end end
+        for _, k in ipairs({ "is", "sm", "pm", "cs", "im", "em" }) do if r[k] == 0 then return nil, "missing " .. k end end
         r.units, r.mcc = q(q(r.is + 0xB0) + 0x10), q(r.cs + 0xF0)
-        if r.units == 0 or r.mcc == 0 then return nil, "falta la camara o el control" end
+        if r.units == 0 or r.mcc == 0 then return nil, "the camera or the controller is missing" end
         r.key = table.concat({ r.is, r.sm, r.pm, r.cs, r.im, r.em, r.at, r.units, r.mcc }, " ")
         return r
     end
@@ -68,7 +68,7 @@ function __jugador(C, H)
             local pm = single("PlayerManager")
             R.mine = { players = like(pm:get_field("PlayerList")), used = like(pm:call("get_UseWeapons")), bags = like(single("gamemastering.InventoryManager"):call("get_Inventories")),
                 arms = like(single("EquipmentManager"):call("get_Equipments")), status = make("camera.CameraStatus"), far = make("DampingFloat") }
-            told(string.format("listas propias: jugadores %s, usadas %s, inventarios %s, equipos %s; camara propia %s, distancia propia %s", tostring(R.mine.players ~= nil), tostring(R.mine.used ~= nil), tostring(R.mine.bags ~= nil), tostring(R.mine.arms ~= nil),
+            told(string.format("own lists: players %s, used %s, inventories %s, equipment %s; own camera %s, own distance %s", tostring(R.mine.players ~= nil), tostring(R.mine.used ~= nil), tostring(R.mine.bags ~= nil), tostring(R.mine.arms ~= nil),
                 tostring(R.mine.status ~= nil), tostring(R.mine.far ~= nil)))
         end
         local m = R.mine
@@ -84,7 +84,7 @@ function __jugador(C, H)
         lend(Z.st, m.status)
         lend(Z.far, m.far)
         if Z.at then lend(Z.at) end
-        told("zonas armadas: " .. tostring(select(4, X.stats())))
+        told("areas ready: " .. tostring(select(4, X.stats())))
     end
     local function unit(k) return single("InputSystem"):call("getInputUnit", k) end
     local function plug()                           -- el control 2 va enchufado en el segundo lugar del juego
@@ -93,7 +93,7 @@ function __jugador(C, H)
         R.unit = addr(u)
         -- Los dos lugares miran la misma lista de botones prohibidos. Con el menu abierto se le prohiben todos al jugador 1: el
         -- 2 mira una propia, con lo que prohibe el juego.
-        try("botones prohibidos", function()
+        try("forbidden buttons", function()
             local p = obj(u:call("get_Param"))
             if not p then return end
             R.mask = R.mask or make("InputSystem.ButtonMaskBit")
@@ -108,7 +108,7 @@ function __jugador(C, H)
         R.plugs = (R.plugs or 0) + 1
         if R.plugs > 6 then return end
         local keys = obj(u:call("get_KeyAssignDictionary"))
-        told(string.format("control 2 en el segundo lugar: %s, botones asignados %s", ok and tostring(addr(obj(u:call("get_Device"))) == C.pad_addr) or tostring(e), tostring(keys and keys:call("get_Count"))))
+        told(string.format("controller 2 in the second place: %s, buttons assigned %s", ok and tostring(addr(obj(u:call("get_Device"))) == C.pad_addr) or tostring(e), tostring(keys and keys:call("get_Count"))))
     end
     local function view()                           -- la camara del jugador 2, escrita como la del juego
         local v, r, f = C.view2, Z.r, X.set
@@ -163,7 +163,7 @@ function __jugador(C, H)
             for n = 0, 3 do v = v + V[i * 4 + n + 1] * P[n * 4 + j + 1] end
             worst = max(worst, abs(v - W[i * 4 + j + 1]) / (1 + abs(v)))
         end end
-        told(string.format("camara 1: giro %.3f y calculado %.3f, altura %.3f y calculada %.3f, fila Z %.2f/%.2f, lugar %.2f/%.2f, cuaternion %.3f/%.3f, vista por proyeccion difiere %.4f, fov %.1f y base %.1f", e[2], a, e[1], b, w[9], z[1], w[13], pos[1],
+        told(string.format("camera 1: yaw %.3f and computed %.3f, height %.3f and computed %.3f, row Z %.2f/%.2f, position %.2f/%.2f, quaternion %.3f/%.3f, view by projection differs %.4f, fov %.1f and base %.1f", e[2], a, e[1], b, w[9], z[1], w[13], pos[1],
             rot[2], sin(a / 2) * cos(b / 2), worst, X.get(st + 0x60, "f"), X.get(st + 0x64, "f")))
     end
     local function own()                            -- cada cuadro: de quien es cada cosa
@@ -180,7 +180,7 @@ function __jugador(C, H)
         if m.status and q(Z.st) ~= addr(m.status) then
             give(Z.st, m.status)
             R.taken = (R.taken or 0) + 1
-            if R.taken <= 3 then told("el juego le cambio la ficha de camara al jugador 2: vuelve a la suya") end
+            if R.taken <= 3 then told("the game changed player 2's camera record: back to its own") end
         end
         if m.far then give(Z.far, m.far) end
         view()
@@ -212,7 +212,7 @@ function __jugador(C, H)
             local n = m:get_name()
             if want[n] ~= nil then want[n] = false f(m) end
         end
-        for n, left in pairs(want) do if left then told("no existe " .. class .. "." .. n) end end
+        for n, left in pairs(want) do if left then told("does not exist " .. class .. "." .. n) end end
     end
     local function unit_mine(args) return R.unit ~= nil and sdk.to_int64(args[2]) == R.unit end
     -- Del control 2, lo que abre el inventario, la pausa o el mapa y los accesos rapidos los atiende el inventario del mod.
@@ -226,14 +226,14 @@ function __jugador(C, H)
         methods("camera.CameraSystem", "entryCameraRecoil", function(m)
             sdk.hook(m, function(args)
                 if not X.inside() then return end
-                try("retroceso", C.jump_start, obj(sdk.to_managed_object(args[3])))
+                try("recoil", C.jump_start, obj(sdk.to_managed_object(args[3])))
                 return SKIP
             end, nil)
         end)
         methods("camera.CameraSystem", "entryCameraShake", function(m)
             sdk.hook(m, function(args)
                 if not X.inside() then return end
-                try("temblor", C.shake_start, obj(sdk.to_managed_object(args[3])))
+                try("shake", C.shake_start, obj(sdk.to_managed_object(args[3])))
                 return SKIP
             end, nil)
         end)
@@ -244,7 +244,7 @@ function __jugador(C, H)
                 if p ~= 0 then
                     R.twirl = { t = 0, n = max(1, floor(max(0.05, min(1.5, X.get(p + 0x10, "f"))) * 60)), yaw = X.get(p + 0x14, "f") }
                     R.twirls = (R.twirls or 0) + 1
-                    if R.twirls <= 6 then told(string.format("media vuelta: camara a %.2f en %d cuadros, estaba en %.2f", R.twirl.yaw, R.twirl.n, C.yaw or 0)) end
+                    if R.twirls <= 6 then told(string.format("quick turn: camera at %.2f in %d frames, it was at %.2f", R.twirl.yaw, R.twirl.n, C.yaw or 0)) end
                 end
                 return SKIP
             end, nil)
@@ -264,7 +264,7 @@ function __jugador(C, H)
         end)
         for _, p in ipairs(POINTS) do R.points[#R.points + 1] = X.hook(p[1], p[2]) or -1 end
         for _, g in ipairs(ITS) do methods(g[1], g[2], function(m) R.points[#R.points + 1] = X.hook(m:get_function(), 2) or -1 end) end
-        told("enganches pedidos: " .. #R.points)
+        told("hooks asked for: " .. #R.points)
     end
     local function installed()
         local ok, bad = true, 0
@@ -313,7 +313,7 @@ function __jugador(C, H)
         for a in pairs(set) do count = count + 1 if not had[a] then new = new + 1 X.owner(a, true) end end
         for a in pairs(had) do if not set[a] then X.owner(a, false) end end
         R.set = set
-        if new > 0 then told(string.format("objetos del jugador 2: %d, %d nuevos", count, new)) end
+        if new > 0 then told(string.format("objects of player 2: %d, %d new", count, new)) end
     end
     function R.lend(go)                             -- mientras lo usa, el mecanismo tambien es suyo; sin nada, deja de serlo
         if R.lent then X.owner(R.lent, false) if R.set then R.set[R.lent] = nil end end
@@ -350,7 +350,7 @@ function __jugador(C, H)
             at = at + 2
         end
         for _, id in ipairs(ids) do if at < SIZE then arms.ammo[#arms.ammo + 1] = { id = id, at = at } at = at + 1 end end
-        told("armas en su inventario: " .. table.concat(said, ", ") .. "; balas: " .. table.concat(ids, " "))
+        told("weapons in its inventory: " .. table.concat(said, ", ") .. "; ammunition: " .. table.concat(ids, " "))
     end
     local function balance()                        -- los dos inventarios quedan iguales; corre como el jugador 2
         local bag = C.bag
@@ -378,7 +378,7 @@ function __jugador(C, H)
                 o = slot(a.at)
                 now = o and o:call("get_Number") or 0
             end
-            if o and not a.most then a.most = max(1, o:call("get_MaxNumber") or 20) told(string.format("balas %d: hasta %s por lugar, le quedan %s", a.id, tostring(a.most), tostring(bag.left[a.id]))) end
+            if o and not a.most then a.most = max(1, o:call("get_MaxNumber") or 20) told(string.format("ammunition %d: up to %s per slot, %s left", a.id, tostring(a.most), tostring(bag.left[a.id]))) end
             a.n = now
         end
     end
@@ -387,7 +387,7 @@ function __jugador(C, H)
             if g.i == i then
                 local ok = X.run(function() return R.bag:call("equipSlot(System.Int32)", g.at) end)
                 R.asked, R.picks = g.i, (R.picks or 0) + 1
-                if R.picks <= 20 then told(string.format("pide el arma %d: %s", g.ty, tostring(ok))) end
+                if R.picks <= 20 then told(string.format("asks for weapon %d: %s", g.ty, tostring(ok))) end
                 return
             end
         end
@@ -409,7 +409,7 @@ function __jugador(C, H)
         gun.cat = WT:get_method("getCategory"):call(nil, ty)
         for i, w in ipairs(gun.list or {}) do if w.w == ty then gun.k = i end end
         R.guns = (R.guns or 0) + 1
-        if R.guns <= 20 then told(string.format("tiene el arma %d en la mano, movimientos %s", ty, H.moves())) end
+        if R.guns <= 20 then told(string.format("has weapon %d in the hand, motions %s", ty, H.moves())) end
     end
 
     ------------------------------------------------ traerlo
@@ -419,17 +419,17 @@ function __jugador(C, H)
         each(single("SurvivorManager"):call("get_PrefabInfoList"), function(i)
             local role, ty, pf = i:call("get_RoleType"), i:call("get_SurvivorType"), obj(i:call("get_Prefab"))
             local path = pf and tostring(pf:call("get_Path")) or ""
-            told(string.format("prefab: rol %s, personaje %s, estado %s, %s", tostring(role), tostring(ty), tostring(i:call("get_Status")), path))
+            told(string.format("prefab: role %s, character %s, status %s, %s", tostring(role), tostring(ty), tostring(i:call("get_Status")), path))
             if role ~= 1 or not pf then return end
-            local e = { info = i:add_ref(), ty = ty, path = path, how = "de la lista del juego" }
+            local e = { info = i:add_ref(), ty = ty, path = path, how = "from the game's list" }
             if ty == mine then same = same or e else list[#list + 1] = e end
         end)
         table.sort(list, function(a, b) return (a.ty == want and -1 or a.ty) < (b.ty == want and -1 or b.ty) end)
         if same and not (list[1] and list[1].ty == want) then
             local p = same.path:gsub(string.format("%04d", H.codes[mine] or 0), string.format("%04d", H.codes[want] or 0))
-            if p ~= same.path then table.insert(list, 1, { ty = want, path = p, how = "por su archivo" }) end
+            if p ~= same.path then table.insert(list, 1, { ty = want, path = p, how = "from its file" }) end
         end
-        if same then same.how = "igual al del jugador 1" list[#list + 1] = same end
+        if same then same.how = "the same as player 1's" list[#list + 1] = same end
         return list
     end
     local function show(c, on)
@@ -459,9 +459,9 @@ function __jugador(C, H)
     end
     local function stop()                           -- nada queda cambiado
         X.on(false)
-        try("zonas", X.clear, true)
-        try("hilos", single_file, false)
-        try("botones prohibidos", function()
+        try("areas", X.clear, true)
+        try("threads", single_file, false)
+        try("forbidden buttons", function()
             local was = R.param and obj(single("InputSystem"):get_field("Inhibit"))
             if was then R.param:call("set_Inhibit", was) end
             R.param = nil
@@ -470,35 +470,35 @@ function __jugador(C, H)
         Z, C.real = {}, nil
     end
     local function leave(why)
-        told("sale: " .. why)
+        told("leaves: " .. why)
         if C.real then
             local p = C.tr2:call("get_Position")
             R.spot = { x = p.x, y = p.y, z = p.z }
-            try("enemigos", H.let_go, R.cond)
+            try("enemies", H.let_go, R.cond)
         end
         if R.go and R.go:call("get_Valid") == true then
             local dead, eq = {}, R.cond and obj(R.cond:call("get_Equipment"))
-            try("armas", each, eq and obj(eq:call("get_Arms")), function(a) local g = a:call("get_GameObject") if g then dead[#dead + 1] = g:add_ref() end end)
+            try("weapons", each, eq and obj(eq:call("get_Arms")), function(a) local g = a:call("get_GameObject") if g then dead[#dead + 1] = g:add_ref() end end)
             dead[#dead + 1] = R.go
             local kill = sdk.find_type_definition("via.GameObject"):get_method("destroy")
-            for _, g in ipairs(dead) do try("quitar", function() if g:call("get_Valid") == true then kill:call(nil, g) end end) end
+            for _, g in ipairs(dead) do try("remove", function() if g:call("get_Valid") == true then kill:call(nil, g) end end) end
         end
         if C.real then
             C.forget()
             if not C.leaving then C.tr2 = C.p1 and C.p1:call("get_GameObject"):call("get_Transform"):add_ref() or nil end      -- la pantalla sigue dividida
         end
-        R.stage, R.t = "irse", C.n
+        R.stage, R.t = "leave", C.n
     end
     local function fail(why)
         R.fails = R.fails + 1
-        log.info("no se pudo usar el personaje jugable: " .. why)
+        log.info("the playable character could not be used: " .. why)
         note(C.T("THE PLAYABLE CHARACTER DID NOT WORK HERE", "EL PERSONAJE JUGABLE NO ANDUVO ACÁ"), 240)
         if R.fails >= MOST or not R.list or #R.list == 0 then C.who = "companion" end
         leave(why)
     end
     function R.lost()                               -- se fue con la escena
         if not R.stage then return end
-        told("se fue con la escena, estaba en " .. R.stage)
+        told("it went away with the scene, it was in " .. R.stage)
         stop()
         R.npc, R.list, R.again = nil, nil, C.n + 240
     end
@@ -506,7 +506,7 @@ function __jugador(C, H)
         if not Z.r or not C.p1 or not R.cond or q(Z.r.sm + 0x50) ~= addr(R.cond) then return end
         C.p1:add_ref()
         X.set(Z.r.sm + 0x50, "q", addr(C.p1))
-        told("el juego tomaba al jugador 2 como el principal: lo devuelvo")
+        told("the game took player 2 as the main one: giving it back")
     end
     local function create(e)
         local sm, npc = single("SurvivorManager"), R.npc and alive(R.npc) and R.npc:call("get_GameObject") or nil
@@ -518,7 +518,7 @@ function __jugador(C, H)
         tag = tag and tostring(tag) or "NPC"
         R.spot = { x = p.x, y = p.y, z = p.z }
         local folder, pf = sm:call("getInstantiateFolder", 1), e.info and e.info:call("get_Prefab") or e.pf
-        told(string.format("pido el personaje %d, carpeta %s, etiqueta %s", e.ty, tostring(folder and folder:call("get_Path")), tag))
+        told(string.format("asking for character %d, folder %s, tag %s", e.ty, tostring(folder and folder:call("get_Path")), tag))
         X.run(function()
             local go = obj(pf:call("instantiate(via.vec3, via.Quaternion, via.Folder)", Vector3f.new(p.x, p.y, p.z), rot, folder))
             if not go then return end
@@ -530,38 +530,38 @@ function __jugador(C, H)
             R.cond = c:add_ref()
             c:call("set_SurvivorType", e.ty)
         end)
-        if not R.go then return "el juego no lo creo" end
-        if not R.cond then return "no es un personaje que se maneje" end
+        if not R.go then return "the game did not create it" end
+        if not R.cond then return "it is not a playable character" end
         own()
-        told(string.format("creado: %s, ya arranco %s, etiqueta %s, el principal sigue siendo el 1: %s", tostring(R.go:call("get_Name")), tostring(R.cond:call("get_isStarted")), tostring(R.go:call("get_Tag")), tostring(q(Z.r.sm + 0x50) == addr(C.p1))))
+        told(string.format("created: %s, already started %s, tag %s, the main one is still 1: %s", tostring(R.go:call("get_Name")), tostring(R.cond:call("get_isStarted")), tostring(R.go:call("get_Tag")), tostring(q(Z.r.sm + 0x50) == addr(C.p1))))
     end
     local function ready()                          -- pasa a ser el jugador 2
         local c, at = R.cond, R.npc and alive(R.npc) and place(R.npc) or R.spot
         at = { x = at.x, y = at.y, z = at.z }
         local yaw, pitch = C.yaw, C.pitch
-        try("enemigos", H.let_go, R.npc)
+        try("enemies", H.let_go, R.npc)
         C.forget()
         C.real, C.p2, C.type2, C.tr2 = true, c, c:call("get_SurvivorType"), R.go:call("get_Transform"):add_ref()
         C.yaw, C.pitch = yaw, pitch
         if C.bag then C.bag.open = nil end
         H.settle()
-        try("banco", bench, true)
+        try("bank", bench, true)
         c:call("setPosition", Vector3f.new(at.x, at.y, at.z))
         R.head, R.bag = obj(c:call("get_HeadJoint")), obj(c:call("get_Inventory")):add_ref()
         if R.head then R.head:add_ref() end
-        try("centro", function()
+        try("center", function()
             local j = obj(single("PlayerManager"):call("get_CurrentPlayerCOG"))
             j = j and obj(C.tr2:call("getJointByName", j:call("get_Name")))
             R.centre = j and j:add_ref() or nil
         end)
         own()
-        try("armas del jugable", function() X.run(stock) X.run(balance) end)
+        try("weapons of the playable", function() X.run(stock) X.run(balance) end)
         if arms.guns[1] then R.pick(arms.guns[1].i) end
-        local h, name = c:call("get_HitPointController"), H.names[C.type2] or "Personaje"
-        told(string.format("es el jugador 2: control %s, vida %s de %s, camara %s, movimientos %s", tostring(obj(c:call("get_Controller")) ~= nil), tostring(h and h:call("get_CurrentHitPoint")), tostring(h and h:call("get_DefaultHitPoint")), tostring(C.view2 ~= nil), H.moves()))
-        log.info(name .. " jugable: es el jugador 2.")
+        local h, name = c:call("get_HitPointController"), H.names[C.type2] or "Character"
+        told(string.format("is player 2: controller %s, health %s of %s, camera %s, motions %s", tostring(obj(c:call("get_Controller")) ~= nil), tostring(h and h:call("get_CurrentHitPoint")), tostring(h and h:call("get_DefaultHitPoint")), tostring(C.view2 ~= nil), H.moves()))
+        log.info(name .. " (playable) is player 2.")
         note(C.T("PLAYABLE CHARACTER READY", "PERSONAJE JUGABLE LISTO"), 180)
-        R.stage, R.t, R.fails = "listo", C.n, 0
+        R.stage, R.t, R.fails = "ready", C.n, 0
     end
     function R.step()                               -- cada cuadro, con el jugador 1 en la partida
         if C.menu then R.t = R.t and R.t + 1 return end
@@ -572,46 +572,46 @@ function __jugador(C, H)
             if not C.p2 then R.seen = nil return end
             R.seen = R.seen or C.n
             if not R.want or C.real or C.n < (R.again or 0) or C.n - R.seen < 60 or C.down or R.busy then return end
-            R.stage, R.t = "enganches", C.n
+            R.stage, R.t = "hooks", C.n
             note(C.T("CHANGING CHARACTER...", "CAMBIANDO DE PERSONAJE..."), 600)
-            told("empieza")
+            told("starts")
             install()
-        elseif st == "irse" then                    -- lo que se rompe del personaje todavia corre como el jugador 2
+        elseif st == "leave" then                    -- lo que se rompe del personaje todavia corre como el jugador 2
             if t < 12 then return end
             stop()
-            try("banco", bench, false)
+            try("bank", bench, false)
             R.again = C.n + 60
-        elseif st == "listo" then
-            if not R.want then return leave("a pedido") end
+        elseif st == "ready" then
+            if not R.want then return leave("on request") end
             guard()
             if R.busy ~= (R.hidden == true) then R.hidden = R.busy show(R.cond, not R.busy) end      -- en una escena no hay dos Carlos
-        elseif R.busy then return leave("empezo una escena")
-        elseif not R.want then return leave("a pedido")
-        elseif st == "enganches" then
+        elseif R.busy then return leave("a scene started")
+        elseif not R.want then return leave("on request")
+        elseif st == "hooks" then
             local ok, bad = installed()
             if ok and t >= 30 then
-                told(string.format("enganches puestos a los %d cuadros, faltan %d", t, bad))
+                told(string.format("hooks in place after %d frames, %d missing", t, bad))
                 R.npc, R.list = C.p2, R.list or candidates()
-                R.stage, R.t = "elegir", C.n
-            elseif t > 900 then fail("no se pudieron poner los enganches") end
-        elseif st == "elegir" then
+                R.stage, R.t = "choose", C.n
+            elseif t > 900 then fail("the hooks could not be placed") end
+        elseif st == "choose" then
             local e = table.remove(R.list, 1)
-            if not e then return fail("el juego no tiene un personaje para esto") end
+            if not e then return fail("the game has no character for this") end
             R.one = e
-            told(string.format("pruebo con el personaje %d, %s: %s", e.ty, e.how, e.path))
+            told(string.format("trying character %d, %s: %s", e.ty, e.how, e.path))
             if e.info then e.info:call("load()")
             else
                 e.pf = sdk.create_instance("via.Prefab"):add_ref()
                 e.pf:call(".ctor()")
                 e.pf:call("set_Path", e.path)
-                if e.pf:call("get_Exist") ~= true then return told("ese archivo no existe") end
+                if e.pf:call("get_Exist") ~= true then return told("that file does not exist") end
                 e.pf:call("set_Standby", true)
             end
-            R.stage, R.t = "cargar", C.n
-        elseif st == "cargar" then
+            R.stage, R.t = "load", C.n
+        elseif st == "load" then
             local e = R.one
             local now = e.info and e.info:call("get_Status") or not e.info and e.pf:call("get_Ready")
-            if now ~= e.s then e.s = now told("carga: " .. tostring(now) .. " a los " .. t .. " cuadros") end
+            if now ~= e.s then e.s = now told("loading: " .. tostring(now) .. " after " .. t .. " frames") end
             if now == 3 or now == true then
                 local r, why = roots()
                 if not r then return fail(why) end
@@ -623,22 +623,22 @@ function __jugador(C, H)
                 same_view()
                 why = create(e)
                 if why then return fail(why) end
-                R.stage, R.t = "arrancar", C.n
-            elseif t > 1500 then told("no termino de cargar") R.stage = "elegir" end
-        elseif st == "arrancar" then
+                R.stage, R.t = "start", C.n
+            elseif t > 1500 then told("it did not finish loading") R.stage = "choose" end
+        elseif st == "start" then
             guard()
             local c = R.cond
             local ch = obj(c:call("get_CostumeChanger"))
             local on, dressed = c:call("get_isStarted") == true, ch == nil or obj(ch:call("get_Body")) ~= nil and ch:call("get_NowChanging") ~= true
-            if t % 60 == 0 then told(string.format("a los %d cuadros: arranco %s, con cuerpo %s", t, tostring(on), tostring(dressed))) end
+            if t % 60 == 0 then told(string.format("after %d frames: started %s, with a body %s", t, tostring(on), tostring(dressed))) end
             if on and (dressed and t > 20 or t > 420) then
-                if not obj(c:call("get_Inventory")) or not obj(c:call("get_Equipment")) then return fail("le falta el inventario o el equipo") end
+                if not obj(c:call("get_Inventory")) or not obj(c:call("get_Equipment")) then return fail("its inventory or equipment is missing") end
                 ready()
-            elseif t > 900 then fail("no arranco") end
+            elseif t > 900 then fail("it did not start") end
         end
     end
     function R.frame()                              -- cada cuadro, antes de que el juego mueva a los personajes
-        if R.stage ~= "arrancar" and R.stage ~= "listo" then return end
+        if R.stage ~= "start" and R.stage ~= "ready" then return end
         if R.go:call("get_Valid") ~= true then
             local was = C.real
             R.lost()
@@ -647,7 +647,7 @@ function __jugador(C, H)
         end
         local r, why = roots()
         if not r then return leave(why) end
-        if r.key ~= Z.r.key then told("el juego movio sus datos: armo las zonas de nuevo") build(r) end
+        if r.key ~= Z.r.key then told("the game moved its data: preparing the areas again") build(r) end
         plug()
         if C.n % 30 == 0 or C.n - R.t < 30 then owners() end
         if C.n % 60 == 0 then single_file(true) end
@@ -657,7 +657,7 @@ function __jugador(C, H)
     function R.after() if C.real and Z.r then view() end end     -- la camara 2 ya se movio
     function R.choose()                             -- se cambio de personaje en el menu
         R.list, R.fails, R.again = nil, 0, 0
-        told("pide " .. C.who)
+        told("asks for " .. C.who)
     end
 
     ------------------------------------------------ manejarlo
@@ -675,8 +675,8 @@ function __jugador(C, H)
         end
         local down = b & ~prev
         prev = b
-        try("soltarse", C.struggle, down)
-        b, down = try("inventario", C.bag_keys, b, down) or b, C.keys_down or down
+        try("break_free", C.struggle, down)
+        b, down = try("inventory", C.bag_keys, b, down) or b, C.keys_down or down
         local now = os.clock()
         local dt = min(0.05, max(0.005, now - (C.t or now)))
         C.t = now
@@ -708,25 +708,25 @@ function __jugador(C, H)
             local l = sqrt(dx * dx + dz * dz)
             C.dir = Vector3f.new(dx / l, 0, dz / l)
         end
-        try("manos", hands)
-        if C.n % 3 == 0 then try("balas del jugable", X.run, balance) end
-        try("objetos", C.items, down)
-        try("golpes", H.wounds)
-        if C.n % 10 == 0 then try("atrapado", H.grabbed) end
-        try("movimientos del agarre", C.held_moves, held)
+        try("hands", hands)
+        if C.n % 3 == 0 then try("ammunition of the playable", X.run, balance) end
+        try("items", C.items, down)
+        try("hits", H.wounds)
+        if C.n % 10 == 0 then try("grabbed", H.grabbed) end
+        try("grab motions", C.held_moves, held)
         -- para el informe: que el control le llegue, y como se mueve
         if m > 0.6 and not held and R.unit and not C.menu then
             local st = q(R.unit + 0x60)
             local got = st ~= 0 and X.get(st + 0x5C, "f") or 0
             R.deaf = got < 0.1 and (R.deaf or 0) + 1 or 0
-            if R.deaf == 40 and not R.by_hand then R.by_hand = true told("el juego no lee solo el control 2, lecturas " .. tostring(R.read or 0) .. ": se lee desde aca") end
+            if R.deaf == 40 and not R.by_hand then R.by_hand = true told("the game does not read controller 2 by itself, reads " .. tostring(R.read or 0) .. ": it is read from here") end
         end
         local mv = C.n % 6 == 0 and H.moves() or nil
-        if mv and mv ~= R.mv and (R.mvs or 0) < 120 then R.mv, R.mvs = mv, (R.mvs or 0) + 1 told("movimientos: " .. mv) end
+        if mv and mv ~= R.mv and (R.mvs or 0) < 120 then R.mv, R.mvs = mv, (R.mvs or 0) + 1 told("motions: " .. mv) end
         if C.n % 600 == 0 then
             local e, mixed, n, zones, inside = X.stats()
             local p = C.tr2:call("get_Position")
-            told(string.format("resumen: entradas %s, cruces %s, objetos %s, zonas %s, adentro %s, pedidos frenados %s, lecturas del control %s, en %.1f %.1f %.1f, apunta %s, trota %s, evento %s", tostring(e), tostring(mixed), tostring(n), tostring(zones), tostring(inside),
+            told(string.format("summary: enters %s, mixes %s, objects %s, areas %s, inside %s, requests held back %s, reads of the controller %s, at %.1f %.1f %.1f, aims %s, jogs %s, event %s", tostring(e), tostring(mixed), tostring(n), tostring(zones), tostring(inside),
                 tostring(R.muted or 0), tostring(R.read or 0), p.x, p.y, p.z, tostring(C.hold), tostring(C.jog), tostring(c:call("get_IsEvent"))))
         end
     end

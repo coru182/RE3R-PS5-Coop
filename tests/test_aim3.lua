@@ -38,7 +38,7 @@ local function world(w)
     end
     return step, C, gun, table.concat, lines
 end
-for _, c in ipairs({ { "la animacion", { loop = true } }, { "pedido al arma", { asks = true } }, { "orden repetida", {} } }) do
+for _, c in ipairs({ { "the animation repeats", { loop = true } }, { "asked to the weapon", { asks = true } }, { "order repeated", {} } }) do
     local step, _, gun, cat, lines = world(c[2])
     for _ = 1, 30 do step(1) end
     for _ = 1, 180 do step(3) end
@@ -46,7 +46,7 @@ for _, c in ipairs({ { "la animacion", { loop = true } }, { "pedido al arma", { 
     for _ = 1, 20 do step(1) end
     local held = gun.shots
     for _ = 1, 120 do step(3) end
-    check(held == first and gun.shots - held >= 12 and cat(lines, "\n"):find("anda con " .. c[1]), string.format("automatico con %s: %d tiros en 2 s", c[1], gun.shots - held))
+    check(held == first and gun.shots - held >= 12 and cat(lines, "\n"):find("works with " .. c[1], 1, true), string.format("automatico con %s: %d tiros en 2 s", c[1], gun.shots - held))
 end
 do
     local step, _, gun = world({ loop = true, every = 1 })
@@ -114,7 +114,7 @@ local function scene()
     go.add_ref = function() return go end
     local e = { id = 50, call = function() return go end, get_field = function() return nil end, get_type_definition = function() return { get_full_name = function() return "offline.SoundListenerController" end } end }
     local all = { get_elements = function() return { e } end }
-    local feet, measure, listen, voices = assert(load(BODY, "cuerpo"))(C, gun, "offline.", { info = function(s) lines[#lines + 1] = s end }, { typeof = function(t) return t end, to_int64 = function(v) return v end, to_ptr = function(v) return v end,
+    local feet, measure, listen, voices = assert(load(BODY, "body"))(C, gun, "offline.", { info = function(s) lines[#lines + 1] = s end }, { typeof = function(t) return t end, to_int64 = function(v) return v end, to_ptr = function(v) return v end,
             find_type_definition = function(t) return { get_method = function(_, m) return t .. "::" .. m end } end, hook = function(m, pre, post) S[m] = { pre = pre, post = post } end },
         function(g, t) return t == "via.motion.IkLeg" and g.leg or g[t] end, function(o) return o and o.id or o == go and 7 or 0 end, function(c) return c ~= nil end, function(_, f, ...) return f(...) end,
         function() return list end, function(v) return type(v) == "table" and v or nil end, function() return { call = function() return all end } end, function() return { id = 9 } end, { on = true },
@@ -132,7 +132,7 @@ do
     for _ = 1, 5 do feet() end
     check(S.leg2.sets == n and S.leg1.v.RayCastSkipByDistance == true, "no los vuelve a escribir y no toca al jugador 1")
     for i = 1, 900 do S.foot[2] = i % 100 == 0 and 0.4 or 0.1 measure() end
-    check(table.concat(lines, "\n"):find("jugador 1 altura 0.10 m, salto 0.000, bruscos 0; jugador 2 altura 0.40 m, salto 0.300, bruscos 34"), "mide los saltos bruscos de los pies")
+    check(table.concat(lines, "\n"):find("player 1 height 0.10 m, jump 0.000, sudden 0; player 2 height 0.40 m, jump 0.300, sudden 34"), "mide los saltos bruscos de los pies")
 end
 do
     local S, C = scene()
@@ -251,7 +251,7 @@ local function range(o)                         -- que: "nada" al 2 no le llega 
     end
     return step, heardof, lines, hands, C
 end
-for _, c in ipairs({ { "nada", 1, 1 }, { "sola", 1, 1 }, { "muda", 0.7, 1 } }) do
+for _, c in ipairs({ { "none", 1, 1 }, { "sola", 1, 1 }, { "muda", 0.7, 1 } }) do
     local step, n, lines, hands = range(c[1])
     for _ = 1, 150 do step() end
     for i = 1, 60 do step(i % 20 == 1) end
@@ -259,13 +259,13 @@ for _, c in ipairs({ { "nada", 1, 1 }, { "sola", 1, 1 }, { "muda", 0.7, 1 } }) d
     for _ = 1, 10 do step() end
     local out = table.concat(lines, "\n")
     check(n[1] == 3 and n[2] >= 60 * c[2] - 1 and n[2] <= 60 * c[3] and not out:find("ERROR"), string.format("ruido del tiro, etiqueta '%s': %d ruidos en 60 tiros", c[1], n[2]))
-    if c[1] == "nada" then
+    if c[1] == "none" then
         local cond = {} for _, x in ipairs(hands[2].cond) do cond[x[1]] = x[2] end
         check(cond.Weapon == "WP2000" and cond.Owner == "Player" and #hands[2].cond == 2, "la pieza nueva sabe que arma lleva")
     end
 end
 do
-    local step, n, lines = range("nada")        -- el jugador 1 todavia no tiro nunca
+    local step, n, lines = range("none")        -- el jugador 1 todavia no tiro nunca
     for _ = 1, 150 do step() end
     for i = 1, 420 do step(false, i % 7 == 1) end
     check(n[2] >= 40, "sin tiros del jugador 1 usa el nombre de la tabla: " .. n[2] .. " ruidos en 60 tiros")
@@ -434,7 +434,7 @@ do  -- retroceso: la fuerza de la capa del tiro solo se baja con el arma que lo 
     L, _, _, _, shoot = range(2, 21, function() return 0.1 end)
     shoot() shoot() check(L.rate == 1 and L.jumps == 0, "los rifles no se tocan")
     local _, _, _, _, again, lines = range(1, 12, function() return 0.95 end, true)
-    again() check(table.concat(lines):find("repuso la fuerza [1-9]") ~= nil, "avisa si el juego repone la fuerza")
+    again() check(table.concat(lines):find("restored the weight [1-9]") ~= nil, "avisa si el juego repone la fuerza")
 end
 local world2
 do  -- vida del jugador 2: baja con los golpes, cae, lo levantan
@@ -527,7 +527,7 @@ do  -- el jugador 2 delante no le baja el arma al jugador 1; otro companero si
     local lines = {}
     local function mark(v) return { v = v, call = function(s, m, x) if m == "set_IsForbidAim" then s.v = x end return s.v end } end
     local function body(id, up) local g = { id = id } g.tr = { call = function(_, m) return m == "get_GameObject" and g or m == "get_Parent" and up or m == "get_Position" and { x = 0, y = 0, z = 0 } or nil end }
-        g.call = function(_, m) return m == "get_Transform" and g.tr or m == "get_Name" and "cuerpo" end return g end
+        g.call = function(_, m) return m == "get_Transform" and g.tr or m == "get_Name" and "body" end return g end
     local g1, g2 = body(1), body(2)
     local part, other, W = body(3, g2.tr), body(4), { own = mark(true) }
     local work = { call = function(_, m) return m == "get_TargetGameObject" and W.t or m == "get_TargetAimCandidate" and W.c or nil end }
@@ -541,7 +541,7 @@ do  -- el jugador 2 delante no le baja el arma al jugador 1; otro companero si
     W.t, W.c = part, mark(true) go() check(W.c.v == false, "tambien si la marca esta en una parte del cuerpo")
     W.t, W.c = other, mark(true) go() check(W.c.v == true, "a los demas companeros no se les toca")
     W.c = nil W.press = true for _ = 1, 20 do go() end
-    local n = 0 for _, l in ipairs(lines) do if l:find("L2 del jugador 1 sin apuntar", 1, true) then n = n + 1 end end
+    local n = 0 for _, l in ipairs(lines) do if l:find("L2 of player 1 without aiming", 1, true) then n = n + 1 end end
     check(n == 1, "anota una vez por que no apunta")
 end
 do  -- la forma de la interfaz en media pantalla
@@ -839,7 +839,7 @@ do  -- pasos con animacion y salud
     gim.long, gim.off, gim.yes, p2.z, C.dir = 1.4, 0.5, false, -0.9, nil clean() C.yaw = 0 run(130) push() run(20) check(p2.z > -0.9 and p2.z < 0.5, "sin animacion va caminando") run(100) check(p2.z > 1.2, "hasta quedar bien adentro")
     C.yaw, C.dir = math.pi, nil run(60) push() run(120) check(p2.z < -1.2, "y vuelve a salir") C.yaw, gim.yes = 0, true
     -- una que la busqueda no trae, pero que uso el jugador 1
-    st.scene, gim.side, p2.z = "nada", nil, -0.6 clean() run(130) check(not C.gate, "sin verla no hay nada que cruzar")
+    st.scene, gim.side, p2.z = "none", nil, -0.6 clean() run(130) check(not C.gate, "sin verla no hay nada que cruzar")
     st.kind, C.dir = "offline.escape.gimmick.action.EsGimmickTerrainJump", nil p1.x, p1.y, p1.z = 0, 0, -0.5 run(1) st.on1 = true run(40) p1.z = 3.6 st.on1 = false run(1) p1.x = 60 gim.sleep = true
     C.dir = vec(0, 0, 1) run(40) push() check(gim.side == 0 and st.jack and C.pass.now.to.z == 3.6, "una que uso el jugador 1 queda aprendida, aunque despues se cierre") p2.z = 3.6 st.jack = false run(80)
     st.kind, gim.sleep = nil, nil clean()
@@ -851,7 +851,7 @@ do  -- pasos con animacion y salud
     for k, v in pairs(lent2) do C[k] = v end
     st.scene, gim.side, p2.x, p2.y, p2.z, st.lane = "Creep", nil, 0.2, 0, -0.4, nil clean() C.dir = vec(0, 0, 1) run(100) push()
     check(gim.side == 0 and st.lent == gg and st.as and gim.who == 2 and not st.lane, "con el jugable el mecanismo corre como suyo") p2.z = 3.4 st.jack = false run(80) check(st.lent == false, "y al terminar se lo devuelve")
-    C.real, C.R, __ctx, st.scene = nil, nil, nil, "nada" clean() run(130)
+    C.real, C.R, __ctx, st.scene = nil, nil, nil, "none" clean() run(130)
     -- salud
     local bank = "onUpdateTargetBankType"
     local function pick(id) kept = {} st.set_IsForceCaution, st.set_IsForceDanger = nil, nil hooks[bank][1]({ 0, id }) local a, b = st.set_IsForceCaution, st.set_IsForceDanger hooks[bank][2]() return a, b end
@@ -892,7 +892,7 @@ do  -- pasos con animacion y salud
     equip(31) check(group == 7, "la segunda vez sale directamente como la pistola") run2(5)
     life.now = 700 run2(1) check(group == 0x1000007, "golpeado cambia el paso sin tener que cambiar de arma") life.now = 100 run2(1) check(group == 0x2000007, "malherido tambien") life.now = 1200 run2(1) check(group == 7, "y curado vuelve")
     local p1w, before = C.p1, #lines C.p1 = { id = 11, call = function(_, m) if m == "get_EquipWeaponType" then return 31 elseif m == "get_Motion" then return 1 end return false end } C.layers = function() return "asi" end
-    run2(300) check(lines[#lines]:find("el jugador 1 con el arma 31: asi", 1, true) and #lines == before + 1, "anota una vez como lleva esa arma el jugador 1") C.p1, C.layers = p1w, nil
+    run2(300) check(lines[#lines]:find("player 1 with weapon 31: asi", 1, true) and #lines == before + 1, "anota una vez como lleva esa arma el jugador 1") C.p1, C.layers = p1w, nil
     equip(22) run2(20) check(group == 22, "con el rifle, lo del rifle") check(choose(11) == 22, "lo del jugador 1 no se toca") hand = 31 check(choose(11) == 0x11F, "ni con la magnum") hand = 22
     C.p2, st.comp = old2, nil
 end
@@ -1021,20 +1021,20 @@ do  -- municion y objetos
     keys(0) local nb, nd = keys(LEFT | 2048) check(bag.cur == 1 and nb == 2048 and nd == 2048, "la cruceta mueve el cursor y no le llega al juego")
     tap(OK) check(bag.mode == "menu" and show():find("Equipar/", 1, true) and gun.ty ~= 11, "X abre el menu de esa cosa") tap(NO) check(not bag.mode and bag.open, "Circulo lo cierra sin salir")
     tap(OK, OK) check(gun.ty == 11 and not bag.mode, "y Equipar cambia de arma")
-    bag.mag[21] = 5 bag.left[34] = 40 tap(LEFT, OK) check(bag.menu.list[1][1] == "Equipar", "sobre un arma guardada ofrece equiparla") tap(DOWN, OK) check(bag.mode == "mezclar", "Combinar pide la otra cosa")
-    show() tap(RIGHT, OK) check(bag.mode == "mezclar" and C.note.s:find("NO SE PUEDEN"), "dos armas no se combinan")
+    bag.mag[21] = 5 bag.left[34] = 40 tap(LEFT, OK) check(bag.menu.list[1][1] == "Equipar", "sobre un arma guardada ofrece equiparla") tap(DOWN, OK) check(bag.mode == "mix", "Combinar pide la otra cosa")
+    show() tap(RIGHT, OK) check(bag.mode == "mix" and C.note.s:find("NO SE PUEDEN"), "dos armas no se combinan")
     local cell for i = 0, bag.total - 1 do if bag.grid[i] and bag.grid[i].ammo == 34 then cell = i end end
     while bag.cur ~= cell do tap(RIGHT) end tap(OK) check(bag.mag[21] == 30 and bag.left[34] == 15 and not bag.mode and bag.cur == 0, "un arma con sus balas queda cargada")
     local function at(id) for i = 0, bag.total - 1 do if type(bag.grid[i]) == "table" and bag.grid[i].heal == id then return i end end end
     bag.cur = at(2) tap(OK) check(bag.menu.list[1][1] == "Usar", "sobre una cura ofrece usarla") tap(DOWN, DOWN, OK, RIGHT, OK) check(#bag.heal == 2 and bag.heal[1].id == 3 and bag.heal[2].id == 3 and bag.heal[2].v == 800, "dos plantas dan la mezcla que dice el juego")
     bag.left[41] = 2 tap(0) keys(0) bag.cur = bag.total - 1 local pow, pow2 for i = 0, bag.total - 1 do if type(bag.grid[i]) == "table" and bag.grid[i].stuff == 41 then pow, pow2 = pow or i, i end end
     check(pow and pow2 ~= pow, "la polvora ocupa un casillero cada una") local had = bag.left[31] or 0 bag.cur = pow tap(OK, OK) bag.cur = pow2 tap(OK) check(bag.left[31] == had + 8 and bag.left[41] == 0, "y dos hacen balas")
-    bag.cur = 0 tap(OK, DOWN, DOWN, OK) check(bag.mode == "mezclar" or bag.mode == "cruceta", "el acceso rapido esta en el menu")
-    bag.mode, bag.to = "cruceta", 1 tap(LEFT, OK) check(bag.pads[4] == "a21" and not bag.mode, "la flecha elegida queda con esa arma") bag.cur = at(3) tap(OK, DOWN, DOWN, DOWN, OK, UP, OK) check(bag.pads[1] == "o3", "una cura tambien se puede asignar")
+    bag.cur = 0 tap(OK, DOWN, DOWN, OK) check(bag.mode == "mix" or bag.mode == "pad", "el acceso rapido esta en el menu")
+    bag.mode, bag.to = "pad", 1 tap(LEFT, OK) check(bag.pads[4] == "a21" and not bag.mode, "la flecha elegida queda con esa arma") bag.cur = at(3) tap(OK, DOWN, DOWN, DOWN, OK, UP, OK) check(bag.pads[1] == "o3", "una cura tambien se puede asignar")
     show() tap(RIGHT) keys(0)
     bag.heal = { { v = 400, id = 2 }, { v = 400, id = 2 } } keys(0) bag.cur = at(2) near1 = 9 hp = 500 tap(OK, DOWN, OK) check(hp == 500 and #bag.heal == 2 and C.note.s:find("LEJOS"), "desde el menu se la da al jugador 1, que tiene que estar cerca")
     keys(0) near1 = 1 tap(OK, DOWN, OK) check(hp == 900 and life.heal == 900 and #bag.heal == 1, "al lado lo cura, sin curar tambien al 2")
-    keys(0) bag.cur = at(2) local _, sq = keys(SQ) check(bag.mode == "mover" and sq & 64 == 0, "Cuadrado mueve y no recarga") tap(NO)
+    keys(0) bag.cur = at(2) local _, sq = keys(SQ) check(bag.mode == "move" and sq & 64 == 0, "Cuadrado mueve y no recarga") tap(NO)
     hp = 1200 bag.cur = at(2) tap(OK, DOWN, OK) check(#bag.heal == 1, "y si no le falta vida no la gasta")
     tap(NO) check(not bag.open, "Circulo sale") gun.ty = 11 local _, q = 0, nil keys(0) nb, nd = keys(LEFT) check(gun.ty == 21 and nb == 0 and nd == 0, "afuera la flecha saca el arma asignada") show()
     keys(0) nb, nd = keys(256 | DOWN) check(nb & DOWN ~= 0 and nd & DOWN ~= 0, "con L1 la cruceta hace lo de siempre") keys(0)
@@ -1057,5 +1057,23 @@ do  -- municion y objetos
     bag.heal = {} run(0)
     all = { key } run(0, 70) run(32) check(#order == 2 and C.note.s:find("JILL"), "un objeto de historia queda para el jugador 1")
     all = { story } run(0, 70) run(32) check(#order == 2, "y tambien el que dispara algo al levantarlo")
+end
+do                                                  -- que control es de cada jugador
+    local list, active, C = {}, nil, { own_shake = function() end, own_wave = function() end }
+    local function dev(id, merged) local d d = { at = id * 10, get_address = function() return d.at end, add_ref = function() return d end,
+        call = function(_, m) return ({ get_DeviceKind = 1, get_Merged = merged == true, get_DeviceKindDetails = 8, get_UniqueId = id })[m] end } return d end
+    local all = { call = function(_, m, i) return m == "get_Count" and #list or list[(i or 0) + 1] end }
+    local is = { call = function() return active end }
+    local find = assert(load("local C, sdk, log, single, addr, try = ...\n" .. cut("local PADS = ", "-- Un DualSense vibra con uno") .. "\nreturn find_pad"))(C,
+        { find_type_definition = function(n) return n end, call_native_func = function() return all end }, { info = function() end }, function() return is end,
+        function(o) return o and o:get_address() or 0 end, function(_, f, ...) return pcall(f, ...) end)
+    local p1, p2, both = dev(28), dev(29), dev(1, true)
+    list, active = { both, p1 }, p1 find() check(C.pad == nil and C.pad1 == p1, "con un solo control no hay jugador 2")
+    list = { both, p2, p1 } find() check(C.pad == p2 and C.pad1 == p1, "el segundo control es el que no maneja el juego")
+    active = p2 find() check(C.pad == p2 and C.pad1 == p1, "y no cambia aunque el juego pase al otro") active = p1
+    list = { both, p1 } for _ = 1, 9 do find() end check(C.pad == nil and C.pad1 == p1, "si se apaga, el del jugador 1 no ocupa su lugar")
+    list = { both, p1, p2 } find() check(C.pad == p2, "y al volver sigue siendo el mismo")
+    local new = dev(30) list = { both, p1, new } find() check(C.pad == nil, "uno con otro numero no entra enseguida") for _ = 1, 4 do find() end check(C.pad == new and C.pad1 == p1, "pero a los dos segundos es el del jugador 2")
+    local back = dev(31) list, active = { both, new }, p1 find() list, active = { both, new, back }, back for _ = 1, 9 do find() end check(C.pad == new and C.pad1 == back, "y si el que vuelve es el del jugador 1, cada uno sigue con el suyo")
 end
 os.exit(bad == 0 and 0 or 1)

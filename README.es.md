@@ -32,7 +32,7 @@ Raccoon City es más fácil con compañía. El jugador 1 juega la campaña de si
 1. Bajá `re3coop.elf` de [Releases](../../releases), o [compilalo](docs/development.md#building).
 2. Abrí el juego con los dos controles prendidos y quedate en el menú principal.
 3. Mandá `re3coop.elf` a tu cargador de ELF, normalmente en el puerto 9021.
-4. Esperá el aviso "Mod listo" y cargá una partida.
+4. Esperá el aviso "Mod listo" y cargá una partida con el control del jugador 1. El otro es el del jugador 2.
 5. El jugador 2 entra manteniendo el **panel táctil** y apretando **Options** en el segundo control.
 
 Los pasos 2 a 5 se repiten cada vez que abrís el juego. Con el trazado de rayos prendido no se puede dividir la pantalla: el mod lo apaga mientras juega el jugador 2 y después lo vuelve a prender.

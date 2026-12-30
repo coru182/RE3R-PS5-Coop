@@ -31,14 +31,14 @@ local function go(i) for _ = 1, 40 do if b.cur == i then return end tap(b.cur //
 local function sane()                               -- nada perdido ni repetido, y lo grande sin cortarse
     local n = 0
     for i = 0, b.total - 1 do local q = b.grid[i]
-        if type(q) == "table" then n = n + 1 if b.where[q.uid] ~= i or q.wide and (i % 4 == 3 or b.grid[i + 1] ~= "tapado") then return end end end
+        if type(q) == "table" then n = n + 1 if b.where[q.uid] ~= i or q.wide and (i % 4 == 3 or b.grid[i + 1] ~= "covered") then return end end end
     return n
 end
 tap(16)
 local n = sane()
 check(n and n >= 11 and b.total % 4 == 0, "todo entra en la grilla")
 local first = b.where["a3#1"]
-go(first) tap(SQUARE) check(b.mode == "mover" and b.from == first, "Cuadrado agarra lo elegido")
+go(first) tap(SQUARE) check(b.mode == "move" and b.from == first, "Cuadrado agarra lo elegido")
 local herb = b.where["o2#1"] go(herb) tap(CIRCLE) check(b.mode == nil and at(first) == "a3#1" and b.cur == first, "Circulo lo deja donde estaba")
 tap(SQUARE) go(herb) tap(CROSS) check(b.mode == nil and at(herb) == "a3#1" and at(first) == "o2#1" and sane() == n, "X lo cambia con lo que habia ahi")
 tap(16) tap(16) check(at(herb) == "a3#1" and at(first) == "o2#1", "y al volver a abrir sigue ahi")
@@ -49,15 +49,15 @@ math.randomseed(7)
 local good = true
 for _ = 1, 3000 do
     local i, j = math.random(0, b.total - 1), math.random(0, b.total - 1)
-    if type(b.grid[i]) == "table" and b.grid[j] ~= "tapado" then go(i) tap(SQUARE) go(j) tap(CROSS) if b.mode then tap(CIRCLE) end good = good and sane() == n end
+    if type(b.grid[i]) == "table" and b.grid[j] ~= "covered" then go(i) tap(SQUARE) go(j) tap(CROSS) if b.mode then tap(CIRCLE) end good = good and sane() == n end
 end
 check(good, "tres mil movidas al azar, sin perder ni repetir nada")
 local two = b.where["o2#2"] life.now = 600 go(b.where["o2#1"]) tap(CROSS)
 check(b.mode == "menu", "X abre el menu") tap(CROSS, 0)
 check(life.now > 600 and b.where["o2#2"] == nil and at(two) == "o2#1", "al usar una hierba, la otra no cambia de lugar")
-go(b.where["a4#1"]) tap(CROSS) for i, m in ipairs(b.menu.list) do if m[2] == "cruceta" then b.menu.at = i end end tap(CROSS)
-check(b.mode == "cruceta" and b.pads[4] == "a4" and b.to == 4, "asignar empieza en la flecha que ya tiene")
+go(b.where["a4#1"]) tap(CROSS) for i, m in ipairs(b.menu.list) do if m[2] == "pad" then b.menu.at = i end end tap(CROSS)
+check(b.mode == "pad" and b.pads[4] == "a4" and b.to == 4, "asignar empieza en la flecha que ya tiene")
 tap(CROSS) check(b.pads[4] == nil and b.mode == nil, "elegir la misma la borra")
-tap(CROSS) for i, m in ipairs(b.menu.list) do if m[2] == "cruceta" then b.menu.at = i end end tap(CROSS, UP, CROSS)
+tap(CROSS) for i, m in ipairs(b.menu.list) do if m[2] == "pad" then b.menu.at = i end end tap(CROSS, UP, CROSS)
 check(b.pads[1] == "a4" and b.done == 1, "y en otra queda asignada")
 print(all .. " comprobaciones") os.exit(ok and 0 or 1)

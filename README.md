@@ -79,7 +79,7 @@ The mod uses fixed addresses, so it only works with one build of the game: a dec
    ```sh
    nc -w 3 <console-ip> 9021 < re3coop.elf
    ```
-4. **Wait for "Mod ready"** and load a save.
+4. **Wait for "Mod ready"** and load a save with player 1's controller. The other one is player 2's.
 5. **Player 2 joins** by holding the **touchpad** and pressing **Options** on the second controller.
 
 Repeat steps 2 to 5 each time you start the game. The screen cannot be split with ray tracing on, so the mod turns it off while player 2 is playing and back on afterwards.

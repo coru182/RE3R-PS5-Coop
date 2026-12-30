@@ -17,7 +17,7 @@ local ORDER = { "ammo", "card", "quick", "slots", "vital", "caption", "guide" }
 P.ORDER = ORDER
 local FITTED, FIT, SAFE, ANCHORS = 0x80, 0x90, 0x130, 0x1D0             -- via.gui.GUI, igual que en coop3.lua
 local NODE_ALL, NODE_DIRTY, CHILD, NEXT = 0x4C, 0x4E, 0x118, 0x38
-local function say(s) if P.told < 700 then P.told = P.told + 1 log.info("[piezas] " .. s) end end
+local function say(s) if P.told < 700 then P.told = P.told + 1 log.info("[pieces] " .. s) end end
 local function comp(go, t) return go and go:call("getComponent(System.Type)", sdk.typeof(t)) end
 local function scene() return sdk.call_native_func(sdk.get_native_singleton("via.SceneManager"), sdk.find_type_definition("via.SceneManager"), "get_CurrentScene") end
 local function is(o, t) return o:get_type_definition():is_a(t) end
@@ -37,7 +37,7 @@ local function dirty(o, left)
 end
 local function bad(k, why)
     P.bad[k] = true
-    say(k .. ": no se usa, se dibuja aparte; " .. tostring(why))
+    say(k .. ": not used, drawn apart; " .. tostring(why))
     local h = P.h[k]
     if h then pcall(function() h.go:call("set_DrawSelf", false) end) h.shown = false end
 end
@@ -60,7 +60,7 @@ function at(h, path)                          -- la parte de una pieza, buscada 
         local o = (not up or from) and find(from and from.o or h.view, last or path)
         e = o and { o = o:add_ref() } or false
         h.parts[path] = e
-        if not e then say(h.k .. ": falta " .. path) end
+        if not e then say(h.k .. ": missing " .. path) end
     end
     return e or nil
 end
@@ -87,7 +87,7 @@ local function state(h, path, ...)                  -- el primero de esos estado
         end
     end
     local k = path:gsub("%d", "") .. (...)
-    if not P[k] then P[k] = true say(h.k .. ": " .. path .. " no tiene el estado " .. table.concat({ ... }, "/") .. "; tiene " .. table.concat(e.list, " ")) end
+    if not P[k] then P[k] = true say(h.k .. ": " .. path .. " does not have the state " .. table.concat({ ... }, "/") .. "; it has " .. table.concat(e.list, " ")) end
 end
 local function again(h, path, ...)                  -- igual, pero lo vuelve a empezar
     local e = at(h, path)
@@ -129,11 +129,11 @@ local function notes(h)                             -- al informe, una vez: part
                     s = s .. string.format(" @%.0f,%.0f", p.x, p.y)
                 end
                 if is(c, "via.gui.Rect") then local z = c:call("get_Size") s = s .. string.format(" %.0fx%.0f", z:get_field("w"), z:get_field("h")) end
-                if is(c, "via.gui.Text") then local z = c:call("get_FontSize") s = s .. string.format(" letra %s %.0fx%.0f", tostring(c:call("get_FontSlot")), z:get_field("w"), z:get_field("h")) end
+                if is(c, "via.gui.Text") then local z = c:call("get_FontSize") s = s .. string.format(" letter %s %.0fx%.0f", tostring(c:call("get_FontSlot")), z:get_field("w"), z:get_field("h")) end
                 if is(c, "via.gui.Control") then
                     local e = { o = c }
                     names(e)
-                    if #e.list > 0 then s = s .. " [" .. table.concat(e.list, " ") .. "] en " .. tostring(c:call("get_PlayState")) end
+                    if #e.list > 0 then s = s .. " [" .. table.concat(e.list, " ") .. "] at " .. tostring(c:call("get_PlayState")) end
                 end
                 say(h.k .. " " .. s)
                 if depth < 7 and is(c, "via.gui.Control") then walk(c, depth + 1) end
@@ -182,7 +182,7 @@ local function build(k)
             gui:call("set_Segment", seg)
             gui:call("set_RenderOutputID", 2)
             gui:call("set_Asset", asset)
-            say(string.format("%s: copia de %s, segmento %s", k, tostring(go:call("get_Name")), tostring(seg)))
+            say(string.format("%s: copy of %s, segment %s", k, tostring(go:call("get_Name")), tostring(seg)))
             return { k = k, go = mine, g = gui, need = need, parts = {}, t = P.n, shown = true }
         end
     end
@@ -196,7 +196,7 @@ local function fit(h)                               -- lugar y tamano: x en la m
     if not h.sane then
         local w = g:read_float(ANCHORS + 128)
         if ow < 320 or ow > 16384 or math.abs(w - 1920) > 20 or math.abs(g:read_float(FIT + 48) - 1) > 0.7 then
-            bad(h.k, string.format("tablas distintas: salida %.0f, esquina %.0f, escala %.3f", ow, w, g:read_float(FIT + 48)))
+            bad(h.k, string.format("tables differ: output %.0f, corner %.0f, scale %.3f", ow, w, g:read_float(FIT + 48)))
             return false
         end
         h.sane = true
@@ -222,7 +222,7 @@ P.PLACE = PLACE
 local function prepare(h)                           -- escondida hasta tener su forma
     if h.ready then return true end
     if h.g:call("get_Ready") ~= true then
-        if P.n - h.t > 600 then bad(h.k, "no termino de cargar") end
+        if P.n - h.t > 600 then bad(h.k, "it did not finish loading") end
         return false
     end
     if not h.view then
@@ -230,23 +230,23 @@ local function prepare(h)                           -- escondida hasta tener su 
         if not v then return false end
         h.view = v:add_ref()
         h.top = node(h.view, CHILD)
-        if not h.top or not find(h.view, h.need) then bad(h.k, "no tiene las partes esperadas") pcall(notes, h) return false end
+        if not h.top or not find(h.view, h.need) then bad(h.k, "it does not have the expected parts") pcall(notes, h) return false end
         h.top:add_ref()
         h.top:call("set_ForceInvisible", true)
         h.go:call("set_DrawSelf", true)
         blur(h.view, 3000)
         h.p = PLACE[h.k]
         local ok, e = pcall(notes, h)
-        if not ok then say(h.k .. ": sin detalle, " .. tostring(e)) end
+        if not ok then say(h.k .. ": no detail, " .. tostring(e)) end
     end
     if not fit(h) then
-        if P.n - h.t > 900 and not P.bad[h.k] then bad(h.k, "el motor no lleno sus tablas") end
+        if P.n - h.t > 900 and not P.bad[h.k] then bad(h.k, "the engine did not fill its tables") end
         return false
     end
     h.go:call("set_DrawSelf", false)
     h.top:call("set_ForceInvisible", false)
     h.ready, h.shown = true, false
-    say(h.k .. ": lista a los " .. P.n - h.t .. " cuadros")
+    say(h.k .. ": ready after " .. P.n - h.t .. " frames")
     return true
 end
 local function get(k)                               -- la pieza lista para usar, o nada
@@ -364,7 +364,7 @@ local function slots(v)
         h.lx, h.ly = lx - whole.px, ly - whole.py
         local o = PLACE.slots
         h.place = { k = o.k, x = o.x - h.lx * o.k, y = o.y - h.ly * o.k }
-        say(string.format("slots: con %s la lista va a %.0f,%.0f", lines, lx, ly))
+        say(string.format("slots: with %s the list goes to %.0f,%.0f", lines, lx, ly))
     end
     if h.fresh then
         for _, p in ipairs({ "main", "main/c_position_move", "main/c_position_move/mode" }) do
@@ -375,8 +375,8 @@ local function slots(v)
     for i = 0, 19 do
         local p = LIST .. string.format("c_slot_item%02d", i)
         local q, here = v.list[i], v.cursor == i
-        show(h, p, i < v.total and q ~= "tapado")
-        if i < v.total and q ~= "tapado" then
+        show(h, p, i < v.total and q ~= "covered")
+        if i < v.total and q ~= "covered" then
             local w = q and q.wide and "_W" or ""
             local a = not q and (here and "BLANK_SELECT" or "BLANK") or (here and "SELECT" or "DEFAULT") .. w
             state(h, p, a, "DEFAULT")
@@ -417,7 +417,7 @@ local function slots(v)
         local x, y = lx + b.px + 82 + (q and q.wide and 112 or 0), ly + b.py + 22
         local sx, sy = h.p.x + h.p.k * x, h.p.y + h.p.k * y
         if sx > 20 and sx < 760 and sy > 0 and sy < 900 then P.menu = commands(h, v.menu, x, y)
-        elseif not h.out then h.out = true say(string.format("slots: el menu quedaria fuera de la mitad, en %.0f,%.0f; se dibuja aparte", sx, sy)) end
+        elseif not h.out then h.out = true say(string.format("slots: the menu would be outside the half, at %.0f,%.0f; drawn apart", sx, sy)) end
     end
     if not P.menu then h.menu = nil show(h, COMMAND, false) end
     return true
@@ -485,7 +485,7 @@ local function guide(help, keys)                    -- la ayuda en el medio y lo
     local h = P.use("guide")
     if not h then return end
     local base, btn = h.need:match("^(.*)/([^/]+)$")
-    if not base then error("la ayuda no tiene donde ir: " .. h.need) end
+    if not base then error("the help has nowhere to go: " .. h.need) end
     if h.fresh then
         again(h, base, "FADE_IN", "DEFAULT")
         local c, n = h.view, 0                      -- del mismo recurso, el resto no va
