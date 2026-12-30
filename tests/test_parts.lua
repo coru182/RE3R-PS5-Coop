@@ -937,7 +937,8 @@ end
 do  -- ammo and items
     local BAG = "local C, N, B, RELOAD, gun, life, hud, cam, log, sdk, thread, single, each, native, addr, moves, free_part, draw, WT, floor, min, sqrt, sin, cos, pi, abs, max = ...\n"
         .. cut("C.bag_setup = function()", 're.on_pre_application_entry("UpdateBehavior"')
-    local lines, C, hooks, store = {}, { n = 0, yaw = 0, name1 = "JILL" }, {}, {}
+    local rung = {}
+    local lines, C, hooks, store = {}, { n = 0, yaw = 0, name1 = "JILL", chime = function(m, what, kind, a) rung[#rung + 1] = m .. " " .. what .. " " .. tostring(kind) .. " " .. tostring(a and a.id) end }, {}, {}
     local B = { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, TRIANGLE = 16, SQUARE = 64, L2 = 512, R2 = 2048 }
     local cat, gun = { [21] = 2, [11] = 1, [1] = 0 }, { ok = true, ty = 21, cat = 2, list = { { w = 21 }, { w = 11 }, { w = 1 } }, arm = {}, arm_addr = 77 }
     local life = { now = 300, full = 1200 }
@@ -1006,7 +1007,8 @@ do  -- ammo and items
     all = { far } run(0, 70) check(C.near == nil and #C.seen == 1, "from afar it is only marked") run(32) check(#order == 0, "and not picked up")
     all = { ammo } run(0, 70) wall = true run(0, 12) run(32) check(#order == 0 and not C.near, "it is not picked up through a wall") wall = false run(0, 12)
     C.hold = true run(32) check(#order == 0, "nor while aiming") C.hold = nil run(0)
-    run(32) run(0) run(32) check(#order == 1 and bag.left[34] == 41 and not ammo.here, "picks up the ammo only once and takes it out of the world")
+    rung = {} run(32) run(0) run(32) check(#order == 1 and bag.left[34] == 41 and not ammo.here, "picks up the ammo only once and takes it out of the world")
+    check(table.concat(rung, "/") == "SHORTCUT DECIDE 10 34", "with the sound of the game for picking things up")
     ammo.here = true ammo.shut = true run(0, 70) run(32) check(#order == 1, "what the game does not let them pick up stays") ammo.shut = nil
     all = { herb } run(0, 70) run(32) check(#bag.heal == 1, "keeps the plant") run(0) run(4) check(life.now == 700 and #bag.heal == 0, "and uses it with D-pad left")
     run(0) run(4) check(C.note.s == "SIN CURAS", "says so without healing items")

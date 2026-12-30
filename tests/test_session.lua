@@ -39,13 +39,15 @@ local function make(ty, m, f)                           -- a managed object
     return o
 end
 local singles, killed = {}, {}
+local C, H, S, W
 sdk = {
-    find_type_definition = function(n) return { get_method = function(_, k) return { call = function(_, _, g) killed[#killed + 1] = g g.alive = false if g.owner then g.owner.alive = false end end } end, name = n } end,
+    find_type_definition = function(n) return { get_method = function(_, k) return { call = function(_, _, g) killed[#killed + 1] = g g.alive = false if g.owner then g.owner.alive = false end end } end, name = n,
+        get_field = function(_, k) if W and W.mute then error("no such thing") end return not k:find("ROTATE") and { get_data = function() return n .. "." .. k end } or nil end } end,
     call_native_func = function() return language end,
+    get_managed_singleton = function(n) return singles[(n:gsub("^offline%.", ""))] end,
 }
 
 ---------------------------------------------------------------- one world for each group of tests
-local C, H, S, W
 local function person(ty, in_world)                     -- a character with its companion things
     local go = make("via.GameObject", { get_Valid = function(o) return o.alive end, get_Name = "go" })
     local arm = make("Arm", { get_GameObject = make("via.GameObject", { get_Valid = function(o) return o.alive end, get_Name = "wp0000" }) })
@@ -84,6 +86,11 @@ local function world(o)                                 -- o: file (options), it
     singles["SurvivorAssignManager"] = make("SurvivorAssignManager", { sceneOut = function(_, ty, why, mode) W.outs[#W.outs + 1] = { ty, why, mode } W.out_at = C.n end })
     W.mask = make("ButtonMaskBit", {}, { Bits = 0 })
     singles["InputSystem"] = make("InputSystem", {}, { Inhibit = W.mask })
+    W.rung, W.about = {}, {}                            -- the sounds of the game's menus that were asked for, and about what
+    local about = make("EsWwisePropertyIngameBehavior")
+    for _, k in ipairs({ "ItemId", "CombinedItemId", "WeaponId", "NewDecideType" }) do about.m["set_" .. k] = function(_, v) W.about[k] = v end end
+    singles["gui.GUIMaster"] = make("GUIMaster", { getWwisePropertyIngameBehavior = about,
+        wwiseTriggerTarget = function(_, id) W.rung[#W.rung + 1] = id:gsub("^offline%.gui%.[%w_]+%.GUI_", "") end })
     C = { n = 1000, p1 = nil, pad = o.pad ~= false and pad(o.pad) or nil, pad1 = pad() }
     C.keep = function() W.kept = W.kept + 1 end
     C.rays_back = function() W.rays = W.rays + 1 end
@@ -124,6 +131,7 @@ end
 local TOUCH, OPTIONS, L3R3, CROSS, CIRCLE, UP, DOWN, LEFT, RIGHT, L1, R1 = 0x10000, 0x8000, 4096 | 8192, 32, 128, 1, 2, 4, 8, 256, 1024
 local function press(p, b, n) p.b = b frames(n or 3) p.b = 0 frames(3) end
 local function both() C.pad.b = TOUCH frames(5) C.pad.b = TOUCH | OPTIONS frames(5) C.pad.b = 0 frames(1) end
+local function rang(...) local want, got = table.concat({ ... }, " "), table.concat(W.rung, " ") W.rung = {} return want == got, got end
 local function clean(what) for _, l in ipairs(lines) do if l:find("ERROR", 1, true) then return check(what .. ": no errors", false, l) end end check(what .. ": no errors", #missing == 0, table.concat(missing, " ")) end
 
 ---------------------------------------------------------------- nothing happens until player 2 asks
@@ -328,6 +336,47 @@ press(C.pad, DOWN)
 check("what cannot be done says why", shows("Player 2 is not playing.") ~= nil)
 press(C.pad, UP) press(C.pad, CROSS) frames(60)
 check("player 2 joins from the menu", C.joined and C.p2 ~= nil)
+clean("the menu")
+
+---------------------------------------------------------------- the menu sounds like the options of the game
+world() frames(100) both() frames(400)
+check("without the menu there is no sound", rang())
+C.pad.b = L3R3 frames(70) C.pad.b = 0 frames(5)
+check("it opens like the options of the game", rang("OPTION_MAIN_OPEN"))
+press(C.pad, R1) press(C.pad, DOWN) press(C.pad, RIGHT)
+check("changing page, moving and changing a value", rang("OPTION_SUB_PAGE", "OPTION_SUB_CURSOR_UD", "OPTION_SUB_CURSOR_LR"))
+press(C.pad, CIRCLE)
+check("and it closes like them", rang("OPTION_MAIN_CLOSE"))
+C.pad.b = L3R3 frames(70) C.pad.b = 0 frames(5) W.rung = {}
+press(C.pad, CROSS)
+check("choosing something that closes it: both sounds", rang("OPTION_SUB_DECIDE", "OPTION_MAIN_CLOSE"))
+C.pad.b = L3R3 frames(70) C.pad.b = 0 frames(5) W.rung = {}
+W.busy = true frames(3) W.busy = false
+check("also when a scene closes it", not C.board.open and rang("OPTION_MAIN_CLOSE"))
+both() frames(200)
+C.pad.b = L3R3 frames(70) C.pad.b = 0 frames(5) press(C.pad, UP) W.rung = {} press(C.pad, CROSS)
+check("what cannot be done now has the sound of an error", rang("OPTION_SUB_ERROR"))
+press(C.pad, CIRCLE) W.rung = {}
+S.chime("INVENTORY_ITEMGRID", "DECIDE")
+check("a sound of the inventory, about nothing", W.about.ItemId == nil and rang("INVENTORY_ITEMGRID_DECIDE"))
+S.chime("INVENTORY_ITEMGRID", "DECIDE", 0, { id = 2 })
+check("about an item", W.about.ItemId == 2 and W.about.CombinedItemId == 0 and W.about.WeaponId == -1 and W.about.NewDecideType == 0)
+S.chime("INVENTORY_ITEMGRID", "DECIDE", 8, { id = 11, ty = 11, arm = 1 }, { id = 32 })
+check("about a weapon with its ammunition", W.about.ItemId == 0 and W.about.CombinedItemId == 32 and W.about.WeaponId == 11 and W.about.NewDecideType == 8)
+S.chime("INVENTORY_ITEMGRID", "DECIDE", 8, { id = 32 }, { id = 11, ty = 11, arm = 1 })
+check("and the other way round", W.about.ItemId == 32 and W.about.CombinedItemId == 0 and W.about.WeaponId == -1)
+W.rung = {}
+S.chime("INVENTORY_ITEMGRID", "ROTATE") S.chime("INVENTORY_ITEMGRID", "ROTATE")
+local count = 0 for _, l in ipairs(lines) do if l:find("does not have the sound", 1, true) then count = count + 1 end end
+check("one the game does not have: silence, and it is noted once", rang() and count == 1)
+clean("sounds")
+singles["gui.GUIMaster"] = nil S.chime("OPTION_SUB", "DECIDE")
+check("without the game's menus, nothing", rang())
+clean("without the game's menus")
+W.mute = true for i = 1, 10 do S.chime("PAUSE", "OPEN" .. i) end
+count = 0 for _, l in ipairs(lines) do if l:find("ERROR sound", 1, true) then count = count + 1 end end
+check("if it fails three times it is left alone", count == 3)
+W.mute = nil lines = {}
 clean("the menu")
 
 ---------------------------------------------------------------- the menu of player 1: the game must not get the buttons

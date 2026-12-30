@@ -10,6 +10,7 @@ local NAMES = { [0] = "Carlos", [2] = "Jill", [4] = "Jill", [6] = "Nicholai", [7
 local C = { n = 0, p1 = nil, p2 = nil, pad = nil, order = IDLE, act = 0 }      -- state
 __coop = C
 C.T = __session and __session.text or function(en) return en end               -- what the players read, in English and Spanish (session.lua)
+C.chime = __session and __session.chime or function() end                       -- a sound of the game's menus (session.lua)
 
 ---------------------------------------------------------------- helpers
 local told = {}
@@ -3404,6 +3405,10 @@ C.bag_setup = function()
     local bag = { mag = {}, left = {}, size = {}, kinds = {}, first = {}, heal = {}, pads = {}, told = 0 }
     local w = { list = {}, at = -1000, calm = 0 }
     local rel
+    -- It sounds like player 1's inventory, in the same cases: the menus of the game it takes the sounds from, and what is done with
+    -- the item (gui.EsInventorySlotBehavior.DecideType).
+    local ALL, GRID, ORDER, CROSS = "INVENTORY_COMMON", "INVENTORY_ITEMGRID", "INVENTORY_ITEMCOMMAND", "SHORTCUT"
+    local PLAIN, USE, EQUIP, ASSIGN, CHOOSE, MIX, GET = 0, 1, 2, 6, 7, 8, 10
     C.bag = bag
     local function told(s) if bag.told < 60 then bag.told = bag.told + 1 log.info(s) end end
     local function note(s) C.note = { s = s, t = C.n + 90 } end
@@ -3644,19 +3649,23 @@ C.bag_setup = function()
         w.calm, w.at = C.n + 20, C.n - 40
         for i, o in ipairs(w.list) do if o == e then table.remove(w.list, i) break end end
         gain(e.id, e.n)
+        C.chime(CROSS, "DECIDE", GET, e)
         local s = name(e.id)
         bag.got = { e = e, s = s, t = C.n }
         told(string.format("picks up %s (%d) x%d, %s", s, e.id, e.n, e.ammo and "ammunition for weapon " .. e.ammo or e.heal and "healing item, " .. e.heal or "to combine"))
         w.check = { t = C.n, e = e }
     end
     local function drink(id)                        -- id: that healing item; without id, the one that suits best
-        if #bag.heal == 0 then note(C.T("NOTHING TO HEAL WITH", "SIN CURAS")) return end
-        if life.now >= life.full then note(C.T("FULL HEALTH", "VIDA COMPLETA")) return end
+        local function no(s) note(s) C.chime(ORDER, "ERROR") end
+        if #bag.heal == 0 then return no(C.T("NOTHING TO HEAL WITH", "SIN CURAS")) end
+        if life.now >= life.full then return no(C.T("FULL HEALTH", "VIDA COMPLETA")) end
         table.sort(bag.heal, function(x, y) return x.v < y.v end)
         local need, k = life.full - life.now, nil           -- the smallest that is enough; if none is, the biggest
         for i, h in ipairs(bag.heal) do if id == nil and h.v >= need or h.id == id then k = i break end end
-        local v = table.remove(bag.heal, k or #bag.heal).v
+        local h = table.remove(bag.heal, k or #bag.heal)
+        local v = h.v
         life.now = floor(min(life.full, life.now + v))
+        C.chime(ORDER, "DECIDE", USE, h)
         told(string.format("player 2 heals %d, %d left", v, #bag.heal))
         note(C.T("HEALED", "CURADO"))
     end
@@ -3667,14 +3676,16 @@ C.bag_setup = function()
         local now, full = h:call("get_CurrentHitPoint"), h:call("get_DefaultHitPoint")
         local a, b = C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
         local who = C.name1 or C.T("PLAYER 1", "EL JUGADOR 1")
-        if (a.x - b.x) ^ 2 + (a.z - b.z) ^ 2 > 9 or abs(a.y - b.y) > 2 then note(C.T("%s IS FAR AWAY", "%s ESTÁ LEJOS"):format(who)) return end
-        if now <= 0 or now >= full then note(C.T("%s DOES NOT NEED IT", "%s NO LO NECESITA"):format(who)) return end
+        local function no(s) note(s:format(who)) C.chime(ORDER, "ERROR") end
+        if (a.x - b.x) ^ 2 + (a.z - b.z) ^ 2 > 9 or abs(a.y - b.y) > 2 then return no(C.T("%s IS FAR AWAY", "%s ESTÁ LEJOS")) end
+        if now <= 0 or now >= full then return no(C.T("%s DOES NOT NEED IT", "%s NO LO NECESITA")) end
         for i, q in ipairs(bag.heal) do
             if q.id == id then
                 table.remove(bag.heal, i)
                 local to = floor(min(full, now + q.v))
                 h:call("set_CurrentHitPoint", to)
                 life.heal = to
+                C.chime(ORDER, "DECIDE", USE, q)
                 note(C.T("YOU HEALED %s", "CURASTE A %s"):format(who))
                 told(string.format("player 2 heals player 1: from %d to %d, %d left", now, to, #bag.heal))
                 return
@@ -3932,6 +3943,7 @@ C.bag_setup = function()
         i = (i + step) % n
         if bag.grid[i] == "covered" then i = (step == 1 and i + 1 or i - 1) % n end
         bag.cur = floor(i)
+        C.chime(GRID, abs(step) == 1 and "CURSOR_LR" or "CURSOR_UD")
     end
     local function match(a, b)                      -- what happens when two slots are combined: "refill", what comes out, or nothing
         if not a or not b or a == b or type(a) ~= "table" or type(b) ~= "table" then return end
@@ -4004,11 +4016,16 @@ C.bag_setup = function()
         if bag.mode == "menu" then
             local m = bag.menu
             if down & B.UP ~= 0 then m.at = (m.at - 2) % #m.list + 1 elseif down & B.DOWN ~= 0 then m.at = m.at % #m.list + 1 end
-            if no or not q then bag.mode = nil return end
+            if down & (B.UP | B.DOWN) ~= 0 and #m.list > 1 then C.chime(ORDER, "CURSOR_UD") end
+            if no or not q then bag.mode = nil return C.chime(ORDER, "CANCEL") end
             if not yes then return end
             local what = m.list[m.at][2]
             bag.mode = nil
-            if what == "equip" then if not C.loading then C.pick(q.arm) end
+            if what == "mix" or what == "pad" then C.chime(ORDER, "DECIDE", what == "mix" and CHOOSE or ASSIGN, q) end
+            if what == "equip" then
+                if C.loading then return C.chime(ORDER, "ERROR") end
+                C.pick(q.arm)
+                C.chime(ORDER, "DECIDE", EQUIP, q)
             elseif what == "use" or what == "give" then
                 local n = #bag.heal
                 if what == "use" then drink(q.heal) else give(q.heal) end
@@ -4016,16 +4033,18 @@ C.bag_setup = function()
             elseif what == "mix" then bag.mode, bag.from = "mix", bag.cur
             elseif what == "pad" then bag.mode, bag.to = "pad", q.pad or 1 end
         elseif bag.mode == "mix" then
-            if no then bag.mode, bag.cur = nil, bag.from
+            local a = bag.grid[bag.from]
+            if no or yes and bag.cur == bag.from then bag.mode, bag.cur = nil, bag.from C.chime(GRID, "CANCEL")
             elseif yes then
-                if bag.cur == bag.from then bag.mode = nil
-                elseif combine(bag.grid[bag.from], q) then bag.mode = nil
-                else note(C.T("THEY CANNOT BE COMBINED", "NO SE PUEDEN COMBINAR")) end
+                if combine(a, q) then bag.mode = nil C.chime(GRID, "DECIDE", MIX, a, q)
+                else note(C.T("THEY CANNOT BE COMBINED", "NO SE PUEDEN COMBINAR")) C.chime(GRID, "ERROR") end
             elseif down & PADS ~= 0 then move(down) end
         elseif bag.mode == "pad" then           -- the arrow picks the place; X assigns it, and what was there goes to the old place
             for i = 1, 4 do if down & DIR[i] ~= 0 then bag.to = i end end
-            if no or not q then bag.mode = nil
+            if down & PADS ~= 0 then C.chime(CROSS, down & (B.UP | B.DOWN) ~= 0 and "CURSOR_UD" or "CURSOR_LR") end
+            if no or not q then bag.mode = nil C.chime(CROSS, "CANCEL")
             elseif yes then
+                C.chime(CROSS, "DECIDE")
                 local old
                 for i = 1, 4 do if bag.pads[i] == q.key then old = i end end
                 if old == bag.to then bag.pads[old] = nil                   -- choosing the one it already has clears it
@@ -4037,14 +4056,17 @@ C.bag_setup = function()
                 told(string.format("shortcut %d: %s", bag.to, bag.pads[bag.to] or "cleared"))
             end
         elseif bag.mode == "move" then
-            if no then bag.mode, bag.cur = nil, bag.from
-            elseif yes or down & B.SQUARE ~= 0 then if relocate(bag.from, bag.cur) then bag.mode = nil end
+            local a = bag.grid[bag.from]
+            if no then bag.mode, bag.cur = nil, bag.from C.chime(GRID, "CANCEL")
+            elseif yes or down & B.SQUARE ~= 0 then
+                if relocate(bag.from, bag.cur) then bag.mode = nil C.chime(GRID, "DECIDE", PLAIN, a, q) else C.chime(GRID, "ERROR") end
             elseif down & PADS ~= 0 then move(down) end
         elseif down & PADS ~= 0 then move(down)
-        elseif yes and q then bag.mode, bag.menu = "menu", { list = commands(q), at = 1 }
-        elseif no or down & B.TRIANGLE ~= 0 then bag.open = nil
-        elseif down & B.SQUARE ~= 0 and q then bag.mode, bag.from = "move", bag.cur end
+        elseif yes and q then bag.mode, bag.menu = "menu", { list = commands(q), at = 1 } C.chime(GRID, "DECIDE", PLAIN, q)
+        elseif no or down & B.TRIANGLE ~= 0 then C.bag_close()
+        elseif down & B.SQUARE ~= 0 and q then bag.mode, bag.from = "move", bag.cur C.chime(GRID, "DECIDE", CHOOSE, q) end
     end
+    function C.bag_close() if bag.open then bag.open = nil C.chime(ALL, "CLOSE") end end
     local function quick(down)                      -- outside the inventory, the D-pad brings out what is assigned
         for i = 1, 4 do
             if down & DIR[i] ~= 0 then
@@ -4059,10 +4081,11 @@ C.bag_setup = function()
     function C.bag_keys(b, down)                    -- every frame; what is used here does not reach the rest
         C.keys_down = nil
         local jack = C.p2:call("get_IsJack") == true
-        if bag.open and (C.menu or C.down or b & B.L2 ~= 0 or jack) then bag.open = nil end
+        if C.menu or C.down or b & B.L2 ~= 0 or jack then C.bag_close() end
         if not bag.open then
             if down & B.TRIANGLE ~= 0 and b & B.L2 == 0 and not C.menu and not C.down and gun.list and not jack then
                 bag.open, bag.fade, bag.mode, bag.flash = true, 0, nil, nil
+                C.chime(ALL, "OPEN")
                 layout()
                 bag.cur = gun.ty and seek("a" .. gun.ty) or bag.cur
             elseif b & L1 == 0 and down & PADS ~= 0 and not C.menu and not C.down and gun.list and not jack then quick(down) end
@@ -4372,6 +4395,7 @@ C.bag_setup = function()
 end
 C.bag_setup()
 function C.forget()                             -- player 2's character is gone, or another one replaces it
+    if C.bag_close then C.bag_close() end
     C.p2, C.ctrl, C.ord, C.tr2, C.ord_addr = nil, nil, nil, nil, nil
     voice.seq, voice.fsm = nil, nil
     heard.at, heard.gun1, heard.hand, heard.tag2, heard.seen, heard.made, heard.wait, heard.asked, heard.mute, heard.last = {}, nil, nil, nil, nil, nil, nil, nil, nil, 0

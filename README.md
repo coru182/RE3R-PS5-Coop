@@ -41,7 +41,7 @@ Raccoon City is easier with backup. Player 1 plays the campaign as usual, player
 - **Drop in, drop out:** player 2 joins and leaves at any time with the second controller
 - **Real split screen**, with an independent camera per player and the full lighting of the game on both halves
 - **Player 2 is a full character:** walks, jogs, aims, fires, reloads, opens doors, picks up items and switches weapons
-- **Their own inventory**, built from the game's own interface: combine items, equip weapons and set D-pad shortcuts while player 1 keeps playing
+- **Their own inventory**, built from the game's own interface and sounds: combine items, equip weapons and set D-pad shortcuts while player 1 keeps playing
 - **Enemies go after both players**, and can grab either of them
 - **Down, not out:** when player 2 runs out of health, player 1 can walk over and help them up
 - **Options menu in the game:** infinite ammo, damage, camera speed, vibration and more

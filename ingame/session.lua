@@ -56,6 +56,36 @@ function S.turn(speed, aiming) return speed * (aiming and set.aim or set.camera)
 function S.tilt(y) return set.invert and -y or y end
 function S.wound(loss) return loss <= 0 and loss or set.damage == 0 and 0 or set.damage == 1 and math.ceil(loss / 2) or loss end
 
+---------------------------------------------------------------- sounds
+-- The menus of the mod sound like the game's own. Each menu of the game has a class with the numbers of its sounds, such as
+-- gui.OPTION_SUB.GUI_OPTION_SUB_DECIDE, and GUIMaster plays them; a number it does not know plays nothing.
+-- Some change with the item and with what is done with it: kind is a gui.EsInventorySlotBehavior.DecideType, and a and b are
+-- things of player 2's inventory. The game writes those four values every time before playing them, so they are not restored.
+local chimes, broken = {}, 0
+function S.chime(menu, what, kind, a, b)
+    if broken > 2 then return end
+    local ok, e = pcall(function()
+        local name = "GUI_" .. menu .. "_" .. what
+        if chimes[name] == nil then
+            local ty = sdk.find_type_definition(N .. "gui." .. menu)
+            local field = ty and ty:get_field(name)
+            chimes[name] = field and field:get_data(nil) or false
+            if not chimes[name] then log.info("[session] the game does not have the sound " .. name) end
+        end
+        local gui = chimes[name] and sdk.get_managed_singleton(N .. "gui.GUIMaster")
+        if not gui then return end
+        local about = kind and gui:call("getWwisePropertyIngameBehavior")
+        if about then
+            about:call("set_ItemId", a and not a.arm and a.id or 0)
+            about:call("set_CombinedItemId", b and not b.arm and b.id or 0)
+            about:call("set_WeaponId", a and a.arm and a.ty or -1)
+            about:call("set_NewDecideType", kind)
+        end
+        gui:call("wwiseTriggerTarget", chimes[name])
+    end)
+    if not ok then broken = broken + 1 log.info("ERROR sound: " .. tostring(e)) end
+end
+
 ---------------------------------------------------------------- the session
 function S.start(C, H)
     local try, alive, single, each, addr, obj = H.try, H.alive, H.single, H.each, H.addr, H.obj
@@ -274,6 +304,7 @@ function S.start(C, H)
         told("player 2 brought back")
     end
     local PERCENT = { min = 40, max = 250, step = 10, unit = " %" }
+    local CHIME = { page = "PAGE", move = "CURSOR_UD", change = "CURSOR_LR", ok = "DECIDE", no = "ERROR" }      -- like the game's options
     board = coop_menu({
         game = "RESIDENT EVIL 3", version = S.VERSION, lang = S.lang,
         area = function(p)
@@ -281,7 +312,9 @@ function S.start(C, H)
             return (p - 1) * 960, 0, 960, 1080
         end,
         ready = function(p) return C.p1 ~= nil and s.ready == true and not C.menu and H.busy() ~= true and not (p == 2 and C.bag and C.bag.open) end,
-        opened = function(p) told("menu opened by player " .. p) end,
+        opened = function(p) told("menu opened by player " .. p) S.chime("OPTION_MAIN", "OPEN") end,
+        closed = function() S.chime("OPTION_MAIN", "CLOSE") end,
+        sound = function(what) if CHIME[what] then S.chime("OPTION_SUB", CHIME[what]) end end,
         tap = function(p) if p == 2 then fetch() end end,
         changed = S.save,
         pages = {

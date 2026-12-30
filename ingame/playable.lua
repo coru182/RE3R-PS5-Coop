@@ -543,7 +543,6 @@ function __playable(C, H)
         C.forget()
         C.real, C.p2, C.type2, C.tr2 = true, c, c:call("get_SurvivorType"), R.go:call("get_Transform"):add_ref()
         C.yaw, C.pitch = yaw, pitch
-        if C.bag then C.bag.open = nil end
         H.settle()
         try("bank", bench, true)
         c:call("setPosition", Vector3f.new(at.x, at.y, at.z))

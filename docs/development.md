@@ -64,6 +64,7 @@ The payload never reads code from an encrypted game: it first checks the install
 - **Buttons.** `InputSystem.Inhibit` is a mask of blocked buttons, one bit per `InputDefine.Kind`, and the story uses it too. While player 1 has the menu open every bit is set, and the game's own value is given back afterwards. `setInhibit(false)` is not used because it clears the whole mask.
 - **Options** are in `coop_settings.json`, written by the payload process, outside the game. Out of range values are brought back into range.
 - **The menu** (`menu.lua`) knows nothing about the game. It gets the buttons of both controllers, draws with `draw.*` in a screen of 1920 x 1080 and returns through callbacks. While it is open, its half is drawn on segment 60, over the interface of the game.
+- **Sounds.** `C.chime(menu, what)` plays a sound of the game's own menus. Each of them has a class with its numbers (`gui.OPTION_SUB.GUI_OPTION_SUB_DECIDE`), and `GUIMaster.wwiseTriggerTarget` plays them. The ones of the inventory also depend on the item and on what is done with it, which is written first in `EsWwisePropertyIngameBehavior`.
 - **Texts** are written in both languages next to each other: `C.T("english", "castellano")`. The language is the one of the game (`via.gui.GUISystem.get_MessageLanguage`).
 
 ### The character

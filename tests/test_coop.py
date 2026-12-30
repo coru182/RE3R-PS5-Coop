@@ -15,7 +15,7 @@ CASES=(("ok",6,("Player 2 has a weapon","fires: weapon 21","asking the weapon"),
  ("other",1,("this version of RE3 is not supported. Nothing was modified",),F),("dirty",1,("already loaded",),F),("nofunc",1,("missing 'strtod'",),F),("noplayer",6,("no player appeared",),F),
  ("ok",6,(SWITCH,"hooks in place after 30 frames, 0 missing","areas ready: 11","Carlos (playable) is player 2","requests stopped inside: 1","objects 1, ranges 11, inside 0, playable character offline.survivor.player.PlayerCondition",
   "camera record: inside their own true, outside the game's true, far 1000","damage to what took the place of an old record: 0","pad reads true, by hand true","the companion is back: offline.survivor.npc.NpcCondition, objects 0, ranges 0","old camera records written to: 0"),os.environ["PLAYABLE"]),
- ("ok",6,(SESSION,"session: 15 good, 0 bad"),os.environ["WEAPONS"]))
+ ("ok",6,(SESSION,"session: 23 good, 0 bad"),os.environ["WEAPONS"]))
 HERE=os.path.dirname(os.path.abspath(__file__))
 def one(c):
     # The options live in the data folder: with "auto" player 2 joins alone; in the session case they join with the buttons.

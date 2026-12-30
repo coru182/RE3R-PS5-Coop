@@ -16,6 +16,8 @@ The first version meant for everyone. Not yet confirmed on console.
 - If there is no character for player 2 in some part of the game, a message says so and the screen stays whole until there is one.
 - The plenty of ammo given to both players for testing is gone. It is now the "Infinite ammo" option, off at first. Player 2's real count comes back when it is turned off.
 - The payload tells apart a closed game, another game and a build that is not supported.
+- The options menu and player 2's inventory make the sounds of the game's own menus, each in the same case as in player 1's: moving, choosing, equipping, combining, healing, assigning a shortcut and picking things up.
+- Leaving with the inventory open no longer keeps it open, which also stopped the options menu from opening with the second controller.
 - If the second controller turns off and comes back, it is recognised again.
 - The log is in English.
 - Options and player 2's items are kept in `/data/re3core/data`. What earlier test builds saved in `/data/re3core/datos` is still read.

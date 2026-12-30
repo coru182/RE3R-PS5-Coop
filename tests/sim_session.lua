@@ -15,7 +15,20 @@ local function till(what, f, most)
     check(what, false)
 end
 local function press(i, b, n) hold[i] = b wait(n or 4) hold[i] = 0 wait(4) end
-local TOUCH, OPTIONS, STICKS, CROSS, CIRCLE, DOWN, RIGHT, R1 = 0x4000, 0x8000, 4096 | 8192, 32, 128, 2, 8, 1024
+local TOUCH, OPTIONS, STICKS, CROSS, CIRCLE, DOWN, RIGHT, R1, TRIANGLE = 0x4000, 0x8000, 4096 | 8192, 32, 128, 2, 8, 1024, 16
+-- The sounds of the menus: the numbers the game has for them, read from its type database and handed to its own player.
+local rung, single, gui = {}, sdk.get_managed_singleton, nil
+function sdk.get_managed_singleton(n)
+    if n ~= "offline.gui.GUIMaster" then return single(n) end
+    gui = gui or single(n) or sdk.create_instance(n):add_ref()
+    return { call = function(_, k, ...) if k == "wwiseTriggerTarget" then rung[#rung + 1] = string.format("%08x", (...)) end return gui:call(k, ...) end }
+end
+local function rang(what, want)
+    local got = table.concat(rung, " ")
+    rung = {}
+    if got ~= want then say("sounds: " .. got) end
+    check("sounds: " .. what, got == want)
+end
 local plan = coroutine.wrap(function()
     local S, s = __session, C.session
     local mask = sdk.create_instance("offline.InputSystem.ButtonMaskBit"):add_ref()
@@ -30,12 +43,16 @@ local plan = coroutine.wrap(function()
     till("its menu opens", function() return C.board.open == 2 end)
     hold[2] = 0 wait(30)
     check("over the interface of the game", __draw.high == 2 and C.off2 == true)
+    rang("open", "4744df7c")
     press(2, R1) press(2, DOWN) press(2, RIGHT) wait(150)
+    rang("page, move, change", "114f1e51 727a8b37 baf3f5bd")
     check("endless ammunition for player 2", S.set.endless == 1)
     press(2, DOWN) press(2, RIGHT)
     check("damage", S.set.damage == 1)
+    rung = {}
     press(2, CIRCLE)
     till("it closes", function() return not C.board.open and C.off2 == false end, 60)
+    rang("close", "3f45c885")
     hold[1] = STICKS
     till("the menu of player 1", function() return C.board.open == 1 end)
     hold[1] = 0 wait(4)
@@ -49,7 +66,16 @@ local plan = coroutine.wrap(function()
     check("and stays out", not C.p2 and not C.view)
     press(2, TOUCH | OPTIONS)
     till("comes in again", function() return C.p2 ~= nil and C.view end)
+    S.set.damage = 0                                    -- the health of the simulator falls by itself
     wait(100)
+    rung = {}
+    press(2, TRIANGLE) press(2, RIGHT) press(2, DOWN)
+    rang("the inventory of player 2", "e369e5b4 b7623a11 8fe2435a")
+    check("it is open", C.bag.open == true)
+    press(2, TOUCH | OPTIONS)
+    till("goes out with it open", function() return s.stage == "out" end)
+    rang("it closes", "b987e57c")
+    check("and does not stay open", not C.bag.open)
     say(string.format("session: %d good, %d bad", good, bad))
     while true do wait(1) end
 end)
