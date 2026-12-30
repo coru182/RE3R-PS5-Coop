@@ -1,6 +1,6 @@
--- Las piezas del juego para la mitad del jugador 2, con un arbol de mentira: armado, lugar en la mitad, estados y numeros.
+-- The game's pieces for player 2's half, with a pretend tree: set-up, place on the half, states and numbers.
 local ok, all = true, 0
-local function check(v, s) all = all + 1 if not v then ok = false end print((v and "OK  " or "MAL ") .. s) end
+local function check(v, s) all = all + 1 if not v then ok = false end print((v and "OK  " or "FAIL ") .. s) end
 local by, last = {}, 0x1000
 local function mem() last = last + 0x1000 return last end
 local BASE = { ["via.gui.Panel"] = "via.gui.Control", ["via.gui.View"] = "via.gui.Control", ["via.gui.Control"] = "via.gui.TransformObject" }
@@ -21,11 +21,11 @@ local function thing(ty, name)
         elseif f == "get_PlayState" then return o.now elseif f == "set_PlayState" then o.now, o.count = a, (o.count or 0) + 1
         elseif f == "set_UVPatternNo" then o.uv = a elseif f == "set_ForceInvisible" then o.gone = a elseif f == "set_Message" then o.text = a
         elseif f == "get_Size" or f == "get_FontSize" then return { get_field = function() return 10 end } elseif f == "get_FontSlot" then return 0
-        else error("metodo inesperado " .. f) end
+        else error("unexpected method " .. f) end
     end
     return o
 end
-local function add(o, spec)                         -- { nombre, tipo, estados, hijos }
+local function add(o, spec)                         -- { name, type, states, children }
     local before
     for _, s in ipairs(spec) do
         local c = thing("via.gui." .. s[2], s[1])
@@ -84,63 +84,63 @@ local _, e = pcall(dofile, "ingame/pieces.lua") if e then print(e) end
 local P = __pieces
 for _ = 1, 70 do P.step(true) end
 local A = made.re3coop_ps5_ammo
-check(A and A.g.sets.set_RenderOutputID == 2 and A.g.sets.set_Segment == 6 and A.drawn == false, "la copia va a la salida del jugador 2, en la misma capa, y espera escondida")
-check(P.bad.vital and not P.get("vital") and P.vital("FINE") == nil, "la que no tiene las partes esperadas no se usa")
-check(P.ammo(15, 30, true) == true and A.drawn == true, "el contador se ve cuando se lo pide")
+check(A and A.g.sets.set_RenderOutputID == 2 and A.g.sets.set_Segment == 6 and A.drawn == false, "the copy goes to player 2's output, on the same layer, and waits hidden")
+check(P.bad.vital and not P.get("vital") and P.vital("FINE") == nil, "one without the expected parts is not used")
+check(P.ammo(15, 30, true) == true and A.drawn == true, "the counter shows when it is asked for")
 local top = A.g.view.kids.main local t0 = top.kids.c_type.kids.c_type0
-check(top.now == "FADE_IN" and t0.now == "FULL" and t0.kids.m_num0.text == "15" and t0.kids.m_num1.text == "30", "con sus numeros y el color de lleno")
-local n = t0.count P.step(true) P.ammo(15, 30, true) check(t0.count == n, "sin repetir lo que ya esta puesto")
-P.step(true) P.ammo(0, 30, false, true) check(t0.now == "EMPTY" and top.now == "FADE_OUT", "vacio y yendose")
-local function where(g, x, y, k)                    -- la cuenta del motor: anclaje + escala x (punto - anclaje)
+check(top.now == "FADE_IN" and t0.now == "FULL" and t0.kids.m_num0.text == "15" and t0.kids.m_num1.text == "30", "with its numbers and the colour for full")
+local n = t0.count P.step(true) P.ammo(15, 30, true) check(t0.count == n, "without repeating what is already set")
+P.step(true) P.ammo(0, 30, false, true) check(t0.now == "EMPTY" and top.now == "FADE_OUT", "empty and on its way out")
+local function where(g, x, y, k)                    -- the engine's sum: anchor + scale x (point - anchor)
     local r = 0x90 + 4 * 16 local ax, ay = g.m[0x1D0 + k * 16], g.m[0x1D4 + k * 16]
     return (ax + g.m[r] * (x - ax)) / 2, ay + g.m[r + 4] * (y - ay)
 end
-local x, y = where(A.g, 1920, 1080, 8) check(math.abs(x - 960) < 0.1 and math.abs(y - 1080) < 0.1, "la esquina de abajo a la derecha queda en la de su mitad")
-P.step(true) P.step(true) check(A.drawn == false, "si nadie lo pide, se esconde")
+local x, y = where(A.g, 1920, 1080, 8) check(math.abs(x - 960) < 0.1 and math.abs(y - 1080) < 0.1, "the bottom right corner ends up in that of their half")
+P.step(true) P.step(true) check(A.drawn == false, "if nobody asks for it, it hides")
 local gun, herb = { arm = 1, ty = 21, id = 21, key = "a21", n = 30, full = true, wide = true, pad = 4 }, { heal = 2, id = 2, n = 1, hide = true }
-for i = 0, 19 do local s = made.re3coop_ps5_slots.g.view.kids.main.kids.c_position_move.kids.mode.kids.c_list s.p = { x = 732, y = 168 } s = s.kids[string.format("c_slot_item%02d", i)] s.p = { x = 60 + i % 4 * 112, y = 60 + i // 4 * 112 } end   -- como en el juego: contados desde la lista
+for i = 0, 19 do local s = made.re3coop_ps5_slots.g.view.kids.main.kids.c_position_move.kids.mode.kids.c_list s.p = { x = 732, y = 168 } s = s.kids[string.format("c_slot_item%02d", i)] s.p = { x = 60 + i % 4 * 112, y = 60 + i // 4 * 112 } end   -- as in the game: counted from the list
 local view = { list = { [0] = gun, [1] = "covered", [2] = herb }, total = 12, cursor = 2, gun = 21, fits = {} }
-P.step(true) check(P.slots(view) == true, "los casilleros se arman")
+P.step(true) check(P.slots(view) == true, "the slots are set up")
 local G = made.re3coop_ps5_slots.g local mode = G.view.kids.main.kids.c_position_move.kids.mode local L = mode.kids.c_list.kids
 local a, b, c, d = L.c_slot_item00, L.c_slot_item01, L.c_slot_item02, L.c_slot_item03
-check(a.now == "DEFAULT_W" and a.kids.c_item.kids.c_equip.now == "EQUIPE" and a.kids.c_shortcut.now == "LEFT" and a.kids.c_item.kids.icon_item.pic == "setWeaponIconTexture21", "el arma en la mano: doble, con la E, su flecha y su dibujo")
-check(a.kids.c_item.kids.c_num.now == "DIGIT_2" and a.kids.c_item.kids.c_num.kids.c_num_cr.now == "FULL" and a.kids.c_item.kids.c_num.kids.c_num_cr.kids.m_num.text == "30", "y sus balas en verde")
-check(b.gone == true and c.now == "SELECT" and c.kids.c_item.kids.c_num.gone == true and d.now == "BLANK" and d.kids.c_item.gone == true and L.c_slot_item12.gone == true, "tapado, elegido, vacio y sobrante")
-check(mode.kids.c_pointer_move.p.x == 224 and mode.kids.c_pointer_move.p.y == 0, "la flecha va al elegido") check(c.kids.c_slot.kids.blur.gone == true, "sin el desenfoque, que es de la otra camara")
-x, y = where(G, 742, 178, 4) local x2 = where(G, 1178, 178, 4) check(math.abs(x - 70.1) < 0.2 and math.abs(y - 153.1) < 0.2 and x2 < 446, "la grilla entra a la izquierda de su mitad")
+check(a.now == "DEFAULT_W" and a.kids.c_item.kids.c_equip.now == "EQUIPE" and a.kids.c_shortcut.now == "LEFT" and a.kids.c_item.kids.icon_item.pic == "setWeaponIconTexture21", "the weapon in hand: double, with the E, its arrow and its picture")
+check(a.kids.c_item.kids.c_num.now == "DIGIT_2" and a.kids.c_item.kids.c_num.kids.c_num_cr.now == "FULL" and a.kids.c_item.kids.c_num.kids.c_num_cr.kids.m_num.text == "30", "and its ammo in green")
+check(b.gone == true and c.now == "SELECT" and c.kids.c_item.kids.c_num.gone == true and d.now == "BLANK" and d.kids.c_item.gone == true and L.c_slot_item12.gone == true, "covered, selected, empty and left over")
+check(mode.kids.c_pointer_move.p.x == 224 and mode.kids.c_pointer_move.p.y == 0, "the arrow goes to the selected one") check(c.kids.c_slot.kids.blur.gone == true, "without the blur, which belongs to the other camera")
+x, y = where(G, 742, 178, 4) local x2 = where(G, 1178, 178, 4) check(math.abs(x - 70.1) < 0.2 and math.abs(y - 153.1) < 0.2 and x2 < 446, "the grid fits on the left of their half")
 local K = mode.kids.c_command local W = K.kids.list_command
-check(K.gone == true and not P.commands(), "sin menu, el del juego esta escondido")
+check(K.gone == true and not P.commands(), "without a menu, the game's is hidden")
 view.menu = { list = { { "Use", pic = 2 }, { "Combine", pic = 6 } }, at = 2 } P.step(true) P.slots(view)
 local i0, i1 = W.kids.si_command00, W.kids.si_command01
-check(P.commands() and K.gone == false and K.now == "FADE_IN" and W.kids.c_command_bg.now == "size_2" and W.kids.si_command02.gone == true, "el menu del juego, con su fondo para dos ordenes")
-check(i0.kids.c_selector.gone == true and i1.kids.c_selector.gone == true, "sin el selector de cantidad al lado de las ordenes")
-check(i0.kids.m_command.text == "Use" and i0.kids.icon_command.uv == 2 and i1.kids.icon_command.uv == 6 and i1.now == "FOCUS" and i0.now ~= "FOCUS" and i1.p.y == 49, "cada orden con su texto, su dibujo y la elegida marcada")
-check(W.p.x == 732 + 60 + 224 + 82 and W.p.y == 250, "al lado del casillero elegido")
-x, y = where(G, W.p.x - 28, W.p.y, 4) x2 = where(G, W.p.x + 228, W.p.y, 4) check(x > 0 and x2 < 960 and y > 0, "y entero dentro de la mitad del jugador 2")
-check(mode.now == "LINE3" and mode.kids.c_list.now == "LINE3", "con tres filas, el estado de tres filas")
-i0.now = "FOCUS" P.step(true) P.slots(view) check(i0.now == "UNFOCUS", "si la lista marca otra sola, se corrige")
-view.menu = { list = { { "a" }, { "b" }, { "c" }, { "d" } }, at = 1 } P.step(true) P.slots(view) check(not P.commands() and K.gone == true, "si no entran todas, lo dibuja el otro archivo")
+check(P.commands() and K.gone == false and K.now == "FADE_IN" and W.kids.c_command_bg.now == "size_2" and W.kids.si_command02.gone == true, "the game's menu, with its background for two orders")
+check(i0.kids.c_selector.gone == true and i1.kids.c_selector.gone == true, "without the amount selector next to the orders")
+check(i0.kids.m_command.text == "Use" and i0.kids.icon_command.uv == 2 and i1.kids.icon_command.uv == 6 and i1.now == "FOCUS" and i0.now ~= "FOCUS" and i1.p.y == 49, "each order with its text, its picture and the selected one marked")
+check(W.p.x == 732 + 60 + 224 + 82 and W.p.y == 250, "next to the selected slot")
+x, y = where(G, W.p.x - 28, W.p.y, 4) x2 = where(G, W.p.x + 228, W.p.y, 4) check(x > 0 and x2 < 960 and y > 0, "and whole inside player 2's half")
+check(mode.now == "LINE3" and mode.kids.c_list.now == "LINE3", "with three rows, the state for three rows")
+i0.now = "FOCUS" P.step(true) P.slots(view) check(i0.now == "UNFOCUS", "if the list marks another one by itself, it is corrected")
+view.menu = { list = { { "a" }, { "b" }, { "c" }, { "d" } }, at = 1 } P.step(true) P.slots(view) check(not P.commands() and K.gone == true, "if they do not all fit, the other file draws it")
 view.menu = nil
-view.mix, view.cursor, view.fits = 2, 0, { [0] = false } P.step(true) P.slots(view) check(a.kids.c_cover_compoe.gone == false and a.now == "SELECT_W" and c.kids.c_cover_compoe.gone == true, "mezclando, lo que no va queda tapado")
+view.mix, view.cursor, view.fits = 2, 0, { [0] = false } P.step(true) P.slots(view) check(a.kids.c_cover_compoe.gone == false and a.now == "SELECT_W" and c.kids.c_cover_compoe.gone == true, "combining, what does not go is covered")
 view.mix, view.cursor, view.carry, view.carried = nil, 3, 0, gun P.step(true) P.slots(view)
-local D = L.c_dup_slot_move check(D.gone == false and D.p.x == 336 and D.kids.c_dup_slot.now == "FADE_IN_W" and D.kids.c_dup_slot.kids.c_item.kids.icon_item.pic == "setWeaponIconTexture21" and a.kids.c_slot.now == "DECIDE_UNFOCUS_W", "moviendo: la copia va con el elegido y el de origen queda marcado")
-view.carry, view.carried = nil, nil P.step(true) P.slots(view) check(D.gone == true and a.kids.c_slot.now == "DEFAULT_W", "y al soltarlo no queda nada")
-local v = { list = { gun, nil, herb }, here = 1, hit = true, hud = true } P.step(true) check(P.quick(v) == true, "la cruceta se arma")
+local D = L.c_dup_slot_move check(D.gone == false and D.p.x == 336 and D.kids.c_dup_slot.now == "FADE_IN_W" and D.kids.c_dup_slot.kids.c_item.kids.icon_item.pic == "setWeaponIconTexture21" and a.kids.c_slot.now == "DECIDE_UNFOCUS_W", "moving: the copy goes with the selected one and the origin stays marked")
+view.carry, view.carried = nil, nil P.step(true) P.slots(view) check(D.gone == true and a.kids.c_slot.now == "DEFAULT_W", "and once let go nothing is left")
+local v = { list = { gun, nil, herb }, here = 1, hit = true, hud = true } P.step(true) check(P.quick(v) == true, "the D-pad is set up")
 local Q = made.re3coop_ps5_quick.g.view.kids.c_shortcut local T, R = Q.kids.c_slot_top, Q.kids.c_slot_right
-check(Q.now == "FADE_IN" and T.now == "FOCUS_W" and T.kids.c_slot.now == "DEFAULT_W" and T.kids.icon_item.gone == false and R.now == "DEFAULT_BLANK", "aparece de a poco, con la apretada encendida y su dibujo a la vista")
-v.here = 2 P.step(true) P.quick(v) check(T.now == "UNFOCUS_W" and R.now == "FOCUS_BLANK" and R.kids.c_slot.now == "BLANK", "al apretar otra se apaga la de antes; una vacia tambien se enciende")
-n = R.count v.hit = false P.step(true) P.quick(v) check(R.count == n, "sin volver a empezar en cada cuadro") v.hit = true P.step(true) P.quick(v) check(R.count == n + 1, "pero si, si se la aprieta de nuevo")
-v.bye = true P.step(true) P.quick(v) check(Q.now == "FADE_OUT", "y se va de a poco") check(Q.kids.c_assist_move.gone == true, "sin cartel fuera del inventario")
+check(Q.now == "FADE_IN" and T.now == "FOCUS_W" and T.kids.c_slot.now == "DEFAULT_W" and T.kids.icon_item.gone == false and R.now == "DEFAULT_BLANK", "fades in, with the pressed one lit and its picture in sight")
+v.here = 2 P.step(true) P.quick(v) check(T.now == "UNFOCUS_W" and R.now == "FOCUS_BLANK" and R.kids.c_slot.now == "BLANK", "pressing another one the previous goes dark; an empty one lights up too")
+n = R.count v.hit = false P.step(true) P.quick(v) check(R.count == n, "without starting over on every frame") v.hit = true P.step(true) P.quick(v) check(R.count == n + 1, "but it does if it is pressed again")
+v.bye = true P.step(true) P.quick(v) check(Q.now == "FADE_OUT", "and fades out") check(Q.kids.c_assist_move.gone == true, "no label outside the inventory")
 v = { list = { gun, nil, herb }, here = 1, set = true, label = "Erase" } P.step(true) P.quick(v)
-local As = Q.kids.c_assist_move check(Q.kids.c_key.now == "REGISTER" and As.gone == false and As.kids.c_assist_position.now == "TOP_W" and As.kids.c_assist_position.kids.c_assist_comp.kids.m_text.text == "Erase", "asignando, el cartel del juego al lado de la elegida")
-P.step(true) P.quick({ list = { gun, nil, herb }, done = 1 }) check(T.now == "DECIDE_W" and As.gone == true, "y el relleno de color solo al confirmar")
-local U = made.re3coop_ps5_guide.g.view.kids.main U.kids.c_guide.kids.m_btn.p = { x = 1820, y = 1005 } P.step(true) check(P.guide("Move it.", "<A> Ok") == true, "la ayuda y los botones, por el lugar que dice el juego")
+local As = Q.kids.c_assist_move check(Q.kids.c_key.now == "REGISTER" and As.gone == false and As.kids.c_assist_position.now == "TOP_W" and As.kids.c_assist_position.kids.c_assist_comp.kids.m_text.text == "Erase", "assigning, the game's label next to the chosen one")
+P.step(true) P.quick({ list = { gun, nil, herb }, done = 1 }) check(T.now == "DECIDE_W" and As.gone == true, "and the coloured fill only when confirming")
+local U = made.re3coop_ps5_guide.g.view.kids.main U.kids.c_guide.kids.m_btn.p = { x = 1820, y = 1005 } P.step(true) check(P.guide("Move it.", "<A> Ok") == true, "the help and the buttons, where the game says")
 local bt = U.kids.c_guide.kids.m_btn x, y = where(made.re3coop_ps5_guide.g, bt.p.x, bt.p.y, 4)
-check(bt.text == "<A> Ok" and U.kids.c_guide.kids.m_guide.text == "Move it." and x > 900 and x < 940 and math.abs(y - 996) < 1, "con sus textos, a la derecha de su mitad")
-check(U.kids.c_header.gone == true and U.kids.c_blur.gone == true and U.kids.c_guide.gone ~= true and U.kids.c_guide.kids.sheet1.gone == true and bt.gone ~= true, "y sin el resto de ese recurso")
-P.on = false P.step(true) check(P.slots(view) == nil and P.ammo(1, 1) == nil, "apagadas, dibuja el otro archivo") P.on = true
-P.step(false) P.step(false) check(made.re3coop_ps5_slots.drawn == false, "con la pausa se esconden")
-local q = c.kids.c_item c.kids.c_item.call = nil view.list[2] = nil P.step(true) check(P.slots(view) == nil and P.bad.slots, "un error deja afuera esa pieza y nada mas") P.step(true) check(P.ammo(1, 1) == true, "las otras siguen")
-live = false P.step(true) check(P.h.ammo == nil, "si se van con la escena, se arman de nuevo")
-local L1, R1 = P.PLACE.quick, P.PLACE.hud for n, p in pairs({ quick = L1, hud = R1 }) do local mid, w = p.x + p.k * 1520, 272 * p.k check(mid + w < 945 and mid - w > (n == "quick" and 455 or 0), "la cruceta entra entera con armas largas a los dos lados: " .. n) end
-print(all .. " comprobaciones") os.exit(ok and 0 or 1)
+check(bt.text == "<A> Ok" and U.kids.c_guide.kids.m_guide.text == "Move it." and x > 900 and x < 940 and math.abs(y - 996) < 1, "with their texts, on the right of their half")
+check(U.kids.c_header.gone == true and U.kids.c_blur.gone == true and U.kids.c_guide.gone ~= true and U.kids.c_guide.kids.sheet1.gone == true and bt.gone ~= true, "and without the rest of that resource")
+P.on = false P.step(true) check(P.slots(view) == nil and P.ammo(1, 1) == nil, "turned off, the other file draws") P.on = true
+P.step(false) P.step(false) check(made.re3coop_ps5_slots.drawn == false, "they hide during the pause")
+local q = c.kids.c_item c.kids.c_item.call = nil view.list[2] = nil P.step(true) check(P.slots(view) == nil and P.bad.slots, "an error leaves out that piece and nothing else") P.step(true) check(P.ammo(1, 1) == true, "the others go on")
+live = false P.step(true) check(P.h.ammo == nil, "if they go away with the scene, they are set up again")
+local L1, R1 = P.PLACE.quick, P.PLACE.hud for n, p in pairs({ quick = L1, hud = R1 }) do local mid, w = p.x + p.k * 1520, 272 * p.k check(mid + w < 945 and mid - w > (n == "quick" and 455 or 0), "the D-pad fits whole with long weapons on both sides: " .. n) end
+print(all .. " checks") os.exit(ok and 0 or 1)

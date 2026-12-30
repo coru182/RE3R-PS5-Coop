@@ -87,4 +87,10 @@ with tempfile.TemporaryDirectory() as d:
     old=bytearray(two(build70("offline"))); i=old.index(b"TDB\0"); old[i+4]=67
     run("TDB 67 is reported",bytes(old),1,["version 67 (discarded)"])
     run("no game",None,1,["not found"])
+    for n,f in (("core, eboot",d+"/e.bin"),("core, snapshot",d+"/tdb_live.bin")):
+        if n=="core, eboot": open(f,"wb").write(build70("offline"))
+        else: run("TDB 70 RE3, once more",two(build70("offline")),0,["RESULT: OK"])
+        r=subprocess.run([H+"/../re3host","-n","3","-d",d,"-o",d+"/o.txt",f,H+"/core.lua"],capture_output=True,text=True)
+        g=r.returncode==0 and "ALL GOOD" in r.stdout; ok&=g; print("OK " if g else "FAIL",n)
+        if not g: print(r.returncode,r.stdout[-2500:],r.stderr[-1500:])
 raise SystemExit(not ok)

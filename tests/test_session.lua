@@ -2,7 +2,7 @@
 -- and their file, the messages in both languages and the buttons that must not reach the game. Run it from the repository.
 local bad, good = 0, 0
 local function check(what, ok, more)
-    if ok then good = good + 1 print("OK   " .. what) else bad = bad + 1 print("MAL  " .. what .. (more and "  -> " .. tostring(more) or "")) end
+    if ok then good = good + 1 print("OK   " .. what) else bad = bad + 1 print("FAIL " .. what .. (more and "  -> " .. tostring(more) or "")) end
 end
 
 ---------------------------------------------------------------- the pretend game

@@ -1,13 +1,13 @@
--- El jugador 2 como un personaje de los que se manejan, en lugar de un acompanante: el Carlos de su parte de la historia, con
--- todos sus movimientos. Esquiva, camina de costado, apunta, recarga y siente su retroceso. El juego supone que hay uno solo:
--- lo que corre para el jugador 2 ve su propio control, su camara y sus cosas (ver ctx.c), y lo que le pediria a la camara, a la
--- pantalla o al control del jugador 1 va a los suyos o no llega.
+-- Player 2 as one of the game's playable characters instead of a companion: the Carlos of his own part of the story, with
+-- all his motions. He dodges, strafes, aims, reloads and feels his recoil. The game assumes there is only one: whatever
+-- runs for player 2 sees their own controller, camera and belongings (see ctx.c), and what it would ask of player 1's
+-- camera, screen or controller goes to player 2's or does not get through.
 function __playable(C, H)
     local X, N = __ctx, "offline."
     local floor, max, min, abs, sin, cos, sqrt, pi = math.floor, math.max, math.min, math.abs, math.sin, math.cos, math.sqrt, math.pi
     local try, comp, addr, single, each, alive, obj, B, WT = H.try, H.comp, H.addr, H.single, H.each, H.alive, H.obj, H.B, H.WT
     local PLAYER = N .. "survivor.player.PlayerCondition"
-    local MOST = 3                                  -- fallas seguidas antes de dejarlo
+    local MOST = 3                                  -- failures in a row before giving up
     local R = { logs = 0, fails = 0, keep = {} }
     C.R = R
     local function told(s) if R.logs < 300 then R.logs = R.logs + 1 log.info("[playable] " .. s) end end
@@ -17,8 +17,8 @@ function __playable(C, H)
     local function def(n) return sdk.find_type_definition(N .. n) end
     local function place(c) return c:call("get_GameObject"):call("get_Transform"):call("get_Position") end
 
-    ------------------------------------------------ lo que se cambia mientras corre el jugador 2
-    -- Cada zona es un pedazo de memoria del juego con una copia para el jugador 2. Las direcciones son las de esta version.
+    ------------------------------------------------ what is swapped while player 2 runs
+    -- Each range is a piece of the game's memory with a copy for player 2. The addresses are the ones of this build.
     local Z = {}
     local function roots()
         local r = { is = s(N .. "InputSystem"), sm = s(N .. "SurvivorManager"), pm = s(N .. "PlayerManager"), cs = s(N .. "camera.CameraSystem"),
@@ -29,13 +29,13 @@ function __playable(C, H)
         r.key = table.concat({ r.is, r.sm, r.pm, r.cs, r.im, r.em, r.at, r.units, r.mcc }, " ")
         return r
     end
-    local function give(at, o)                      -- anota un objeto como lo haria el juego, que al pisarlo suelta uno
+    local function give(at, o)                      -- stores an object the way the game would, which releases one when it is overwritten
         local a = o and addr(o) or 0
         if q(at) == a then return end
         if o then o:add_ref() end
         X.set(at, "q", a)
     end
-    local function like(o)                          -- una lista propia y vacia, del mismo tipo que la del juego
+    local function like(o)                          -- a list of our own, empty, of the same type as the game's
         if not obj(o) then return end
         local n = sdk.create_instance(o:get_type_definition():get_full_name())
         if not n then return end
@@ -43,21 +43,21 @@ function __playable(C, H)
         n:call(".ctor()")
         return n
     end
-    local function make(n)                          -- una pieza propia, del tipo que usa el juego
+    local function make(n)                          -- a part of our own, of the type the game uses
         local o = sdk.create_instance(N .. n)
         if not o then return end
         o = o:add_ref()
         o:call(".ctor()")
         return o
     end
-    local function lend(at, o)                      -- el jugador 2 ve su pieza; si no tiene, la del juego con una anotacion mas
+    local function lend(at, o)                      -- player 2 sees their part; if there is none, the game's, with one more reference
         if o then return give(at, o) end
         local a = q(at)
         if a ~= 0 then sdk.to_managed_object(a):add_ref() end
     end
-    -- La ficha de la camara (CameraStatus) la crea de nuevo el juego en cada cuadro y suelta la anterior. Por eso aca nunca se
-    -- cambia lo de adentro de una pieza de esas: se cambia a que pieza se apunta, y la del jugador 2 es propia y no se va nunca.
-    local function build(r)                         -- arma las zonas; si el juego mueve algo de lugar se arman de nuevo
+    -- The game makes the camera record (CameraStatus) again on every frame and frees the previous one. That is why what is inside
+    -- one of those is never changed here: what changes is which one is pointed at, and player 2's is their own and never goes away.
+    local function build(r)                         -- sets up the ranges; if the game moves something, they are set up again
         X.clear(false)
         Z = { r = r }
         Z.kind, Z.unit, Z.player, Z.pm = X.range(r.is + 0xD0, 8), X.range(r.units + 0x28, 8), X.range(r.sm + 0x50, 8), X.range(r.pm + 0x50, 0x30)
@@ -73,9 +73,9 @@ function __playable(C, H)
         end
         local m = R.mine
         lend(Z.pm, m.players)
-        X.set(Z.pm + 0x8, "q", 0, 0, 0)             -- su centro del cuerpo, y las cuentas de la partida
+        X.set(Z.pm + 0x8, "q", 0, 0, 0)             -- the centre of their body, and the counts of the game
         lend(Z.pm + 0x20, m.used)
-        X.set(Z.pm + 0x28, "q", 0)                  -- nada de lo suyo va a la partida guardada del jugador 1
+        X.set(Z.pm + 0x28, "q", 0)                  -- nothing of theirs goes to player 1's saved game
         X.set(Z.im, "q", 0)
         lend(Z.im + 0x8, m.bags)
         lend(Z.em, m.arms)
@@ -87,12 +87,12 @@ function __playable(C, H)
         told("areas ready: " .. tostring(select(4, X.stats())))
     end
     local function unit(k) return single("InputSystem"):call("getInputUnit", k) end
-    local function plug()                           -- el control 2 va enchufado en el segundo lugar del juego
+    local function plug()                           -- controller 2 is plugged into the game's second place
         local u = unit(2)
         if not u then return end
         R.unit = addr(u)
-        -- Los dos lugares miran la misma lista de botones prohibidos. Con el menu abierto se le prohiben todos al jugador 1: el
-        -- 2 mira una propia, con lo que prohibe el juego.
+        -- Both places look at the same list of forbidden buttons. With the menu open, player 1 has them all forbidden: player
+        -- 2 looks at a list of their own, with what the game forbids.
         try("forbidden buttons", function()
             local p = obj(u:call("get_Param"))
             if not p then return end
@@ -110,9 +110,9 @@ function __playable(C, H)
         local keys = obj(u:call("get_KeyAssignDictionary"))
         told(string.format("controller 2 in the second place: %s, buttons assigned %s", ok and tostring(addr(obj(u:call("get_Device"))) == C.pad_addr) or tostring(e), tostring(keys and keys:call("get_Count"))))
     end
-    local function view()                           -- la camara del jugador 2, escrita como la del juego
+    local function view()                           -- player 2's camera, written like the game's
         local v, r, f = C.view2, Z.r, X.set
-        local mine, real = R.mine and R.mine.status, r and q(r.mcc + 0x58) or 0     -- la del juego cambia siempre: se busca cada vez
+        local mine, real = R.mine and R.mine.status, r and q(r.mcc + 0x58) or 0     -- the game's always changes: it is looked up each time
         if not v or not mine or real == 0 then return end
         local st = addr(mine) + 0x10
         X.fresh(Z.mcc)
@@ -151,7 +151,7 @@ function __playable(C, H)
             f(at + 0x10, "f", d, d) f(at + 0x34, "f", d)
         end
     end
-    local function same_view()                      -- para el informe: las mismas cuentas, hechas para la camara del jugador 1
+    local function same_view()                      -- for the log: the same sums, done for player 1's camera
         local st = q(Z.r.mcc + 0x58)
         if st == 0 then return end
         local function g(at, n) local o = {} for i = 1, n do o[i] = X.get(st + at + 4 * (i - 1), "f") end return o end
@@ -166,9 +166,9 @@ function __playable(C, H)
         told(string.format("camera 1: yaw %.3f and computed %.3f, height %.3f and computed %.3f, row Z %.2f/%.2f, position %.2f/%.2f, quaternion %.3f/%.3f, view by projection differs %.4f, fov %.1f and base %.1f", e[2], a, e[1], b, w[9], z[1], w[13], pos[1],
             rot[2], sin(a / 2) * cos(b / 2), worst, X.get(st + 0x60, "f"), X.get(st + 0x64, "f")))
     end
-    local function own()                            -- cada cuadro: de quien es cada cosa
+    local function own()                            -- every frame: who each thing belongs to
         local r = Z.r
-        local kind = (C.menu or C.off2 or C.down or R.busy or not C.p1 or not C.pad) and 4 or 2      -- el cuarto lugar no tiene ningun control
+        local kind = (C.menu or C.off2 or C.down or R.busy or not C.p1 or not C.pad) and 4 or 2      -- the fourth place has no controller
         X.set(Z.kind, "i", kind)
         X.set(Z.unit, "q", q(r.units + 0x20 + 8 * kind))
         give(Z.player, R.cond)
@@ -176,7 +176,7 @@ function __playable(C, H)
         if R.head then give(Z.head, R.head) end
         if R.centre then give(Z.pm + 0x8, R.centre) end
         if Z.at and C.pad then give(Z.at, C.pad) end
-        local m = R.mine                            -- si algo suyo creo otra ficha de camara, vuelve a la propia
+        local m = R.mine                            -- if something of theirs made another camera record, back to their own
         if m.status and q(Z.st) ~= addr(m.status) then
             give(Z.st, m.status)
             R.taken = (R.taken or 0) + 1
@@ -186,11 +186,11 @@ function __playable(C, H)
         view()
     end
 
-    ------------------------------------------------ lo que el jugador 2 le pide al resto del juego
-    -- Donde entra el contexto, y que argumento es el objeto: 0 y 1, funciones del motor; 2, metodos del juego.
+    ------------------------------------------------ what player 2 asks of the rest of the game
+    -- Where the context comes in, and which argument is the object: 0 and 1, functions of the engine; 2, methods of the game.
     local POINTS = { { 0x22CF520, 0 }, { 0x24FEB80, 1 }, { 0x24FEB00, 1 }, { 0x24FEC50, 1 }, { 0x24FE920, 1 } }
     local ITS = { { "survivor.player.PlayerCondition", "onHitDamage onHitEmergencyDodge" }, { "survivor.Equipment", "onHitMeleeAttack" } }
-    -- Lo que mueve la camara, la pantalla o el control del jugador 1 no llega cuando lo pide el jugador 2.
+    -- What moves player 1's camera, screen or controller does not get through when player 2 asks for it.
     local QUIET = {
         { "camera.CameraSystem", "switchPlayerCamera switchPlayerSightCamera syncPlayerAngle StartDodgeForceTwirler EndDodgeForceTwirler setOverwriteParam clearOverwriteParam clearOverwriteGimmickParam switchGimmickTwirlerCamera endGimmickTwirlerCamera"
             .. " requestStopGimmickCamera requestStopGimmickSyncPlayerCamera setGimmickTwirlerLimmit exitAllCameraShake applyCameraShakeOffset applyLooseShakeParam playActionCamera stopActionCamera" },
@@ -205,7 +205,7 @@ function __playable(C, H)
     }
     local SKIP = sdk.PreHookResult.SKIP_ORIGINAL
     local function mute() if X.inside() then R.muted = (R.muted or 0) + 1 return SKIP end end
-    local function methods(class, names, f)         -- todas las versiones de esos metodos
+    local function methods(class, names, f)         -- every version of those methods
         local want, td = {}, def(class)
         for n in names:gmatch("%S+") do want[n] = true end
         for _, m in ipairs(td and td:get_methods() or {}) do
@@ -215,12 +215,12 @@ function __playable(C, H)
         for n, left in pairs(want) do if left then told("does not exist " .. class .. "." .. n) end end
     end
     local function unit_mine(args) return R.unit ~= nil and sdk.to_int64(args[2]) == R.unit end
-    -- Del control 2, lo que abre el inventario, la pausa o el mapa y los accesos rapidos los atiende el inventario del mod.
-    local BITS, WALK = ~(1 << 17 | 1 << 18 | 1 << 19 | 1 << 20 | 0xF << 34), 0x1F      -- WALK: las palancas, caminar y trotar
+    -- On controller 2, whatever opens the inventory, the pause menu or the map, and the shortcuts, belongs to the mod's inventory.
+    local BITS, WALK = ~(1 << 17 | 1 << 18 | 1 << 19 | 1 << 20 | 0xF << 34), 0x1F      -- WALK: the sticks, walking and jogging
     local function install()
         if R.points then return end
         R.points = {}
-        -- primero los de siempre y despues el contexto: si coinciden en una funcion, la misma entrada hace las dos cosas
+        -- the usual ones first and then the context: if they share a function, the same entry does both things
         for _, g in ipairs(QUIET) do methods(g[1], g[2], function(m) sdk.hook(m, mute, nil) end) end
         methods("survivor.player.PlayerCondition", "onHitDamage", function(m) sdk.hook(m, H.hit, nil) end)
         methods("camera.CameraSystem", "entryCameraRecoil", function(m)
@@ -238,7 +238,7 @@ function __playable(C, H)
             end, nil)
         end)
         methods("camera.TwirlerCameraControllerRoot", "setForceTwirler", function(m)
-            sdk.hook(m, function(args)              -- la media vuelta: gira su camara y no la del jugador 1
+            sdk.hook(m, function(args)              -- the quick turn: it turns their camera and not player 1's
                 if not X.inside() then return end
                 local p = sdk.to_int64(args[3])
                 if p ~= 0 then
@@ -249,14 +249,14 @@ function __playable(C, H)
                 return SKIP
             end, nil)
         end)
-        for _, m in ipairs(sdk.find_type_definition("hikako.AdaptiveTriggerManager"):get_methods()) do      -- los gatillos, si se dejaron prendidos en el menu
+        for _, m in ipairs(sdk.find_type_definition("hikako.AdaptiveTriggerManager"):get_methods()) do      -- the triggers, if the menu leaves them on
             if m:get_name():find("^setAdaptiveTrigger") then sdk.hook(m, function() if X.inside() and C.set and C.set.triggers == false then return SKIP end end, nil) end
         end
         methods("InputUnit", "updateLightBarColor", function(m) sdk.hook(m, function(args) if unit_mine(args) then return SKIP end end, nil) end)
         methods("InputUnit", "update", function(m)
             sdk.hook(m, function(args) thread.get_hook_storage().mine = unit_mine(args) end, function(ret)
                 if not thread.get_hook_storage().mine then return ret end
-                local k, keep = q(R.unit + 0x70), C.bag and C.bag.open and WALK or BITS      -- con el inventario abierto solo camina
+                local k, keep = q(R.unit + 0x70), C.bag and C.bag.open and WALK or BITS      -- with the inventory open they can only walk
                 if k ~= 0 then for i = 0x10, 0x20, 8 do X.set(k + i, "q", q(k + i) & keep) end end
                 R.read = (R.read or 0) + 1
                 return ret
@@ -273,7 +273,7 @@ function __playable(C, H)
         end
         return ok, bad
     end
-    -- Con varios hilos, algo del jugador 1 podria correr justo mientras se ven las cosas del 2: mientras exista van de a uno.
+    -- With several threads, something of player 1's could run while player 2's belongings are in place: as long as this character exists, one at a time.
     local THREADS = { { "via.BehaviorManager", "ParallelExecute" }, { "via.behaviortree.BehaviorTreeManager", "MultiThreadUpdate" }, { "via.behaviortree.BehaviorTreeManager", "MultiThreadAppendedUpdate" } }
     local function single_file(on)
         R.was = R.was or {}
@@ -290,8 +290,8 @@ function __playable(C, H)
         end
     end
 
-    ------------------------------------------------ de quien es cada objeto
-    local function family(tr, set, n)               -- un objeto y todo lo que cuelga de el
+    ------------------------------------------------ who each object belongs to
+    local function family(tr, set, n)               -- an object and everything that hangs from it
         if not tr or n[1] > 300 then return end
         n[1] = n[1] + 1
         local go = tr:call("get_GameObject")
@@ -299,7 +299,7 @@ function __playable(C, H)
         local c = obj(tr:call("get_Child"))
         while c do family(c, set, n) c = obj(c:call("get_Next")) end
     end
-    local function owners()                         -- el personaje, lo que lleva puesto y sus armas, que llegan mas tarde
+    local function owners()                         -- the character, what it wears and its weapons, which arrive later
         if not R.go then return end
         local set, n = {}, { 0 }
         family(R.go:call("get_Transform"), set, n)
@@ -315,23 +315,23 @@ function __playable(C, H)
         R.set = set
         if new > 0 then told(string.format("objects of player 2: %d, %d new", count, new)) end
     end
-    function R.lend(go)                             -- mientras lo usa, el mecanismo tambien es suyo; sin nada, deja de serlo
+    function R.lend(go)                             -- while they use it the mechanism is theirs too; without one, it no longer is
         if R.lent then X.owner(R.lent, false) if R.set then R.set[R.lent] = nil end end
         R.lent = go and addr(go) or nil
         if R.lent then X.owner(R.lent, true) if R.set then R.set[R.lent] = true end end
     end
-    function R.as(f, ...) return X.run(f, ...) end  -- hacer algo como si lo pidiera el jugador 2
+    function R.as(f, ...) return X.run(f, ...) end  -- do something as if player 2 asked for it
 
-    ------------------------------------------------ armas y balas
-    -- El inventario del mod sigue siendo el que se ve. Las armas y las balas pasan al del personaje, que es el que mira el
-    -- juego para apuntar, tirar y recargar, y lo que se gasta en uno se anota en el otro.
+    ------------------------------------------------ weapons and ammo
+    -- The mod's inventory is still the one on screen. Weapons and ammo are passed on to the character's own, which is the one the
+    -- game looks at to aim, fire and reload, and what is spent in one is written down in the other.
     local GUN = "setSlot(System.Int32, offline.EquipmentDefine.WeaponType, offline.EquipmentDefine.WeaponParts, offline.gamemastering.Item.ID, System.Int32, offline.gamemastering.InventoryManager.ItemExData)"
     local ITEM = "setSlot(System.Int32, offline.gamemastering.Item.ID, System.Int32, offline.gamemastering.InventoryManager.PrimitiveItem, offline.gamemastering.InventoryManager.ItemExData)"
     local SIZE, SLOT = 20, "getSlot(System.Int32)"
     local arms = { guns = {}, ammo = {} }
     local function extra() local o = sdk.create_instance(N .. "gamemastering.InventoryManager.ItemExData"):add_ref() o:call(".ctor()") return o end
     local function slot(i) local o = R.bag:call(SLOT, i) return o and o:call("get_IsBlank") ~= true and o or nil end
-    local function stock()                          -- una sola vez por personaje
+    local function stock()                          -- once per character
         local bag, gun = C.bag, H.gun()
         arms = { guns = {}, ammo = {} }
         gun.list = gun.list or H.arsenal()
@@ -340,7 +340,7 @@ function __playable(C, H)
         for i = 0, SIZE - 1 do if slot(i) then R.bag:call("removeSlot(System.Int32)", i) end end
         local at, ids, said = 0, {}, {}
         for i, a in ipairs(gun.list) do
-            if at + 2 > SIZE - 4 then break end     -- cada arma va en dos lugares, y quedan cuatro para las balas
+            if at + 2 > SIZE - 4 then break end     -- each weapon takes two places, and four are left for ammo
             bag.meet(a.w)
             local ks = bag.kinds_of(a.w)
             local ok = R.bag:call(GUN, at, a.w, 0, ks[1] or 0, floor(bag.mag[a.w]), extra())
@@ -352,13 +352,13 @@ function __playable(C, H)
         for _, id in ipairs(ids) do if at < SIZE then arms.ammo[#arms.ammo + 1] = { id = id, at = at } at = at + 1 end end
         told("weapons in its inventory: " .. table.concat(said, ", ") .. "; ammunition: " .. table.concat(ids, " "))
     end
-    local function balance()                        -- los dos inventarios quedan iguales; corre como el jugador 2
+    local function balance()                        -- both inventories end up the same; runs as player 2
         local bag = C.bag
         for _, g in ipairs(arms.guns) do
             local o = slot(g.at)
             if o then
                 local now = o:call("get_Number")
-                if g.n and bag.mag[g.ty] ~= g.n then                -- lo cambio el inventario del mod
+                if g.n and bag.mag[g.ty] ~= g.n then                -- the mod's inventory changed it
                     local d = floor(bag.mag[g.ty]) - now
                     if d > 0 then o:call("add", d) elseif d < 0 then o:call("reduce", -d) end
                     now = o:call("get_Number")
@@ -382,7 +382,7 @@ function __playable(C, H)
             a.n = now
         end
     end
-    function R.pick(i)                              -- desde el inventario o la cruceta
+    function R.pick(i)                              -- from the inventory or the D-pad
         for _, g in ipairs(arms.guns) do
             if g.i == i then
                 local ok = X.run(function() return R.bag:call("equipSlot(System.Int32)", g.at) end)
@@ -393,13 +393,13 @@ function __playable(C, H)
         end
         note(C.T("CANNOT CARRY THAT ONE", "ESA NO LA PUEDE LLEVAR"), 90)
     end
-    local function hands()                          -- lo que tiene en la mano, para el resto del mod
+    local function hands()                          -- what is in the hand, for the rest of the mod
         local gun, eq = H.gun(), obj(R.cond:call("get_Equipment"))
         local ty = R.cond:call("get_EquipWeaponType") or 0
         local a = eq and ty > 0 and obj(eq:call("get_EquipWeapon")) or nil
         if not a then
             gun.ok = false
-            R.empty = (R.empty or 0) + 1            -- las armas tardan en llegar: se la vuelve a pedir
+            R.empty = (R.empty or 0) + 1            -- weapons take a while to arrive: ask for it again
             if R.empty % 60 == 0 and R.empty <= 600 and R.asked then R.pick(R.asked) end
             return
         end
@@ -412,8 +412,8 @@ function __playable(C, H)
         if R.guns <= 20 then told(string.format("has weapon %d in the hand, motions %s", ty, H.moves())) end
     end
 
-    ------------------------------------------------ traerlo
-    local function candidates()                     -- de donde puede salir, del mejor al peor
+    ------------------------------------------------ bringing it in
+    local function candidates()                     -- where it can come from, best first
         local mine, list, same = C.p1:call("get_SurvivorType"), {}, nil
         local want = mine == 0 and 2 or 0
         each(single("SurvivorManager"):call("get_PrefabInfoList"), function(i)
@@ -440,7 +440,7 @@ function __playable(C, H)
         local g = a and a:call("get_GameObject")
         if g then g:call("set_DrawSelf", on) end
     end
-    local function bench(on)                        -- el acompanante espera escondido abajo del piso
+    local function bench(on)                        -- the companion waits hidden under the floor
         local npc = R.npc
         if not npc or not alive(npc) then R.npc = nil return end
         local go = npc:call("get_GameObject")
@@ -457,7 +457,7 @@ function __playable(C, H)
             R.npc = nil
         end
     end
-    local function stop()                           -- nada queda cambiado
+    local function stop()                           -- nothing is left changed
         X.on(false)
         try("areas", X.clear, true)
         try("threads", single_file, false)
@@ -485,7 +485,7 @@ function __playable(C, H)
         end
         if C.real then
             C.forget()
-            if not C.leaving then C.tr2 = C.p1 and C.p1:call("get_GameObject"):call("get_Transform"):add_ref() or nil end      -- la pantalla sigue dividida
+            if not C.leaving then C.tr2 = C.p1 and C.p1:call("get_GameObject"):call("get_Transform"):add_ref() or nil end      -- the screen stays split
         end
         R.stage, R.t = "leave", C.n
     end
@@ -496,13 +496,13 @@ function __playable(C, H)
         if R.fails >= MOST or not R.list or #R.list == 0 then C.who = "companion" end
         leave(why)
     end
-    function R.lost()                               -- se fue con la escena
+    function R.lost()                               -- gone with the scene
         if not R.stage then return end
         told("it went away with the scene, it was in " .. R.stage)
         stop()
         R.npc, R.list, R.again = nil, nil, C.n + 240
     end
-    local function guard()                          -- el personaje principal del juego tiene que seguir siendo el jugador 1
+    local function guard()                          -- the game's main character has to stay player 1
         if not Z.r or not C.p1 or not R.cond or q(Z.r.sm + 0x50) ~= addr(R.cond) then return end
         C.p1:add_ref()
         X.set(Z.r.sm + 0x50, "q", addr(C.p1))
@@ -535,7 +535,7 @@ function __playable(C, H)
         own()
         told(string.format("created: %s, already started %s, tag %s, the main one is still 1: %s", tostring(R.go:call("get_Name")), tostring(R.cond:call("get_isStarted")), tostring(R.go:call("get_Tag")), tostring(q(Z.r.sm + 0x50) == addr(C.p1))))
     end
-    local function ready()                          -- pasa a ser el jugador 2
+    local function ready()                          -- becomes player 2
         local c, at = R.cond, R.npc and alive(R.npc) and place(R.npc) or R.spot
         at = { x = at.x, y = at.y, z = at.z }
         local yaw, pitch = C.yaw, C.pitch
@@ -563,7 +563,7 @@ function __playable(C, H)
         note(C.T("PLAYABLE CHARACTER READY", "PERSONAJE JUGABLE LISTO"), 180)
         R.stage, R.t, R.fails = "ready", C.n, 0
     end
-    function R.step()                               -- cada cuadro, con el jugador 1 en la partida
+    function R.step()                               -- every frame, with player 1 in the game
         if C.menu then R.t = R.t and R.t + 1 return end
         R.busy = H.busy()
         R.want = C.joined and not C.leaving and C.who == "playable" and not C.story or nil
@@ -576,7 +576,7 @@ function __playable(C, H)
             note(C.T("CHANGING CHARACTER...", "CAMBIANDO DE PERSONAJE..."), 600)
             told("starts")
             install()
-        elseif st == "leave" then                    -- lo que se rompe del personaje todavia corre como el jugador 2
+        elseif st == "leave" then                    -- what breaks from the character still runs as player 2
             if t < 12 then return end
             stop()
             try("bank", bench, false)
@@ -584,7 +584,7 @@ function __playable(C, H)
         elseif st == "ready" then
             if not R.want then return leave("on request") end
             guard()
-            if R.busy ~= (R.hidden == true) then R.hidden = R.busy show(R.cond, not R.busy) end      -- en una escena no hay dos Carlos
+            if R.busy ~= (R.hidden == true) then R.hidden = R.busy show(R.cond, not R.busy) end      -- there are no two Carlos in a scene
         elseif R.busy then return leave("a scene started")
         elseif not R.want then return leave("on request")
         elseif st == "hooks" then
@@ -637,7 +637,7 @@ function __playable(C, H)
             elseif t > 900 then fail("it did not start") end
         end
     end
-    function R.frame()                              -- cada cuadro, antes de que el juego mueva a los personajes
+    function R.frame()                              -- every frame, before the game moves the characters
         if R.stage ~= "start" and R.stage ~= "ready" then return end
         if R.go:call("get_Valid") ~= true then
             local was = C.real
@@ -654,18 +654,18 @@ function __playable(C, H)
         own()
         if R.by_hand then local u = unit(2) if u then u:call("update") end end
     end
-    function R.after() if C.real and Z.r then view() end end     -- la camara 2 ya se movio
-    function R.choose()                             -- se cambio de personaje en el menu
+    function R.after() if C.real and Z.r then view() end end     -- camera 2 has already moved
+    function R.choose()                             -- the character was changed in the menu
         R.list, R.fails, R.again = nil, 0, 0
         told("asks for " .. C.who)
     end
 
-    ------------------------------------------------ manejarlo
+    ------------------------------------------------ driving it
     local prev = 0
     local function turn(d) return (d + pi) % (2 * pi) - pi end
-    function R.control()                            -- cada cuadro
+    function R.control()                            -- every frame
         local c = C.p2
-        if not c then return end                    -- se esta yendo
+        if not c then return end                    -- it is leaving
         local b, lx, ly, rx, ry = 0, 0, 0, 0, 0
         if C.pad and not C.menu and not C.off2 then
             b = C.pad:call("get_Button") or 0
@@ -687,7 +687,7 @@ function __playable(C, H)
         if C.yaw then
             local k = __session.turn(C.hold and 1.3 or 2.6, C.hold)
             local up, side = C.jump_step(rx ~= 0 or ry ~= 0)
-            local w = R.twirl                       -- la media vuelta la pide su animacion: a donde tiene que quedar y en cuanto
+            local w = R.twirl                       -- its animation asks for the quick turn: where it has to end and in how long
             if w then
                 w.from = w.from or C.yaw
                 w.to = w.to or C.yaw + turn(w.yaw + ((C.sign or -1) < 0 and pi or 0) - C.yaw)
@@ -714,7 +714,7 @@ function __playable(C, H)
         try("hits", H.wounds)
         if C.n % 10 == 0 then try("grabbed", H.grabbed) end
         try("grab motions", C.held_moves, held)
-        -- para el informe: que el control le llegue, y como se mueve
+        -- for the log: that the controller gets there, and how it moves
         if m > 0.6 and not held and R.unit and not C.menu then
             local st = q(R.unit + 0x60)
             local got = st ~= 0 and X.get(st + 0x5C, "f") or 0

@@ -674,7 +674,7 @@ void recore_report(ReCore *c) {
         "local s=... local g={} for k in pairs(s) do g[#g+1]=k end table.sort(g) local o={}\n"
         "for _,k in ipairs(g) do local r,t={},0 for n,c in pairs(s[k]) do r[#r+1]={n,c} t=t+c end\n"
         "table.sort(r,function(a,b) if a[2]~=b[2] then return a[2]>b[2] end return a[1]<b[1] end)\n"
-        "o[#o+1]=string.format('%s: %d distintos, %d veces',k,#r,t)\n"
+        "o[#o+1]=string.format('%s: %d different, %d times',k,#r,t)\n"
         "for i=1,math.min(#r,k:find('not found') and 60 or k:find('hooks') and 400 or 25) do o[#o+1]=string.format('    %6d  %s',r[i][2],r[i][1]) end\n"
         "end return table.concat(o,'\\n')";
     lua_State *L = c->L;

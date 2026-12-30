@@ -95,7 +95,7 @@ static void objects(void) {
     uint64_t app = A(calloc(1, 0x40000)), sm = A(calloc(1, 0x1000)), scene = obj(T_SCENE, 0x181000);
     float sec = 12.5f; uint32_t fc = 777; memcpy((void *)(uintptr_t)(app + 0x254), &sec, 4); memcpy((void *)(uintptr_t)(app + 0x2a0), &fc, 4);
     memcpy((void *)(uintptr_t)(scene + 0x1c), &fc, 4); w64(scene + 0x180480, name); w64(sm + 0x90, scene);
-    motor(app);
+    engine(app);
     w64(A(g) + 0x95809e0, app); w64(A(g) + 0x95809f8, sm);
 }
 /* Another character keeps getting hit from another thread while Lua works. */

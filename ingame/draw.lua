@@ -1,13 +1,13 @@
--- Dibujo del mod con la interfaz del propio juego: cada rectangulo, circulo o texto que pide con
--- draw.* / imgui.* es un elemento via.gui.Rect / Circle / Text. Los elementos se reutilizan y solo se
--- toca lo que cambia. Con la pantalla dividida hay una capa por mitad, porque cada mitad es una salida aparte.
+-- The mod's drawing, made with the game's own interface: each rectangle, circle or text asked for with
+-- draw.* / imgui.* is a via.gui.Rect / Circle / Text element. Elements are reused and only what changes
+-- is touched. With the screen split there is one layer per half, because each half is a separate output.
 local W, H = 1920, 1080
 local floor, max, min, abs, sqrt = math.floor, math.max, math.min, math.abs, math.sqrt
 local UI = { ready = false, note = nil }
 __draw = UI
 
----------------------------------------------------------------- lo pedido en este cuadro
-local function blank() return { r = {}, c = {}, t = {}, i = {}, k = {} } end   -- k: el orden en que se pidieron, de abajo hacia arriba
+---------------------------------------------------------------- what was asked for in this frame
+local function blank() return { r = {}, c = {}, t = {}, i = {}, k = {} } end   -- k: the order they were asked in, from bottom to top
 local cur = blank()
 local LIM = { r = 900, c = 160, t = 260, i = 40 }
 local function add(k, v) local l = cur[k] if #l < LIM[k] then l[#l + 1] = v cur.k[#cur.k + 1] = k end end
@@ -20,7 +20,7 @@ end
 local function circle(x, y, r, col, inner)
     if r > 0 and col >> 24 ~= 0 then add("c", { x - r, y - r, 2 * r, 2 * r, col & 0xFFFFFFFF, inner or 0 }) end
 end
--- cuatro puntos: un rectangulo si lo es; si no, franjas
+-- four points: a rectangle if it is one; otherwise, strips
 local function quad(x1, y1, x2, y2, x3, y3, x4, y4, col)
     local px, py = { x1, x2, x3, x4 }, { y1, y2, y3, y4 }
     local lx, hx = min(x1, x2, x3, x4), max(x1, x2, x3, x4)
@@ -33,7 +33,7 @@ local function quad(x1, y1, x2, y2, x3, y3, x4, y4, col)
     if square and abs((x1 * y2 - x2 * y1 + x2 * y3 - x3 * y2 + x3 * y4 - x4 * y3 + x4 * y1 - x1 * y4) / 2) > (hx - lx) * (hy - ly) * 0.98 then
         return rect(lx, ly, hx - lx, hy - ly, col)
     end
-    local flat = hx - lx < hy - ly                       -- franjas a lo largo del lado corto
+    local flat = hx - lx < hy - ly                       -- strips along the short side
     local a, b, lo, hi = px, py, ly, hy
     if flat then a, b, lo, hi = px, py, ly, hy else a, b, lo, hi = py, px, lx, hx end
     local n = max(2, min(40, math.ceil(hi - lo)))
@@ -54,15 +54,15 @@ local function quad(x1, y1, x2, y2, x3, y3, x4, y4, col)
     end
 end
 local d = draw
--- elipse o arco: radios de afuera, parte hueca (0 a 1), y desde donde y cuanto gira, en grados, a favor del reloj desde la derecha
+-- ellipse or arc: outer radii, hollow part (0 to 1), and where it starts and how far it goes, in degrees, clockwise from the right
 d.ellipse = function(x, y, rx, ry, col, inner, from, span)
     if rx > 0 and ry > 0 and (span or 360) > 0 and col >> 24 ~= 0 then add("c", { x - rx, y - ry, 2 * rx, 2 * ry, col & 0xFFFFFFFF, inner or 0, from or 0, min(360, span or 360) }) end
 end
--- dibujo de un objeto (kind 1) o de un arma (kind 2), con la lamina de iconos del propio juego
+-- picture of an item (kind 1) or of a weapon (kind 2), from the game's own icon sheet
 d.icon = function(kind, id, x, y, w, h, col)
     if col >> 24 ~= 0 and UI.icons ~= false then add("i", { x, y, w, h, col & 0xFFFFFFFF, kind, id }) end
 end
-d.world_to_screen = nil                                  -- el mod trae la suya
+d.world_to_screen = nil                                  -- the mod brings its own
 d.filled_rect = rect
 d.outline_rect = function(x, y, w, h, c) rect(x, y, w, 1, c) rect(x, y + h - 1, w, 1, c) rect(x, y, 1, h, c) rect(x + w - 1, y, 1, h, c) end
 d.filled_circle = function(x, y, r, c) circle(x, y, r, c) end
@@ -77,14 +77,14 @@ d.line = function(x1, y1, x2, y2, c)
 end
 
 ------------------------------------------------------------------------------- textos
--- avance de cada letra (32 a 126) en centesimas del tamano, medido en la consola con la letra 0 del juego
+-- advance of each letter (32 to 126) in hundredths of the size, measured on the console with the game's font 0
 local ADV, DEF = {}, 600
 for i, w in ipairs({ 33, 25, 36, 68, 58, 87, 75, 22, 41, 41, 47, 61, 26, 42, 26, 46, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 35, 35, 56, 61, 56, 54, 90, 74, 65, 76, 83, 59, 60, 88, 83, 30, 47, 71, 56, 97, 82, 92, 62, 92, 66, 58, 64, 81, 74, 108, 76, 71, 69, 40, 46, 40, 50, 50, 33, 57, 65, 53, 64, 60, 35, 60, 58, 26, 26, 54, 27, 86, 58, 65, 65, 64, 35, 42, 36, 58, 52, 74, 53, 53, 49, 34, 28, 34, 61 }) do ADV[31 + i] = w * 10 end
 UI.adv = ADV
-local EM = 0.895                                         -- de alto de renglon (imgui) a tamano de letra
-local UP = 0.28                                          -- la letra del juego baja esto (en altos de renglon), medido en las capturas
+local EM = 0.895                                         -- from line height (imgui) to letter size
+local UP = 0.28                                          -- the game's font sits this much lower (in line heights), measured on the captures
 local size, sizes, cx, cy, x0 = 16, {}, 8, 8, 8
--- botones con su nombre de PlayStation (solo lo que se ve; adentro el mod sigue igual)
+-- buttons with their PlayStation name (only what is seen; inside, the mod stays the same)
 local PS = { LB = "L1", RB = "R1", LT = "L2", RT = "R2", LS = "L3", RS = "R3" }
 local function plain(s)
     s = tostring(s):gsub("%%%%", "%%")
@@ -109,7 +109,7 @@ local function flow(s, col)
     UI.lx, UI.ly = cx + width(s, size), cy
     cx, cy = x0, cy + (nl + 1) * size * 1.25
 end
-d.text = function(s, x, y, c, kx) text(plain(s), x, y, c, nil, nil, kx) end      -- kx: angosta o ensancha las letras
+d.text = function(s, x, y, c, kx) text(plain(s), x, y, c, nil, nil, kx) end      -- kx: narrows or widens the letters
 local g = imgui
 g.push_font_size = function(n) sizes[#sizes + 1] = size size = max(6, min(200, tonumber(n) or 16)) end
 g.pop_font_size = function() size = table.remove(sizes) or 16 end
@@ -129,11 +129,11 @@ g.text_colored = function(s, c) flow(s, c or 0xFFFFFFFF) end
 g.same_line = function() if UI.lx then cx, cy = UI.lx + 8, UI.ly end end
 g.spacing = function() cy = cy + 6 end
 g.new_line = function() cy = cy + size end
-g.tree_node = function() return false end                -- el panel de REFramework no existe aca
+g.tree_node = function() return false end                -- REFramework's panel does not exist here
 
------------------------------------------------------------------------- elementos del juego
+------------------------------------------------------------------------ elements of the game
 local T = {}
-local function M(t, n)                                   -- metodo de un tipo, buscado una sola vez
+local function M(t, n)                                   -- method of a type, looked up only once
     local k = t .. n
     local m = T[k]
     if not m then m = sdk.find_type_definition(t):get_method(n) T[k] = m end
@@ -143,9 +143,9 @@ local KIND = { r = "via.gui.Rect", c = "via.gui.Circle", t = "via.gui.Text", i =
 local vsize, vcol, varc
 local function set_size(t, o, n, w, h) vsize:set_field("w", w + 0.0) vsize:set_field("h", h + 0.0) M(t, n):call(o, vsize) end
 local function set_color(t, o, c) vcol:set_field("rgba", c) M(t, "set_Color"):call(o, vcol) end
--- El juego no acepta dos hermanos con el mismo nombre, y recien creados no tienen. No hay set_Name:
--- el nombre es un puntero a UTF-16 en +0x10 (solo lo libera si es suyo). Se usa el texto de una String
--- del juego que queda retenida, y se comparten entre las capas.
+-- The game does not take two siblings with the same name, and new ones have none. There is no set_Name:
+-- the name is a pointer to UTF-16 at +0x10 (only freed if it is its own). The text of a String of the
+-- game is used, kept alive, and they are shared between the layers.
 local names = {}
 local function name_ptr(k, i)
     local s = k .. i .. "_ps5"
@@ -154,7 +154,7 @@ local function name_ptr(k, i)
     return v:get_address() + 0x14
 end
 local function master() return sdk.get_managed_singleton("offline.gui.GUIMaster") end
--- La lamina: la que ya usa el cartel de objeto levantado del juego; si no esta cargado, la que guarda GUIMaster.
+-- The sheet: the one the game's own item card already uses; if it is not loaded, the one GUIMaster keeps.
 local function find_sheet()
     local sm = sdk.get_native_singleton("via.SceneManager")
     local sc = sm and sdk.call_native_func(sm, sdk.find_type_definition("via.SceneManager"), "get_CurrentScene")
@@ -170,10 +170,10 @@ local function find_sheet()
     local g = master()
     return g and g:get_field("ItemIconUVSequence"), "GUIMaster"
 end
-local function sheet(o)                                  -- se pone antes de colgar el elemento: sin ella no hay nada que mostrar
+local function sheet(o)                                  -- set before hanging the element: without it there is nothing to show
     local ok, h, from = pcall(find_sheet)
     if not ok or not h then
-        UI.icons, UI.again = false, UI.now + 300         -- mientras tanto van los nombres
+        UI.icons, UI.again = false, UI.now + 300         -- names are shown meanwhile
         if not UI.nosheet then UI.nosheet = true log.info("[drawing] no icon sheet: " .. tostring(ok and "is missing" or h)) end
         return false
     end
@@ -189,8 +189,8 @@ local function make(host, k)
     o = o:add_ref()
     if k == "i" and not sheet(o) then o:release() return nil end
     host.made = (host.made or 0) + 1
-    -- Nace con un puntero a una cadena vacia fija (no es cero), asi que se pisa siempre.
-    -- El bit 0x40 de +0x50 dice "el nombre es mio, liberalo": este no lo es, se apaga.
+    -- It is born with a pointer to a fixed empty string (not zero), so it is always overwritten.
+    -- Bit 0x40 of +0x50 says "the name is mine, free it": this one is not, so it is cleared.
     local was, flags = o:read_qword(0x10), o:read_dword(0x50)
     o:write_qword(0x10, name_ptr(k, host.made))
     if flags & 0x40 ~= 0 then o:write_dword(0x50, flags & ~0x40) end
@@ -200,7 +200,7 @@ local function make(host, k)
     end
     local ok = host.view:call("addChild", o)
     if ok ~= true then
-        -- plan B: clonar uno que ya esta puesto; ese camino del juego le pone el nombre solo
+        -- plan B: clone one that is already in place; that path of the game names it by itself
         local first = host[k][1]
         local dup = first and first.o:call("duplicate", k .. host.made .. "_ps5")
         if not UI.diag then
@@ -223,7 +223,7 @@ local function make(host, k)
         o:call("set_GlowEnable", false) o:call("set_ShadowEnable", false)
         set_size(t, o, "set_RegionSize", 1900, 200)
     elseif k == "c" then o:call("set_Subdiv", 64) end
-    return { o = o, t = k == "i" and KIND.r or t, on = true }     -- Texture hereda de Rect posicion, tamano y color
+    return { o = o, t = k == "i" and KIND.r or t, on = true }     -- Texture inherits position, size and colour from Rect
 end
 local function put(host, k, e, v)
     local o, t, sx, sy = e.o, e.t, host.sx, host.sy
@@ -263,11 +263,11 @@ end
 
 ------------------------------------------------------------------------------- capas
 local GO, GUI = "via.GameObject", "via.gui.GUI"
-local DONORS = { "GUI_RemainingBullet", "GUI_CombatIcon", "GUI_Reticle", "GUI_Shortcut" }   -- si RE3 no los tiene, el primero que sirva
+local DONORS = { "GUI_RemainingBullet", "GUI_CombatIcon", "GUI_Reticle", "GUI_Shortcut" }   -- if RE3 does not have them, the first one that works
 local hosts, n, wait = {}, 0, 0
 local function comp(go, t) return go and go:call("getComponent(System.Type)", sdk.typeof(t)) end
 local function scene() return sdk.call_native_func(sdk.get_native_singleton("via.SceneManager"), sdk.find_type_definition("via.SceneManager"), "get_CurrentScene") end
-local function main_out()                                -- salida y zona de la camara principal
+local function main_out()                                -- output and region of the main camera
     local v = sdk.call_native_func(sdk.get_native_singleton("via.SceneManager"), sdk.find_type_definition("via.SceneManager"), "get_MainView")
     local cam = v and v:call("get_PrimaryCamera")
     local ro = cam and comp(cam:call("get_GameObject"), "via.render.RenderOutput")
@@ -308,7 +308,7 @@ local function build(i, out)
     gui:call("set_Asset", M(GUI, "get_Asset"):call(sgui))
     return { go = go, gui = gui, r = {}, c = {}, t = {}, i = {}, src = UI.donor, age = 0, seg = seg, now = seg }
 end
-local function prepare(h)                                -- cuando cargo: esconde lo que traia y queda la vista vacia
+local function prepare(h)                                -- once loaded: hides what it brought and leaves an empty view
     if h.view then return true end
     h.age = h.age + 1
     if h.gui:call("get_Ready") ~= true then return false end
@@ -326,13 +326,13 @@ local function inside(h, k, v)
     local w = k == "t" and width(v[5], v[3]) or v[3]
     return v[1] < h.x2 and v[1] + w > h.x and v[2] < h.y2 and v[2] + (k == "t" and v[3] or v[4]) > h.y
 end
--- Que queda arriba lo decide la prioridad (mayor = mas arriba; el juego usa hasta 8191). Se conserva la
--- que cada elemento ya tenia mientras siga creciendo, para tocar lo menos posible.
-local TOP, GAP, FRONT = 8000, 4, 60              -- FRONT: el ultimo segmento de via.gui, el que se dibuja despues de todos
+-- What ends up on top is decided by the priority (higher = further up; the game uses up to 8191). Each element
+-- keeps the one it had as long as it keeps growing, to touch as little as possible.
+local TOP, GAP, FRONT = 8000, 4, 60              -- FRONT: the last segment of via.gui, the one drawn after all the others
 local function flush(list)
     for _, h in ipairs(hosts) do
         if h.use and h.view then
-            local budget = 60                                -- elementos nuevos por cuadro
+            local budget = 60                                -- new elements per frame
             local at, used, show, shown, full = { r = 0, c = 0, t = 0, i = 0 }, { r = 0, c = 0, t = 0, i = 0 }, {}, 0, {}
             local prev = 0
             for _, k in ipairs(list.k) do
@@ -373,7 +373,7 @@ local function flush(list)
 end
 local function layers()
     local out, r, b = main_out()
-    local half = __coop and __coop.view                  -- lo que ocupa el jugador 1, cuando el coop dividio la pantalla
+    local half = __coop and __coop.view                  -- what player 1 takes, once the co-op has split the screen
     if half and not UI.told then
         UI.told = true
         log.info(string.format("[drawing] screen split at %.2f; main camera: output %s, area %s %s", half, tostring(out), tostring(r), tostring(b)))
@@ -392,7 +392,7 @@ local function layers()
             h.sx, h.sy = 1 / (w[4] - w[2]), 1 / (w[5] - w[3])
             h.use, h.out = true, w[1]
             if h.gui:call("get_RenderOutputID") ~= w[1] then h.gui:call("set_RenderOutputID", w[1]) end
-            local seg = UI.high == i and FRONT or h.seg      -- la mitad que tiene el menu abierto va arriba de la interfaz del juego
+            local seg = UI.high == i and FRONT or h.seg      -- the half with the menu open goes over the interface of the game
             if h.now ~= seg then h.gui:call("set_Segment", seg) h.now = seg end
             prepare(h)
             if h.view and h.shown ~= true then h.go:call("set_DrawSelf", true) h.shown = true end
@@ -404,7 +404,7 @@ local function layers()
     return true
 end
 
--- esconde todo lo puesto y no dibuja mas; los elementos se van solos al cambiar de escena
+-- hides everything in place and draws nothing else; the elements go away by themselves when the scene changes
 function UI.clear()
     local k = 0
     for i, h in pairs(hosts) do

@@ -1,6 +1,6 @@
-/* Puente: va en el espacio libre del codigo del juego. Esa zona no se puede leer como
- * datos, asi que todas las constantes van dentro de las instrucciones y las completa el payload.
- * casilla: 0 = pedir memoria | 2 = no hubo | dir = pedida | dir|4 = tocar paginas | dir|8 = lista, en pausa | dir|1 = correr */
+/* Bridge: lives in the free space at the end of the game's code. That area cannot be read as
+ * data, so every constant is embedded in the instructions and filled in by the payload.
+ * slot: 0 = request memory | 2 = none available | addr = granted | addr|4 = touch pages | addr|8 = ready, paused | addr|1 = run */
     .section .rodata
     .globl bridge, bridge_end, bridge_size, bridge_back
 bridge:
@@ -12,7 +12,7 @@ bridge:
     movq %rsp, %r12
     fxsave (%rsp)
     cld
-    movabsq $0x1111111111111111, %rax        /* casilla */
+    movabsq $0x1111111111111111, %rax        /* slot */
     movq (%rax), %rdx
     testq %rdx, %rdx
     jz 1f
@@ -21,15 +21,15 @@ bridge:
     testb $4, %dl
     jnz 2f
     jmp 9f
-1:  xorl %edi, %edi                          /* mmap(0, tam, RW, PRIVATE|ANON, -1, 0) */
-    .byte 0xBE                               /* movl $tam, %esi */
+1:  xorl %edi, %edi                          /* mmap(0, size, RW, PRIVATE|ANON, -1, 0) */
+    .byte 0xBE                               /* movl $size, %esi */
 bridge_size:
     .long 0
     movl $3, %edx
     movl $0x1002, %ecx
     movq $-1, %r8
     xorl %r9d, %r9d
-    movabsq $0x2222222222222222, %rax        /* mmap del juego */
+    movabsq $0x2222222222222222, %rax        /* the game's mmap */
     callq *%rax
     testl $0x3fff, %eax
     jnz 4f
@@ -39,7 +39,7 @@ bridge_size:
 5:  movabsq $0x1111111111111111, %rdx
     movq %rax, (%rdx)
     jmp 9f
-2:  andq $-16384, %rdx                       /* que las paginas existan antes de que el payload escriba */
+2:  andq $-16384, %rdx                       /* make sure the pages exist before the payload writes to them */
     movq %rdx, %rsi
     movl $0x5C0, %ecx
 6:  movb $0, (%rdx)
@@ -51,15 +51,15 @@ bridge_size:
     jmp 9f
 3:  andq $-16384, %rdx
     movq %rdx, %rdi
-    movq 48(%rbx), %rsi                      /* contexto: primer argumento de la funcion original */
-    movq 16(%rdx), %rsp                      /* pila propia */
+    movq 48(%rbx), %rsi                      /* context: first argument of the original function */
+    movq 16(%rdx), %rsp                      /* own stack */
     callq *8(%rdx)
 9:  movq %r12, %rsp
     fxrstor (%rsp)
     movq %rbx, %rsp
     popq %r12; popq %rbx; popq %r11; popq %r10; popq %r9; popq %r8
     popq %rdi; popq %rsi; popq %rdx; popq %rcx; popq %rax
-    pushq %rbp                               /* instrucciones originales de la funcion */
+    pushq %rbp                               /* original instructions of the function */
     movq %rsp, %rbp
     pushq %r15
     pushq %r14

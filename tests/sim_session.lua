@@ -2,7 +2,7 @@
 -- game behind it. tests/test_session.lua checks what is decided; this one, that every name exists and nothing breaks on the way.
 local C, H, good, bad = nil, nil, 0, 0
 local function say(x) log.info("[sim] " .. x) end
-local function check(what, ok) if ok then good = good + 1 else bad = bad + 1 say("MAL " .. what) end end
+local function check(what, ok) if ok then good = good + 1 else bad = bad + 1 say("FAIL " .. what) end end
 local hold = { 0, 0 }
 local function wrap(p, i)                               -- the same controller, pressing what this test wants
     if not p or type(p) == "table" then return p end
@@ -62,7 +62,7 @@ function __session.start(c, h)
         if ready then
             C.pad1 = wrap(C.pad1 or C.pad, 1) C.pad = wrap(C.pad, 2)
             local ok, e = pcall(plan)
-            if not ok then say("MAL " .. tostring(e)) end
+            if not ok then say("FAIL " .. tostring(e)) end
         end
         return step(ready)
     end
