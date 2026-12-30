@@ -2,9 +2,22 @@
 
 Numbers match the build `re3coop.elf` shows when it starts. There are no releases yet.
 
-## 33
+## 34
 
 Not yet confirmed on console.
+
+- Experimental: player 2 can be one of the game's playable characters instead of a companion, with all of its own movements: dodge, quick turn, strafing, reloads and recoil. **L3 + R3** held for two seconds on the second controller switches between both. The companion is still the one that appears first.
+- Half-open shutters can be crossed again. The X icon appears next to them, and pressing it or pushing against them starts the game's animation. If the game refuses it, player 2 is taken to the other side. Shutters player 1 has used are remembered.
+- Recoil has the right size. The game gives the camera jump in radians and as a displacement, and 33 read it as degrees per frame, about 50 times too small. The camera also shakes with each shot.
+- The shotgun's shot animation is back to how it was in 32.
+- The dodge and strafing orders added in 33 are gone from the companion. It does not have the code that runs them, so they only made it jerk.
+- Player 2's controller no longer vibrates with player 1's shots and reloads. Both controllers were listening to the same vibration channel.
+- Magnum 31 is carried like player 2's own pistol while not aiming.
+- Only in this build: both players get plenty of ammo, for testing. Player 2's real count is kept apart and is the one saved.
+
+## 33
+
+Worse than 32 on console: half-open shutters could not be crossed at all, the dodge made player 2 jerk, strafing did nothing, recoil was barely visible and it broke the shotgun's animation, and player 2's controller kept vibrating with player 1's shots.
 
 - Player 2 strafes like player 1. The body and the gaze now follow the camera and only the movement follows the stick. Before, all three followed the stick, so the character turned around to walk sideways.
 - R1 dodges, and back plus Circle makes a quick turn, with the game's own orders. A dodge cannot be hit or grabbed for its first 26 frames. If the order moves nothing, the dodge animation is looked up by name and played directly.

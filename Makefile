@@ -18,7 +18,7 @@ build/prelude.o: build/prelude.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 # Nucleo que va adentro del juego. Se compila siempre con el SDK de PS5 y sirve igual en el simulador.
 IGF := -c -O2 -fPIC -march=x86-64-v2 -fvisibility=hidden -fno-stack-protector -Wall -Icore -Ithird_party/lua -Iingame -D_GNU_SOURCE -DNDEBUG
-IGS := $(filter-out third_party/lua/liolib.c third_party/lua/loadlib.c third_party/lua/linit.c,$(LUA)) core/tdb.c core/recore.c ingame/ingame.c ingame/game.c ingame/hook.c build/prelude.c
+IGS := $(filter-out third_party/lua/liolib.c third_party/lua/loadlib.c third_party/lua/linit.c,$(LUA)) core/tdb.c core/recore.c ingame/ingame.c ingame/game.c ingame/hook.c ingame/ctx.c build/prelude.c
 build/ingame.so: $(IGS) ingame/runtime.c $(wildcard core/*.h ingame/*.h)
 	@mkdir -p build/ig
 	for f in $(IGS); do $(PS5_PAYLOAD_SDK)/bin/prospero-clang $(IGF) $$f -o build/ig/$$(basename $$f .c).o || exit 1; done
@@ -42,7 +42,7 @@ re3hook.elf: payload/prueba3.c payload/plat_ps5.c $(wildcard payload/*.h)
 test-hook3: re3hook_pc
 	python3 tests/test_hook3.py
 RL3 := payload/lua3.c payload/blob3.S ingame/bridge.S
-RD3 := build/ingame.so ingame/coop3.lua ingame/antes3.lua ingame/dibujo.lua ingame/piezas.lua $(wildcard payload/*.h ingame/*.h)
+RD3 := build/ingame.so ingame/coop3.lua ingame/antes3.lua ingame/dibujo.lua ingame/piezas.lua ingame/jugador.lua $(wildcard payload/*.h ingame/*.h)
 re3coop_pc: $(RL3) tests/sim_lua3.c host/image.c $(RD3)
 	$(CC) $(CFLAGS) -DWAIT_S=$(ESPERA) -DDETACH=1 -DSIN_CAJA_NEGRA -Ihost -Iingame -o $@ $(RL3) tests/sim_lua3.c host/image.c -lpthread -lm -ldl
 re3coop.elf: $(RL3) payload/plat_ps5.c $(RD3)
@@ -50,6 +50,10 @@ re3coop.elf: $(RL3) payload/plat_ps5.c $(RD3)
 	@llvm-objdump-18 -d $@ --no-show-raw-insn | grep -q '0x14230000' || { echo "ERROR: SDK sin soporte para 14.23"; rm -f $@; exit 1; }
 test-coop3: re3coop_pc
 	python3 tests/test_coop3.py
+test-ctx: tests/test_ctx.c ingame/ctx.c $(wildcard ingame/*.h)
+	@mkdir -p build
+	$(CC) -O1 -g -std=gnu11 -Wall -Icore -Iingame -Ithird_party/lua -o build/test_ctx tests/test_ctx.c ingame/ctx.c $(LUA) -lm -lpthread -ldl
+	build/test_ctx
 LUA_BIN ?= lua
 test-pieces:
 	$(LUA_BIN) tests/test_pieces.lua
@@ -57,4 +61,4 @@ test-bag:
 	$(LUA_BIN) tests/test_bag.lua
 test-aim3:
 	$(LUA_BIN) tests/test_aim3.lua ingame/coop3.lua
-.PHONY: clean test3 test-hook3 test-coop3 test-aim3 test-pieces test-bag
+.PHONY: clean test3 test-hook3 test-coop3 test-ctx test-aim3 test-pieces test-bag

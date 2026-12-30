@@ -12,7 +12,7 @@
 #include "imagen.h"
 #include "juego3.h"
 #include "robo.h"
-extern const uint8_t bridge[], bridge_end[], bridge_size[], bridge_back[], core_so[], core_so_end[], script[], script_end[], script0[], script0_end[], script1[], script1_end[], script2[], script2_end[];
+extern const uint8_t bridge[], bridge_end[], bridge_size[], bridge_back[], core_so[], core_so_end[], script[], script_end[], script0[], script0_end[], script1[], script1_end[], script2[], script2_end[], script3[], script3_end[];
 
 #ifndef WAIT_S
 #define WAIT_S 0                                         /* 0: acompana al juego hasta que se cierre */
@@ -163,13 +163,14 @@ static int load_scripts(void) {
     if (!(text = calloc(1, A_SCRIPT_SIZE))) return 1;
     snprintf(dir, sizeof dir, "%s/mod", plat_dir());
     DIR *d = opendir(dir);
-    for (struct dirent *e; d && (e = readdir(d)) && n < MAX_SCRIPTS - 4; ) {
+    for (struct dirent *e; d && (e = readdir(d)) && n < MAX_SCRIPTS - 5; ) {
         size_t l = strlen(e->d_name);
         if (l > 4 && !strcmp(e->d_name + l - 4, ".lua")) snprintf(names[n++], sizeof names[0], "%s", e->d_name);
     }
     if (d) closedir(d);
     qsort(names, (size_t)n, sizeof names[0], (int (*)(const void *, const void *))strcmp);
-    if (!add_script("antes", script0, (size_t)(script0_end - script0)) || !add_script("dibujo", script1, (size_t)(script1_end - script1)) || !add_script("piezas", script2, (size_t)(script2_end - script2))) return 1;
+    if (!add_script("antes", script0, (size_t)(script0_end - script0)) || !add_script("dibujo", script1, (size_t)(script1_end - script1)) || !add_script("piezas", script2, (size_t)(script2_end - script2))
+        || !add_script("jugador", script3, (size_t)(script3_end - script3))) return 1;
     for (int i = 0; i < n; i++) {
         snprintf(p, sizeof p, "%s/%s", dir, names[i]);
         FILE *f = fopen(p, "rb"); if (!f) return 1;
@@ -254,11 +255,11 @@ static uint32_t drain(uint64_t mem, uint32_t from, uint32_t to) {
 
 int main(void) {
     char path[256], msg[400];
-    plat_notify("re3coop 33: arranco. Quedate en el menu hasta el proximo aviso.");
+    plat_notify("re3coop 34: arranco. Quedate en el menu hasta el proximo aviso.");
     mkdir(plat_dir(), 0777);
     snprintf(path, sizeof path, "%s/re3coop.txt", plat_dir());
     flog = fopen(path, "w");
-    say("re3coop 33, firmware 0x%08x", plat_firmware());
+    say("re3coop 34, firmware 0x%08x", plat_firmware());
 
     /* 1. comprobaciones: hasta el paso 3 no se escribe nada */
     Proc ps[16];

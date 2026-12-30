@@ -5,7 +5,7 @@ local N = "offline."
 local floor, max, min, abs, sin, cos, sqrt, pi = math.floor, math.max, math.min, math.abs, math.sin, math.cos, math.sqrt, math.pi
 local MOVE, JOG, IDLE, HOLD, HOLD_WALK = 4, 8, 1, 16, 64
 local ATTACK, RELOAD = 4, 8
-local B = { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, TRIANGLE = 16, SQUARE = 64, L2 = 512, R2 = 2048, L3 = 4096, R3 = 8192 }
+local B = { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, TRIANGLE = 16, SQUARE = 64, R1 = 1024, L2 = 512, R2 = 2048, L3 = 4096, R3 = 8192 }
 local NAMES = { [0] = "Carlos", [2] = "Jill", [4] = "Jill", [6] = "Nicholai", [7] = "Mikhail", [13] = "Tyrell", [14] = "Murphy" }
 local C = { n = 0, p1 = nil, p2 = nil, pad = nil, order = IDLE, act = 0 }      -- estado
 __coop = C
@@ -65,7 +65,17 @@ local function find_pad()
     end
     C.pad = C.pad_id and pick and pick:add_ref() or nil
     C.pad_addr = C.pad and addr(C.pad) or -1
-    if C.pad then try("vibracion", C.own_shake, active, devs) end
+    if C.pad then try("vibracion", C.own_shake, active, devs) try("canal", C.own_wave) end
+end
+-- Un DualSense vibra con uno de los cuatro canales de vibracion del juego, y los dos escuchaban el primero: los tiros y las
+-- recargas del jugador 1 se sentian tambien en el otro. El control del jugador 2 pasa a escuchar el ultimo, que nadie usa.
+function C.own_wave()
+    if not C.pad:get_type_definition():is_a("via.hid.DualSenseDevice") then return end
+    local k = C.pad:call("get_VibrationWaveIndex")
+    if k == 3 then return end
+    C.pad:call("set_VibrationWaveIndex", 3)
+    C.waves = (C.waves or 0) + 1
+    if C.waves <= 4 then log.info(string.format("vibracion del control 2: escuchaba el canal %s, pasa al %s", tostring(k), tostring(C.pad:call("get_VibrationWaveIndex")))) end
 end
 -- La vibracion y los gatillos del juego van a un solo control, "el activo", que puede pasar a ser el del jugador 2 o el que
 -- junta a todos: entonces los tiros del jugador 1 se sentian en el otro. Se dejan siempre en el del jugador 1.
@@ -89,7 +99,7 @@ end
 -- El juego cambia solo al control que se toco ultimo: el del jugador 2 no puede quedarse con el jugador 1.
 local blocked = 0
 local function keep_pad(args)
-    if C.pad and sdk.to_int64(args[3]) == C.pad_addr then
+    if C.pad and not C.pass_pad and sdk.to_int64(args[3]) == C.pad_addr then
         blocked = blocked + 1
         return sdk.PreHookResult.SKIP_ORIGINAL
     end
@@ -250,16 +260,14 @@ local function think()                          -- antes del cuadro: lo que habr
     -- Su inteligencia apagada era tambien la que le decia hacia donde mirar. Sin esto la mirada queda fija en un
     -- punto del mapa y al apuntar tuerce el cuerpo y el arma.
     if not C.yaw or not C.tr2 then return end
-    -- Como el jugador 1: el cuerpo y la mirada van hacia la camara y solo el movimiento sigue a la palanca. Con las tres en la
-    -- palanca se daba vuelta para caminar en vez de moverse de costado.
-    local d = Vector3f.new(sin(C.yaw), 0, cos(C.yaw))
+    local d = C.hold and Vector3f.new(sin(C.yaw), 0, cos(C.yaw)) or C.dir or C.tr2:call("get_AxisZ")
     C.ord:call("set_WatchDir", d)
     C.ord:call("set_CharDir", d)
     C.ord:call("set_MoveDir", C.dir or d)
 end
 local tilt = { sign = 1 }
 local function lean()                           -- la altura a la que apuntan los brazos: el juego usa la camara del jugador 1
-    if not C.p2 or not C.yaw then return end
+    if not C.p2 or not C.yaw or C.real then return end
     local cs = single("camera.CameraSystem")
     if not tilt.sure or C.n % 60 == 0 then
         local d, g = cs:call("get_CameraDirection"), cs:call("get_CameraPitch")
@@ -343,7 +351,11 @@ local function weapon()                         -- pide la siguiente arma de la 
     log.info("pido el arma " .. gun.ty .. "; el jugador 2 tiene la " .. old)
     C.p2:call("addWeapon", gun.ty, 0)
 end
-function C.pick(i) gun.k = i - 1 weapon() end  -- una en particular, desde el inventario
+function C.pick(i)                              -- una en particular, desde el inventario
+    if C.real then return C.R.pick(i) end
+    gun.k = i - 1
+    weapon()
+end
 local function motions()                        -- los movimientos propios de cada arma se cargan aparte: sin ellos la sostiene con los de no tener nada
     local dm = comp(C.p2:call("get_GameObject"), N .. "survivor.SurvivorDynamicMotionController")
     if not dm then log.info("el personaje no carga movimientos de armas") return end
@@ -472,39 +484,84 @@ end
 -- sobre el punto, lo compensa doblandolo entero. Se le baja la fuerza a la capa que lleva ese movimiento, solo al apuntar.
 local SHOT_LAYER, SHOTGUN = 4, 1
 local KICK = { 0.6, 0.3, 0, 0 }                      -- fuerza en cada nivel; en el ultimo ademas se saltea el movimiento
-local kick = { level = { [11] = 1 }, lost = 0, told = 0 }
-local WORST = { [1] = 0.7, [3] = 0.6 }          -- lo mas que puede torcerse el cano en un tiro: la escopeta y la magnum patean fuerte
--- La camara del que tira salta con cada tiro segun una curva de cada arma. El juego lo hace solo con el jugador 1: aca se le
--- pide el mismo salto (con su parte al azar) y se le suma, cuadro a cuadro, a la camara del jugador 2.
+local kick = { level = { [11] = 2, [31] = 2, [32] = 2 }, lost = 0, told = 0 }
+-- La camara del que tira salta con cada tiro: sube y se corre al costado lo que marca una curva de cada arma, y al terminar queda
+-- donde la curva la deja. El juego lo hace solo con el jugador 1. Aca se pide el mismo salto, con su parte al azar, y a la camara
+-- del jugador 2 se le suma lo que cambia de un cuadro al otro. Los angulos vienen en radianes.
 local JUMP = { [0] = 1.2, [1] = 4, [2] = 0.5, [3] = 5 }     -- grados, si el juego no lo da
 local jump = { told = 0 }
-function C.jump_start()
-    local arm = gun.arm
-    local d = arm and obj(arm:call("get_DeviateParam"))
-    local r = d and obj(d:call("get_CameraRecoli"))
-    local up, side, n, sum = {}, {}, 6, 0
+function C.jump_start(r)                        -- r: el pedido del juego; sin el, se le pide al arma
+    if not r then
+        local d = gun.arm and obj(gun.arm:call("get_DeviateParam"))
+        r = d and obj(d:call("get_CameraRecoli"))
+    end
     local curve = r and obj(r:get_field("Curve"))
     local long = r and r:get_field("CurveTime") or 0
+    local up, side, n, top, down = {}, {}, 0, 0, 0
     if curve and long > 0 then
-        n = max(1, min(60, math.ceil(long * 60)))
+        n = max(1, min(90, math.ceil(long * 60)))
         local p, y = r:get_field("Pitch"), r:get_field("Yaw")
         for i = 1, n do
             local k = curve:call("evaluate", i / n)
-            up[i], side[i] = p * k, y * k
-            sum = sum + up[i]
+            up[i], side[i] = p * k, -y * k
+            top, down = max(top, up[i]), max(down, -up[i])
         end
+        if down > top then top = down for i = 1, n do up[i] = -up[i] end end      -- un tiro siempre levanta
     end
-    local own = abs(sum) > 0.05 and abs(sum) < 40
-    if not own then for i = 1, n do up[i], side[i] = (JUMP[gun.cat] or 1) / n, 0 end end
-    if jump.told < 16 then jump.told = jump.told + 1 log.info(string.format("salto de la camara, arma %s: %.2f grados en %d cuadros, %s", tostring(gun.ty), own and sum or JUMP[gun.cat] or 1, n, own and "el del juego" or "el nuestro")) end
-    jump.up, jump.side, jump.i, jump.sign = up, side, 0, own and sum < 0 and -1 or 1
+    local own = top > 0.0005 and top < 0.6
+    if not own then
+        up, side, n, top = {}, {}, 24, (JUMP[gun.cat] or 1) * pi / 180
+        for i = 1, n do up[i], side[i] = top * (i < 4 and i / 3 or 1 - 0.7 * (i - 3) / (n - 3)), 0 end
+    end
+    jump.up, jump.side, jump.i, jump.free = up, side, 0, (own and r:get_field("InputTime") or 0.1) * 60
+    if jump.told < 24 then
+        jump.told = jump.told + 1
+        log.info(string.format("salto de la camara, arma %s: %.2f grados, queda en %.2f y %.2f al costado, en %d cuadros, %s", tostring(gun.ty), top * 180 / pi, up[n] * 180 / pi, side[n] * 180 / pi, n, own and "el del juego" or "el nuestro"))
+    end
 end
-function C.jump_step()                          -- cada cuadro: cuanto se mueve la camara, en radianes
+function C.jump_step(moved)                     -- cada cuadro: cuanto se mueve la camara; mover la palanca corta lo que falta
     if not jump.up then return 0, 0 end
-    jump.i = jump.i + 1
-    local u, s = jump.up[jump.i], jump.side[jump.i]
-    if not u then jump.up = nil return 0, 0 end
-    return u * jump.sign * math.pi / 180, s * math.pi / 180
+    local i = jump.i + 1
+    local u, v = jump.up[i], jump.side[i]
+    if not u or moved and i > jump.free then jump.up = nil return 0, 0 end
+    jump.i = i
+    return u - (jump.up[i - 1] or 0), v - (jump.side[i - 1] or 0)
+end
+-- Ademas tiembla: cada tantos cuadros elige al azar un corrimiento y un giro dentro de lo que dice el arma, y se va apagando.
+local shake = { told = 0 }
+function C.shake_start(p)                       -- p: el pedido del juego; sin el, se le pide al arma
+    local real = p ~= nil                       -- los dos traen lo mismo, en otro orden
+    if not p then
+        local d = gun.arm and obj(gun.arm:call("get_DeviateParam"))
+        p = d and obj(d:call("get_CameraShake"))
+    end
+    if not p then return end
+    local at, timer = real and 0x18 or 0x1C, not real or p:get_type_definition():is_a(N .. "camera.CameraShakeTimer")
+    local e = { t = 0, a = max(1, p:read_dword(0x10)), b = max(1, p:read_dword(0x14)), life = timer and p:read_float(real and 0x90 or 0x64) or 0.2, fade = true }
+    for i = 0, 5 do
+        local x, y = p:read_float(at + 8 * i), p:read_float(at + 8 * i + 4)
+        local most = i < 3 and 0.08 or 0.05     -- metros y radianes: por las dudas
+        e[i + 1] = { max(-most, min(most, x)), max(-most, min(most, y)) }
+    end
+    if not (e.life > 0.02 and e.life < 2) then e.life = 0.2 end
+    if e.a > 60 or e.b > 60 then e.a, e.b = 2, 3 end
+    shake.now = e
+    if shake.told < 8 then shake.told = shake.told + 1 log.info(string.format("temblor de la camara: %.2f s, cada %d a %d cuadros, giro %.4f a %.4f", e.life, e.a, e.b, e[4][1], e[4][2])) end
+end
+function C.shake_step()                         -- cada cuadro: al costado, arriba y adelante, y los tres giros
+    local e = shake.now
+    if not e then return end
+    local k = e.t / (e.life * 60)
+    if k >= 1 then shake.now = nil return end
+    if not e.to or e.t >= e.due then
+        e.from, e.to, e.at = e.to or { 0, 0, 0, 0, 0, 0 }, {}, e.t
+        e.due = e.t + math.random(min(e.a, e.b), max(e.a, e.b))
+        for i = 1, 6 do e.to[i] = e[i][1] + (e[i][2] - e[i][1]) * math.random() end
+    end
+    e.t = e.t + 1
+    local f, out = min(1, (e.t - e.at) / (e.due - e.at)), {}
+    for i = 1, 6 do out[i] = (e.from[i] + (e.to[i] - e.from[i]) * f) * (1 - k) end
+    return out
 end
 local function kick_layers(m)                   -- para el informe: todo lo que mueve al cuerpo en ese cuadro
     local out = {}
@@ -527,14 +584,14 @@ local function kick_judge()                     -- despues de cada tiro: si el c
         kick.told = kick.told + 1
         log.info(string.format("retroceso del arma %d: nivel %d, lo mas torcido %.2f, el juego repuso la fuerza %d veces", ty, level, low, kick.lost))
     end
-    if low < (WORST[gun.cat] or 0.8) and level < #KICK and (kick.level[ty] or 0) <= level then
+    if low < 0.8 and level < #KICK and (kick.level[ty] or 0) <= level then
         kick.level[ty] = level + 1
         log.info(string.format("retroceso del arma %d: sigue torcida, paso al nivel %d", ty, level + 1))
     end
 end
 local function kick_step()
     local d = C.n - (gun.last or -999)
-    if kick.shot and gun.shots > kick.shot then C.jump_start() end
+    if kick.shot and gun.shots > kick.shot then C.jump_start() try("temblor", C.shake_start) end
     if kick.shot ~= gun.shots or d == 26 then kick_judge() kick.shot = gun.shots end
     local on = gun.ok and gun.cat ~= 2 and (C.hold or d < 60) and C.p2:call("get_IsJack") ~= true
     local level = on and (kick.level[gun.ty] or gun.cat == SHOTGUN and 1) or 0
@@ -677,6 +734,7 @@ sdk.hook(sdk.find_type_definition(N .. "implement.Gun"):get_method("executeFire"
     local st = thread.get_hook_storage()
     st.par = nil
     if not gun.arm or sdk.to_int64(args[2]) ~= gun.arm_addr then return end
+    if C.real then gun.shots, gun.last, C.shot_at = gun.shots + 1, C.n, C.n return end      -- tira como el jugador 1: solo se cuenta
     if (gun.cat == 1 or gun.ty == 31 or gun.ty == 32) and gun.shots > 0 and C.n - gun.last < 20 then
         gun.extra = (gun.extra or 0) + 1
         if gun.extra <= 5 then log.info(string.format("arma %d: tiro repetido a los %d cuadros, lo salteo", gun.ty, C.n - gun.last)) end
@@ -826,8 +884,8 @@ C.stick_setup = function()
         return 0, 0
     end
     local late, help, logs = 0, 0, 0
-    function C.lags(v, dt)                          -- yendo para adelante, si en un segundo el cuerpo no se puso derecho, se lo ayuda
-        if not v or C.yaw and v.x * sin(C.yaw) + v.z * cos(C.yaw) < 0.7 then late, help = 0, 0 return false end
+    function C.lags(v, dt)                          -- si en un segundo el cuerpo no se puso para donde camina, se lo ayuda
+        if not v then late, help = 0, 0 return false end
         local z = C.tr2:call("get_AxisZ")
         local far = z.x * v.x + z.z * v.z < 0.5
         if help > 0 then help = far and help - dt or 0 return help > 0 end
@@ -852,121 +910,6 @@ C.stick_setup = function()
     end
 end
 C.stick_setup()
----------------------------------------------------------------- esquivar y media vuelta
--- R1 esquiva y Circulo con la palanca para atras da media vuelta, como el jugador 1. El juego lo pide con una orden de un
--- cuadro y sus animaciones hacen el resto; aca se manda la misma. Si la orden no mueve nada se busca la animacion por su nombre.
-C.dodge_setup = function()
-    local R1, CIRCLE = 1024, 128
-    local STEP, OTHER, TURN = 2048 | 16384, 1024 | 65536, 2         -- Precede: S_HOLD_DODGE y TACKLE; HOLD_DODGE y PUNCH; QUICK_TURN
-    local LOOK, REST, FREE = 14, 34, 26             -- cuadros esperando que arranque, entre dos esquives, y sin que lo toquen
-    local w = { told = 0, calm = 0, works = {} }
-    C.dodge_w = w
-    local function told(s) if w.told < 40 then w.told = w.told + 1 log.info(s) end end
-    local function layer() local m = obj(C.p2:call("get_Motion")) return m and obj(m:call("getLayer", 0)), m end
-    local function name(c)
-        local m = obj(c:call("get_Motion"))
-        local l = m and obj(m:call("getLayer", 0))
-        local n = l and obj(l:call("get_HighestWeightMotionNode"))
-        return n and tostring(n:call("get_MotionName")) or ""
-    end
-    local function plain(s) return s == "" or s:find("Idle") or s:find("Walk") or s:find("Jog") or s:find("Hold") or s:find("Run") or s:find("Gaz") end
-    -- el catalogo de animaciones de esquivar que tiene cargadas, de a un grupo por cuadro para no frenar el juego
-    local function read_list()
-        local _, m = layer()
-        if not m then return end
-        w.bank, w.list = w.bank or 0, w.list or {}
-        if w.bank >= min(400, m:call("getActiveMotionBankCount") or 0) then
-            w.full = true
-            local out = {}
-            for i = 1, min(24, #w.list) do out[i] = w.list[i].name end
-            log.info(string.format("animaciones de esquivar del jugador 2: %d; %s", #w.list, table.concat(out, " ")))
-            return
-        end
-        local b = obj(m:call("getActiveMotionBank", w.bank))
-        w.bank = w.bank + 1
-        local id = b and b:call("get_BankID")
-        if not id then return end
-        w.info = w.info or sdk.create_instance("via.motion.MotionInfo"):add_ref()
-        for i = 0, min(600, m:call("getMotionCount(System.UInt32)", id) or 0) - 1 do
-            if m:call("getMotionInfoByIndex(System.UInt32, System.UInt32, via.motion.MotionInfo)", id, i, w.info) == true then
-                local s = tostring(w.info:call("get_MotionName"))
-                if s:find("Dodge") or s:find("Step_") or s:find("Tackle") or s:find("Escape") or s:find("Avoid") or s:find("QTurn") or s:find("QuickTurn") then
-                    w.list[#w.list + 1] = { bank = id, id = w.info:call("get_MotionID"), name = s }
-                end
-            end
-        end
-    end
-    local function find(turn, a)                    -- a: hacia donde, desde la mirada: F, B, L o R
-        local best, most = nil, 0
-        for _, e in ipairs(w.list or {}) do
-            local is = e.name:find("Turn") ~= nil
-            local k = is == turn and 1 or 0
-            if k > 0 then
-                if not turn and (e.name:find("Dodge") or e.name:find("Tackle")) then k = k + 2 end
-                if e.name:find("_" .. a .. "_") or e.name:find("_" .. a .. "$") or e.name:find("_" .. a .. "%d") then k = k + 2 end
-                if e.name:find("Start") or e.name:find("_00") then k = k + 1 end
-                if e.name:find("Loop") or e.name:find("Fail") or e.name:find("End") then k = k - 2 end
-                if k > most then best, most = e, k end
-            end
-        end
-        return best
-    end
-    local function side()
-        local v, y = C.dir, C.yaw or 0
-        if not v then return "B" end
-        local f, r = v.x * sin(y) + v.z * cos(y), -v.x * cos(y) + v.z * sin(y)
-        if abs(f) >= abs(r) then return f > 0 and "F" or "B" end
-        return r > 0 and "R" or "L"
-    end
-    function C.dodge(down, ly)                      -- cada cuadro; devuelve la orden, o nada, y si hay que bajar los brazos
-        local own = C.p1 and name(C.p1) or ""       -- para el informe: que animacion usa el jugador 1 al esquivar
-        if own ~= w.own then
-            w.own = own
-            if not plain(own) and (w.owns or 0) < 16 then w.owns = (w.owns or 0) + 1 log.info("movimiento del jugador 1: " .. own) end
-        end
-        if C.down or C.menu or C.bag and C.bag.open or C.p2:call("get_IsJack") == true or C.pass and (C.pass.now or C.pass.move) then w.s = nil return end
-        if w.fail and not w.full then try("lista de esquives", read_list) end
-        local s = w.s
-        if not s then
-            local step, turn = down & R1 ~= 0, down & CIRCLE ~= 0 and ly < -0.5
-            if not step and not turn or C.n < w.calm then return end
-            s = { t = C.n, turn = turn and not step, was = name(C.p2), to = side() }
-            w.s, w.calm = s, C.n + REST
-            if not s.turn then life.safe = max(life.safe or 0, C.n + FREE) end      -- el que esquiva no recibe el golpe
-            local up = C.p2:call("get_UserVariablesUpdater")
-            local com = up and up:call("get_CommonVariablesHub")
-            if com then com:call("set_PremitStep", true) end
-        end
-        local t, now = C.n - s.t, name(C.p2)
-        if not s.on and now ~= s.was and not plain(now) and (s.turn or not now:find("Turn")) then
-            s.on = t
-            w.works[s.turn and 2 or 1], w.fail = true, nil
-            told(string.format("%s del jugador 2 (%s): arranco a los %d cuadros, %s", s.turn and "media vuelta" or "esquive", s.to, t, now))
-        end
-        if s.play then                              -- la animacion puesta a mano: al terminar se la suelta para que el juego siga
-            local l = layer()
-            local left = l and l:call("get_EndFrame") - l:call("get_Frame") or 0
-            if t > 90 or left < 4 then s.off = s.off or C.n if C.n - s.off > 5 then w.s = nil end return 0, "quieto" end
-            return 0, true
-        end
-        if s.on then
-            if t > s.on + 10 then w.s = nil end
-            return 0, true
-        end
-        if t < 3 then return s.turn and TURN or STEP, true end
-        if t >= 7 and t < 10 and not s.turn then return OTHER, true end
-        if t < LOOK then return 0, true end
-        w.fail = true
-        local e = w.full and not w.works[s.turn and 2 or 1] and find(s.turn, s.to)
-        told(string.format("%s del jugador 2 (%s): la orden no movio nada, sigue en %s; %s", s.turn and "media vuelta" or "esquive", s.to, now, e and "pongo " .. e.name or "sin animacion a mano"))
-        local l = e and layer()
-        if not l then w.s = nil return end
-        l:call("changeMotion(System.UInt32, System.UInt32, System.Single, System.Single, via.motion.InterpolationMode, via.motion.InterpolationCurve)", e.bank, e.id, 0.0, 6.0, 2, 1)
-        s.play, s.t = e, C.n
-        return 0, true
-    end
-end
-C.dodge_setup()
 local function control()
     if not C.p2 then return end
     local b, lx, ly, rx, ry = 0, 0, 0, 0, 0
@@ -974,6 +917,7 @@ local function control()
         b = C.pad:call("get_Button") or 0
         local l, r = C.pad:call("get_AxisL"), C.pad:call("get_AxisR")
         lx, ly, rx, ry = l.x, l.y, r.x, r.y
+        if C.R then C.R.toggle(b) end
         if C.down then b, lx, ly = 0, 0, 0 end         -- caido: solo puede mover la camara
     end
     local down = b & ~prev
@@ -990,7 +934,7 @@ local function control()
     if C.yaw then
         local k = (b & B.L2 ~= 0) and 1.3 or 2.6
         C.yaw = (C.yaw - rx * k * dt) % (2 * pi)
-        local up, side = C.jump_step()
+        local up, side = C.jump_step(rx ~= 0 or ry ~= 0)
         C.yaw = (C.yaw + side) % (2 * pi)
         C.pitch = max(-1.0, min(0.9, C.pitch + ry * k * 0.7 * dt + up))
     end
@@ -998,8 +942,9 @@ local function control()
     local m = min(1, sqrt(lx * lx + ly * ly))
     -- Mientras cambia de arma baja los brazos: si sigue apuntando se queda con los movimientos del arma anterior.
     C.tap = down                                    -- lo recien apretado, para los pasos con la X
-    local evade, low = try("esquivar", C.dodge, down, ly)
-    local hold = b & B.L2 ~= 0 and not (gun.ty and not gun.ok) and C.n >= (gun.calm or 0) and not low
+    -- Esquivar, caminar de costado y la media vuelta los tiene solo un personaje de los que se manejan (jugador.lua).
+    if down & B.R1 ~= 0 and C.R and not C.R.stage then C.note = { s = "ESQUIVAR: L3 + R3 DOS SEGUNDOS", t = C.n + 150 } end
+    local hold = b & B.L2 ~= 0 and not (gun.ty and not gun.ok) and C.n >= (gun.calm or 0)
     C.hold = hold
     try("medida", measure)
     local fx, fz = sin(yaw), cos(yaw)
@@ -1023,7 +968,6 @@ local function control()
         if hold then C.ctrl:call("setOverrideCharDir", Vector3f.new(fx, 0, fz)) else C.ctrl:call("set_IsOverrideCharDir", false) end
         C.order = hold and HOLD or IDLE
     end
-    if low == "quieto" then C.order, m = IDLE, 0 end
     C.power = m
     C.act = (hold and b & B.R2 ~= 0) and ATTACK or 0
     if down & B.UP ~= 0 or (not C.armed and C.n % 15 == 0 and C.p2:call("get_isStarted") == true) then C.armed = true try("arma", weapon) end
@@ -1036,7 +980,6 @@ local function control()
     if load then C.act = load end
     local swap = try("cambiar arma", C.swap, weapon_step)
     if swap then C.act = swap end
-    if low then C.act = evade or 0 end
     try("objetos", C.items, down)
     try("golpes", wounds)
     if C.n % 10 == 0 then try("atrapado", grabbed) end
@@ -1628,10 +1571,17 @@ local function aim_camera()
     local k = free_part(p.x, p.y + 1.5, p.z, dx, dy, dz)
     wall.k = k < wall.k and k or wall.k + (k - wall.k) * 0.12    -- se acerca de golpe y se aleja despacio
     C.view2 = { x = p.x + dx * wall.k, y = p.y + 1.5 + dy * wall.k, z = p.z + dz * wall.k, fx = fx, fy = fy, fz = fz }
-    cam.tr:call("set_Position", Vector3f.new(C.view2.x, C.view2.y, C.view2.z))
+    local v, e = C.view2, C.shake_step()
+    if e then                                   -- el temblor del tiro mueve lo que se ve, no a donde apunta
+        v = { x = v.x + rx * e[1] + fx * e[3], y = v.y + e[2] + fy * e[3], z = v.z + rz * e[1] + fz * e[3] }
+        local yaw, pitch = C.yaw + e[5], C.pitch + e[4]
+        fx, fy, fz = sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)
+    end
+    cam.tr:call("set_Position", Vector3f.new(v.x, v.y, v.z))
     local zx, zy, zz = fx * C.sign, fy * C.sign, fz * C.sign
     local a, b = math.atan(zx, zz) / 2, -math.asin(max(-1, min(1, zy))) / 2
     cam.tr:call("set_Rotation", Quaternion.new(cos(a) * cos(b), cos(a) * sin(b), sin(a) * cos(b), -sin(a) * sin(b)))
+    C.fov2 = cam.fov
     if cam.fov then cam.c:call("set_FOV", cam.fov) end
 end
 
@@ -2377,7 +2327,7 @@ local function same_side(info)                  -- los tiros del jugador 1 y los
     local who = addr(obj(info:call("get_AttackOwnerObject")))
     return who ~= 0 and (who == addr(C.p1 and C.p1:call("get_GameObject")) or who == addr(C.p2:call("get_GameObject")))
 end
-sdk.hook(sdk.find_type_definition(NPC):get_method("onHitDamage"), function(args)
+function life.on_hit(args)
     if not life.me or not C.p2 or sdk.to_int64(args[2]) ~= life.me then return end
     return try("golpe al jugador 2", function()
         local info = obj(sdk.to_managed_object(args[3]))
@@ -2388,7 +2338,8 @@ sdk.hook(sdk.find_type_definition(NPC):get_method("onHitDamage"), function(args)
         life.hit, life.last = life.hit + d, C.n
         told_life(string.format("golpe al jugador 2: %d, mortal %s, atrapado %s", d, tostring(info:call("get_IsKill")), tostring(C.p2:call("get_IsJack"))))
     end)
-end)
+end
+sdk.hook(sdk.find_type_definition(NPC):get_method("onHitDamage"), life.on_hit)
 -- Un ataque que "mataria" cambia la escena del agarre por la de la muerte: para el jugador 2 nunca mata.
 sdk.hook(sdk.find_type_definition(N .. "HitPointController"):get_method("checkDead"), function(args)
     thread.get_hook_storage().mine = life.hp_addr ~= nil and sdk.to_int64(args[2]) == life.hp_addr
@@ -2763,7 +2714,7 @@ C.stay_setup = function()
             to = to or q                            -- si no hay lugar en ninguno, a la derecha como siempre
             if free_part(p.x, p.y + 1, p.z, dx * 1.3, 0, dz * 1.3) >= 0.95 and floor_at(q) then to = q break end
         end
-        C.loose()
+        if not C.real then C.loose() end
         C.p2:call("setPosition", to)
         s.bad, s.calm = 0, C.n + CALM
     end
@@ -2896,17 +2847,17 @@ C.gait_setup = function()
 end
 C.gait_setup()
 ---------------------------------------------------------------- pasos con animacion
--- Persianas a medio abrir y huecos angostos: el juego los pasa con una animacion propia que solo sabe pedir el jugador 1. Cuando
--- el jugador 2 empuja contra uno se pide la misma animacion y, mientras el juego la arma, se le cambia el personaje. Avanza
--- sola hasta el otro lado, sin tocar la camara, la palanca ni los botones del jugador 1. En los demas (escaleras, saltos) se
--- recuerda por donde paso el jugador 1 y se lleva al jugador 2 de una punta a la otra.
+-- Persianas a medio abrir y huecos angostos: el juego los pasa con una animacion propia que solo sabe pedir el jugador 1. Al
+-- lado de uno aparece la X. Con ella, o empujando, se pide la misma animacion y, mientras el juego la arma, se le cambia el
+-- personaje. Avanza sola hasta el otro lado, sin tocar la camara, la palanca ni los botones del jugador 1. Si el juego no la
+-- acepta, y en los demas (escaleras, saltos), se lo lleva a mano de una punta a la otra por donde paso el jugador 1.
 C.pass_setup = function()
     local AT = N .. "escape.gimmick.action."
     local KINDS = { { AT .. "EsGimmickCreep", "startCreep" }, { AT .. "EsGimmickWalkCramped", "startWalk" },
         { AT .. "EsGimmickTerrainJump", "startJump" } }         -- las persianas a medio abrir son de este ultimo
     local X = 32 | 131072
-    local REACH, PUSH, LONG = 1.5, 12, 900          -- metros a la entrada, cuadros empujando, y lo mas que puede durar
-    local w = { list = {}, trails = {}, no = {}, at = -1000, push = 0, calm = 0, told = 0 }
+    local REACH, PUSH, SHOVE, LONG = 1.5, 12, 40, 900       -- metros a la entrada, cuadros empujando para la animacion y para ir a mano, y lo mas que puede durar
+    local w = { list = {}, used = {}, trails = {}, no = {}, at = -1000, push = 0, calm = 0, told = 0 }
     C.pass = w
     local function told(s) if w.told < 60 then w.told = w.told + 1 log.info(s) end end
     local function name(o) local go = o and o:call("get_GameObject") return go and tostring(go:call("get_Name")) or "?" end
@@ -2916,7 +2867,7 @@ C.pass_setup = function()
 
     -- mientras el juego trabaja en el paso del jugador 2 (w.own), lo que le pide al jugador 1 no le llega
     local function class(n) return sdk.find_type_definition(n) end
-    local function mute() if w.own then return sdk.PreHookResult.SKIP_ORIGINAL end end
+    local function mute() if w.own or C.real and __ctx.inside() then return sdk.PreHookResult.SKIP_ORIGINAL end end
     sdk.hook(class(N .. "gimmick.action.PlayerJackBase"):get_method("execPlayerJack"), function(args)
         if w.own and C.p2 then args[4] = sdk.to_ptr(addr(C.p2:call("get_GameObject"))) end
     end, nil)
@@ -2951,19 +2902,30 @@ C.pass_setup = function()
         end
         return child("StartOffset"), child("ReverseOffset")
     end
+    local function entry(g, i)
+        local a, b = ends(g, i)
+        if a and b and flat(a, b) > 0.3 then return { g = g:add_ref(), id = addr(g), start = KINDS[i][2], a, b } end
+    end
     local function find()
         local sc = native("get_CurrentScene")
-        local list = {}
+        local list, had, n = {}, {}, {}
         for i, k in ipairs(KINDS) do
             local all = sc and sc:call("findComponents(System.Type)", sdk.typeof(k[1]))
-            for _, g in ipairs(all and all:get_elements() or {}) do
-                local a, b = ends(g, i)
-                if a and b and flat(a, b) > 0.3 then list[#list + 1] = { g = g:add_ref(), id = addr(g), start = k[2], a, b } end
+            local els = all and all:get_elements() or {}
+            n[i] = #els
+            for _, g in ipairs(els) do
+                local ok, e = pcall(entry, g, i)
+                if ok and e then list[#list + 1] = e had[e.id] = true end
             end
         end
-        if #list ~= #w.list then
-            told("pasos con animacion en la escena: " .. #list)
-            for _, e in ipairs(list) do told(string.format("paso %s: de %.1f %.1f %.1f a %.1f %.1f %.1f", name(e.g), e[1].x, e[1].y, e[1].z, e[2].x, e[2].y, e[2].z)) end
+        for id, e in pairs(w.used) do               -- los que uso el jugador 1 y la busqueda no trajo
+            if e.g:call("get_Valid") ~= true then w.used[id] = nil elseif not had[id] then list[#list + 1] = e end
+        end
+        local s = table.concat(n, "/") .. ", sirven " .. #list
+        if s ~= w.counts then
+            w.counts = s
+            told("pasos con animacion en la escena, agachado, de costado y persianas: " .. s)
+            for i, e in ipairs(list) do if i <= 12 then told(string.format("paso %s: de %.1f %.1f %.1f a %.1f %.1f %.1f", name(e.g), e[1].x, e[1].y, e[1].z, e[2].x, e[2].y, e[2].z)) end end
         end
         w.list = list
     end
@@ -2985,20 +2947,25 @@ C.pass_setup = function()
         return { x = b.x + (b.x - a.x) / r * 0.5, y = b.y, z = b.z + (b.z - a.z) / r * 0.5 }
     end
     local function start(e, side, p)
-        w.push, w.calm = 0, C.n + 90
-        if e.g:call("get_Valid") ~= true then return end
-        if e.start ~= "startWalk" and e.g:call("isSleepTrigger") == true then return told("paso " .. name(e.g) .. ": el juego lo tiene cerrado") end
+        w.push, w.calm = 0, C.n + 20
+        if e.g:call("get_Valid") ~= true then w.at = -1000 return end
         if e.g:call("get_IsOccupied") == true or C.p1:call("get_IsJackFromGimmick") == true and flat(place(C.p1), p) < 6 then return end
-        w.own = true
-        local ok, did = pcall(function()
+        local function go()
             local yes = e.g:call("startJack", side - 1) == true
             if yes then e.g:call(e.start, side - 1) end
             return yes
-        end)
+        end
+        local ok, did
+        w.own = true
+        if C.real then                              -- mientras lo usa, el mecanismo corre como del jugador 2
+            C.R.lend(e.g:call("get_GameObject"))
+            ok, did = pcall(C.R.as, go)
+        else ok, did = pcall(go) end
         w.own = nil
         told(string.format("paso %s, lado %d: el juego lo acepta %s", name(e.g), side, tostring(did)))
         if ok and did then w.now = { e = e, id = e.id, side = side, t = C.n, from = copy(p) } return end
-        w.no[e.id] = (w.no[e.id] or 0) + 1          -- la segunda vez se ofrece cruzar con la X, como una puerta
+        if C.real then C.R.lend() end
+        w.no[e.id] = 1                              -- la proxima se lo cruza a mano
     end
     local function follow(p)
         local n = w.now
@@ -3012,7 +2979,8 @@ C.pass_setup = function()
             if j then j:call("rejectSelf") end
         end
         -- el paso tiene que quedar libre para el jugador 1 aunque la animacion no haya terminado como el juego espera
-        if t >= LONG or not n.on then n.e.g:set_field("_Rno", 0) end
+        if t >= LONG or not n.on then n.e.g:set_field("_Rno", 0) w.no[n.id] = 1 end
+        if C.real then C.R.lend() end
         local to = past(n.e, n.side)
         w.now, w.calm = nil, C.n + 45
         if flat(p, to) > flat(p, n.from) then slide(p, to, n.on and "la animacion no llego al otro lado" or "la animacion no empezo")
@@ -3027,11 +2995,17 @@ C.pass_setup = function()
             local o = j and j:call("get_JackOwner")
             local g = o and o:call("get_GimmickBody")
             local kind = g and g:get_type_definition():get_full_name():match("[^.]+$") or "?"
-            w.rec = { a = place(c), kind = kind, t = C.n, skip = g == nil or kind:find("Door") ~= nil or kind == "EsGimmickCreep" or kind == "EsGimmickWalkCramped" or kind == "EsGimmickTerrainJump" }
+            w.rec = { a = place(c), kind = kind, g = g and g:add_ref(), t = C.n, skip = g == nil or kind:find("Door") ~= nil }
         elseif on then
             if c:call("get_IsEvent") == true then r.skip = true end
         elseif r then
             w.rec = nil
+            for i, k in ipairs(KINDS) do
+                if r.g and k[1]:match("[^.]+$") == r.kind then
+                    local ok, e = pcall(entry, r.g, i)
+                    if ok and e and not w.used[e.id] then w.used[e.id], w.at = e, -1000 end
+                end
+            end
             local b = place(c)
             local d = flat(r.a, b)
             if r.skip or (d < 0.8 and abs(b.y - r.a.y) < 1) or d > 25 then return end
@@ -3050,6 +3024,21 @@ C.pass_setup = function()
             if flat(a, p) < reach and abs(a.y - p.y) < 1.3 and (r < 0.8 or ((b.x - a.x) * v.x + (b.z - a.z) * v.z) / r > 0.5) then return side end
         end
     end
+    local function around(p, v)                     -- para el informe: que mecanismos tiene cerca si empuja y no avanza
+        if not v or w.why and flat(w.why, p) > 0.15 then w.why = nil end
+        if not v or (w.whys or 0) >= 8 then return end
+        w.why = w.why or { x = p.x, z = p.z, t = C.n }
+        if C.n - w.why.t ~= 60 then return end
+        w.whys = (w.whys or 0) + 1
+        local sc = native("get_CurrentScene")
+        local all, out = sc and sc:call("findComponents(System.Type)", sdk.typeof(N .. "gimmick.action.GimmickBody")), {}
+        for _, g in ipairs(all and all:get_elements() or {}) do
+            local go = g:call("get_GameObject")
+            local d = go and flat(place(g), p) or 99
+            if d < 3 and #out < 10 then out[#out + 1] = string.format("%s %s a %.1f m", g:get_type_definition():get_full_name():match("[^.]+$"), tostring(go:call("get_Name")), d) end
+        end
+        told(string.format("empuja y no avanza en %.1f %.1f %.1f, cerca: %s", p.x, p.y, p.z, #out > 0 and table.concat(out, ", ") or "ningun mecanismo"))
+    end
     function C.passes()                            -- cada cuadro
         if not C.p1 or not C.p2 or not C.tr2 or C.menu then return end
         local p = C.tr2:call("get_Position")
@@ -3058,34 +3047,22 @@ C.pass_setup = function()
         if w.move then return moving() end
         if w.now then return follow(p) end
         if C.n - w.at >= 120 then w.at = C.n find() end
-        -- Lo que no se puede con la animacion del juego no se cruza de golpe por empujar: aparece la X y se cruza al apretarla.
-        local function ask(e, side, to, why)
-            C.gate = { x = e[side].x, y = p.y + 1.1, z = e[side].z }
-            if (C.tap or 0) & X ~= 0 then C.gate = nil slide(p, to, why) end
-        end
-        local function free() return not (C.down or C.hold or C.near or C.n < w.calm or C.p2:call("get_IsJack") == true) end
-        local look = C.yaw and { x = math.sin(C.yaw), z = math.cos(C.yaw) } or C.dir
-        if look and free() then
-            for _, e in ipairs(w.list) do
-                local side = (w.no[e.id] or 0) >= 2 and near(e, p, look, REACH)
-                if side then return ask(e, side, past(e, side), "el juego no lo acepta") end
-            end
-            for _, e in ipairs(w.trails) do
-                local side = near(e, p, look, REACH)
-                if side then return ask(e, side, e[3 - side], e.kind) end
-            end
-        end
         local v = C.dir
-        if not v or C.down or C.hold or C.n < w.calm or C.p2:call("get_IsJack") == true then w.push = 0 return end
-        for _, e in ipairs(w.list) do
-            local side = near(e, p, v, REACH)
-            if side then
-                w.push = w.push + 1
-                if w.push >= PUSH then start(e, side, p) end
-                return
-            end
-        end
-        w.push = 0
+        if C.down or C.hold or C.n < w.calm or C.p2:call("get_IsJack") == true then w.push = 0 return end
+        try("alrededor", around, p, v)
+        local look = v or C.yaw and { x = math.sin(C.yaw), z = math.cos(C.yaw) }
+        if not look then return end
+        local e, side, t, back
+        for _, o in ipairs(w.list) do side = near(o, p, look, REACH) if side then e = o break end end
+        for _, o in ipairs(w.trails) do back = near(o, p, look, REACH) if back then t = o break end end
+        if e and not t and e.start ~= "startWalk" and e.g:call("isSleepTrigger") == true then e = nil end      -- todavia cerrado, y el jugador 1 no paso
+        if not e and not t then w.push = 0 return end
+        local at, own = e and e[side] or t[back], e ~= nil and not w.no[e.id]
+        if not C.near then C.gate = { x = at.x, y = p.y + 1.1, z = at.z } end
+        w.push = v and w.push + 1 or 0
+        if not (C.gate and (C.tap or 0) & X ~= 0) and w.push < (own and PUSH or SHOVE) then return end
+        C.gate = nil
+        if own then start(e, side, p) elseif t then slide(p, t[3 - back], t.kind) else slide(p, past(e, side), "el juego no lo acepta") end
     end
 end
 C.pass_setup()
@@ -3123,20 +3100,23 @@ C.vital_setup = function()
         if c then c:call("set_IsForceDanger", false) c:call("set_IsForceCaution", false) end
         return ret
     end)
-    -- La magnum 31 no tiene entre los movimientos de Carlos una forma propia de llevarla: sin apuntar caia en la de ir con una
-    -- linterna en la otra mano, que el no tiene. Mientras no apunta se le prestan los de la otra magnum, que se lleva con las dos.
-    local LEND = { [31] = 32 }
+    -- La magnum 31 no tiene entre los movimientos de Carlos una forma propia de llevarla: sin apuntar la sube al lado de la cara.
+    -- Mientras no apunta se le prestan los de su pistola, que es el arma de una mano que lleva en su parte de la historia.
+    local LEND = { [31] = { 4, 32 } }
     local lend = { at = -100 }
     local function lent()
-        local to = gun.ok and not C.hold and not gun.swap and not C.loading and LEND[gun.ty]
-        if not to or C.n - (gun.last or -999) < 60 then return end
+        local list = gun.ok and not C.hold and not gun.swap and not C.loading and LEND[gun.ty]
+        if not list or C.n - (gun.last or -999) < 60 then return end
         if lend.p ~= addr(C.p2) or C.n - lend.at >= 60 then
-            lend.p, lend.at = addr(C.p2), C.n
+            lend.p, lend.at, lend.to = addr(C.p2), C.n, nil
             local dm = comp(C.p2:call("get_GameObject"), N .. "survivor.SurvivorDynamicMotionController")
-            lend.ok = dm ~= nil and dm:call("hasMotionResource", to) == true
-            if dm and not lend.ok and (lend.asks or 0) < 5 then lend.asks = (lend.asks or 0) + 1 dm:call("addMotionResource", to) end
+            for _, to in ipairs(dm and list or {}) do
+                if dm:call("hasMotionResource", to) == true then lend.to = to break end
+                if (lend.asks or 0) < 6 then lend.asks = (lend.asks or 0) + 1 dm:call("addMotionResource", to) end
+            end
+            if lend.told and (lend.seen or 0) < 4 then lend.seen = (lend.seen or 0) + 1 log.info("la magnum prestada, movimientos " .. moves()) end
         end
-        return lend.ok and to
+        return lend.to
     end
     sdk.hook(sdk.find_type_definition(N .. "survivor.motion.SurvivorTargetBankController.SurvivorMotionBankSetting"):get_method("getTargetBankType"), function(args)
         thread.get_hook_storage().mine = C.p2 ~= nil and sdk.to_int64(args[3]) == addr(C.p2)
@@ -3145,7 +3125,7 @@ C.vital_setup = function()
         local v, to = sdk.to_int64(ret), lent()
         if to and v & 0xFF ~= gun.ty and not lend.odd then lend.odd = true log.info(string.format("la magnum %d tiene el grupo %d, no se lo cambio", gun.ty, v)) end
         if not to or v & 0xFF ~= gun.ty then return ret end
-        if not lend.told then lend.told = true log.info(string.format("la magnum %d se lleva como la %d: grupo %d", gun.ty, to, v - gun.ty + to)) end
+        if lend.told ~= to then lend.told = to log.info(string.format("la magnum %d se lleva como la %d: grupo %d", gun.ty, to, v - gun.ty + to)) end
         return sdk.to_ptr(v - gun.ty + to)
     end)
 end
@@ -3255,7 +3235,7 @@ C.feel_setup = function()
             if f.shots and gun.shots > f.shots then f.shot = C.n shake(0.5, 4) end
             f.life, f.shots = life.now, gun.shots
         end
-        local s = play and not f.free and not C.down and not C.loading and not (C.bag and C.bag.open) and C.p2:call("get_IsJack") ~= true and weapon() or nil
+        local s = play and not C.real and not f.free and not C.down and not C.loading and not (C.bag and C.bag.open) and C.p2:call("get_IsJack") ~= true and weapon() or nil
         trigger(0, s and s.hold, "sostener")
         local burst = s and C.hold and s.burst and gun.since and f.shot and C.n - f.shot < 12
         trigger(1, s and C.hold and (burst and s.burst or s.fire) or nil, burst and "rafaga" or "disparar")
@@ -3336,6 +3316,28 @@ C.bag_setup = function()
         note("SIN BALAS: UN CARGADOR DE PISTOLA")
         told("sin balas en ninguna arma: recibe " .. bag.size[hand] .. " de pistola")
         return true
+    end
+    bag.meet, bag.kinds_of = meet, kinds            -- para el personaje jugable, que tiene su propio inventario
+    -- SOLO PARA ESTA PRUEBA: balas de sobra para los dos. Las de verdad se recuerdan aparte y son las que se guardan.
+    local PLENTY = 990
+    function C.plenty()                             -- cada segundo
+        if not bag.saved then bag.saved = {} for id, n in pairs(bag.left) do bag.saved[id] = n end end
+        for _, a in ipairs(gun.list or {}) do
+            meet(a.w)
+            for _, id in ipairs(kinds(a.w)) do
+                if not bag.saved[id] then bag.saved[id] = bag.left[id] or 0 end
+                if (bag.left[id] or 0) < PLENTY then bag.left[id] = PLENTY end
+            end
+        end
+        local inv = C.p1 and C.p1:call("get_Inventory")
+        local main = inv and inv:call("get_MainSlot")
+        if not main or main:call("get_IsWeapon") ~= true then return end
+        local id, spares = main:call("get_BulletID"), false
+        for i = 0, (inv:call("get_CurrentSlotSize") or 0) - 1 do
+            local o = inv:call("getSlot(System.Int32)", i)
+            if o and o:call("get_IsItem") == true and o:call("get_ItemID") == id then spares = true o:call("fill") end
+        end
+        if not spares and main:call("get_Number") <= 0 then main:call("fill") end      -- sin reserva: el cargador vuelve lleno
     end
     function C.fire()                               -- cada tiro: falso si no hay balas
         local ty = gun.ty
@@ -3535,7 +3537,7 @@ C.bag_setup = function()
     local FILE = "player2.json"
     local function pack()
         local o = { version = 1, left = {}, mag = {}, first = {}, heal = {} }
-        for id, n in pairs(bag.left) do if n > 0 then o.left[#o.left + 1] = { id, floor(n) } end end
+        for id, n in pairs(bag.saved or bag.left) do if n > 0 then o.left[#o.left + 1] = { id, floor(n) } end end
         for ty, n in pairs(bag.mag) do o.mag[#o.mag + 1] = { ty, floor(n), floor(bag.size[ty] or 0) } end
         for id in pairs(bag.first) do o.first[#o.first + 1] = id end
         for _, l in ipairs({ o.left, o.mag }) do table.sort(l, function(x, y) return x[1] < y[1] end) end
@@ -4220,42 +4222,64 @@ C.bag_setup = function()
     end
 end
 C.bag_setup()
+function C.forget()                             -- el personaje del jugador 2 ya no esta, o lo reemplaza otro
+    C.p2, C.ctrl, C.ord, C.tr2, C.ord_addr = nil, nil, nil, nil, nil
+    voice.seq, voice.fsm = nil, nil
+    heard.at, heard.gun1, heard.hand, heard.tag2, heard.seen, heard.made, heard.wait, heard.asked, heard.mute, heard.last = {}, nil, nil, nil, nil, nil, nil, nil, nil, 0
+    hunt.g1, hunt.list, hunt.on2, hunt.zone, hunt.lod, hunt.held = nil, {}, {}, {}, {}, nil
+    life.me, life.hp_addr, life.now, C.down = nil, nil, nil, nil
+    C.fight, C.hold, C.loading, C.dir, C.jog, C.act, C.order = nil, false, nil, nil, false, 0, IDLE
+    spawn = { stage = "elegir", t = 0 }
+    C.warned, C.armed, C.left, C.auto_set = nil, nil, nil, nil
+    gun = { t = 0, k = 0, shots = 0 }
+    kick.full, kick.set, kick.low, kick.shot = nil, nil, nil, nil
+    step = { t = 0, k = 0 }
+end
+-- El personaje jugable (jugador.lua): lo que necesita de aca.
+if __jugador then
+    try("jugable", __jugador, C, { try = try, comp = comp, addr = addr, single = single, each = each, alive = alive, obj = obj, B = B, WT = WT, codes = PLAYER, names = NAMES, arsenal = arsenal, moves = moves,
+        free_part = free_part, wounds = wounds, grabbed = grabbed, hit = life.on_hit, busy = busy, side = side_of_p1, gun = function() return gun end,
+        settle = function() spawn.stage, C.armed = "listo", true end,
+        let_go = function(c)                        -- nadie sigue mirando ni persiguiendo a ese personaje
+            C.hold = false
+            point_at()
+            local g = c and c:call("get_GameObject")
+            hunt.own = true
+            try("soltar", each, g and single("EnemyManager"):call("get_ActiveEnemyList"), function(e) local h = obj(e:call("get_HateController")) if h then h:call("lose", g) end end)
+            hunt.own = nil
+        end })
+end
 re.on_pre_application_entry("UpdateBehavior", function()
     C.n = C.n + 1
+    local R = C.R
     if C.n % 15 == 0 then
         local c = try("jugador 1", player1)
         ready = c and ready + 1 or 0
         C.p1 = c and c:add_ref() or nil
         if C.p2 and not alive(C.p2) then
             log.info("el jugador 2 ya no esta")
-            C.p2, C.ctrl, C.ord, C.tr2, C.ord_addr = nil, nil, nil, nil, nil
-            voice.seq, voice.fsm = nil, nil
-            heard.at, heard.gun1, heard.hand, heard.tag2, heard.seen, heard.made, heard.wait, heard.asked, heard.mute, heard.last = {}, nil, nil, nil, nil, nil, nil, nil, nil, 0
-            hunt.g1, hunt.list, hunt.on2, hunt.zone, hunt.lod, hunt.held = nil, {}, {}, {}, {}, nil
-            life.me, life.hp_addr, life.now, C.down = nil, nil, nil, nil
-            C.fight = nil
-            spawn = { stage = "elegir", t = 0 }
-            C.warned, C.armed, C.left, C.auto_set = nil, nil, nil, nil
-            gun = { t = 0, k = 0, shots = 0 }
-            kick.full, kick.set, kick.low, kick.shot = nil, nil, nil, nil
-            step = { t = 0, k = 0 }
+            if R then R.lost() end
+            C.forget()
         end
         if ready == 12 then __partida() __dibujo.play = true end
     end
     if C.n % 30 == 0 and ready > 0 then try("controles", find_pad) end
     if ready >= 16 and C.p1 then
-        if (C.n % 15 == 0 or spawn.stage == "esperar") and not try("escena", busy) then try("personaje", spawn_step) end
+        if (C.n % 15 == 0 or spawn.stage == "esperar") and not (R and R.stage == "irse") and not try("escena", busy) then try("personaje", spawn_step) end
         if C.p2 and C.n % 240 == 0 and (C.nh or 0) < 6 then C.nh = (C.nh or 0) + 1 try("salud", health) end
         try("vida", life_step)
-        try("control", control)
+        try("control", C.real and R.control or control)
         try("puertas", C.doors)
         try("pasos", C.passes)
         try("luz y gatillos", C.feel)
         try("paso", C.gait)
         if C.n % 5 == 1 then try("zona", C.stay) end
+        if C.p2 and gun.list and C.n % 60 == 3 then try("balas de sobra", C.plenty) end
         if C.n % 300 == 7 and C.p2 and gun.list then try("guardar", C.keep) end
         try("pensar", think)
+        if R then try("jugable", R.step) end
     end
+    if R and R.stage then try("contexto", R.frame) end
 end)
 re.on_application_entry("UpdateBehavior", function() try("orden", insist) try("altura", lean) end)
 re.on_application_entry("LateUpdateBehavior", function()
@@ -4265,19 +4289,23 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
     if C.n % 30 == 10 and not C.menu then try("luces", C.lights, cam.on == true) end
     try("camara 2", aim_camera)
+    if C.real then try("camara del 2", C.R.after) end
     try("oido", listen)
     if C.p2 and C.p1 and ready >= 16 then
-        if C.n % 60 == 0 then try("pies", feet) end
-        if C.n % 60 == 30 then try("sonido", voices) try("ruido", ears_on) end
-        try("ruido del tiro", bang)
+        if C.n % 60 == 30 then try("sonido", voices) end
+        if not C.real then                          -- los pies y el ruido de los tiros de un acompanante
+            if C.n % 60 == 0 then try("pies", feet) end
+            if C.n % 60 == 30 then try("ruido", ears_on) end
+            try("ruido del tiro", bang)
+        end
         try("salvar", C.rescue)
         if C.n % 10 == 5 then try("persecucion", hunting) try("agarre largo", free_grab) end
         if C.n % 5 == 2 then try("apuntar del 1", let_aim) end
-        try("medir pies", measure_feet)
+        if not C.real then try("medir pies", measure_feet) end
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 33. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@Coop RE3, prueba 34. Carga una partida que no te importe y no la guardes.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         local now = os.clock()

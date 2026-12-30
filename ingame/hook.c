@@ -5,6 +5,7 @@
 #include <setjmp.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ctx.h"
 #include "game.h"
 #include "lauxlib.h"
 
@@ -125,7 +126,7 @@ static void body(Frame *f, bool post) {
 static void guarded(Frame *f, bool post) {
     jmp_buf here, *prev = rt_out;
     rt_out = &here;
-    if (!setjmp(here)) body(f, post); else A->state = S_FAIL;
+    if (!setjmp(here)) body(f, post); else { A->state = S_FAIL; ctx_panic(); }
     rt_out = prev;
 }
 __attribute__((naked)) static void on_stack(Frame *f, uint64_t post, void *top, void (*fn)(Frame *, bool)) {
@@ -137,19 +138,27 @@ static bool run(Frame *f, bool post) {
     lua_leave();
     return true;
 }
-/* 0 = seguir directo a la original, 1 = llamarla y despues post, 2 = no llamarla */
+/* 0 = seguir directo a la original, 1 = llamarla y despues post, 2 = no llamarla.
+ * pad[0] de la casilla: la funcion corre como el jugador 2 si el objeto es suyo (ctx.c). */
 __attribute__((used)) static uint32_t hook_enter(Frame *f) {
     f->ref = 0; f->skip = 0; f->r_rax = f->r_rdx = 0; memset(f->r_xmm, 0, sizeof f->r_xmm);
     __atomic_add_fetch(&f->slot->calls, 1, __ATOMIC_RELAXED);
+    uint32_t plain = f->pad2[0] = f->slot->pad[0] && ctx_owns(f->in[1]);
+    f->pad2[1] = 0;
+    if (plain) ctx_enter();
     if (f->slot->shared > 1) {
         bool any = false;
         for (uint32_t k = 0; k < f->slot->n; k++) any |= wanted(f, k);
-        if (!any) return 0;
+        if (!any) return plain;
     }
-    if (!run(f, false)) return 0;
+    if (!run(f, false)) return plain;
+    f->pad2[1] = 1;
     return f->skip ? 2 : 1;
 }
-__attribute__((used)) static void hook_leave(Frame *f) { run(f, true); }
+__attribute__((used)) static void hook_leave(Frame *f) {
+    if (f->pad2[1]) run(f, true);
+    if (f->pad2[0]) ctx_leave();
+}
 
 /* r11 = casilla del hook. La original se llama con una copia de los argumentos que van por pila. */
 __attribute__((naked)) static void entry(void) {
@@ -206,7 +215,8 @@ void hooks_commit(void) {
         if (!fn) continue;
         for (uint32_t k = SPOT(fn); h[k]; k = (k + 1) % N) if (slots[h[k] - 1].fn == fn) { slots[h[k] - 1].shared++; break; }
     }
-    for (; from < n; from++) __atomic_store_n(&slots[from].state, slots[from].shared > MANY ? H_REJECTED : H_ASKED, __ATOMIC_RELEASE);
+    /* las entradas de contexto (ctx.c) no filtran por clase: solo sirven para una funcion que no comparte nadie */
+    for (; from < n; from++) __atomic_store_n(&slots[from].state, slots[from].shared > (slots[from].entry == (uintptr_t)entry ? MANY : 1) ? H_REJECTED : H_ASKED, __ATOMIC_RELEASE);
 }
 void hooks_init(Arena *a, ReBackend *b, const Tdb *t) {
     A = a; T = t; slots = (HookSlot *)((uint8_t *)a + A_HOOKS);
@@ -235,7 +245,7 @@ static void ev_body(Frame *f, bool post) {
         strcpy(s, post ? "post:" : "pre:"); strcpy(s + strlen(s), EV[i]);
         recore_fire(core, s);
         if (post && i == NEV - 1) { recore_fire(core, "frame"); frame_end(); }
-    } else A->state = S_FAIL;
+    } else { A->state = S_FAIL; ctx_panic(); }
     game_frame_leave(mine);
     A->last_event = 0; game_context(old); rt_out = prev;
 }

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "arena.h"
+#include "ctx.h"
 #include "game.h"
 #include "hook.h"
 #include "recore.h"
@@ -146,6 +147,7 @@ static void step(void) {
         lua_State *L = recore_lua(core);
         lua_getglobal(L, "os"); lua_pushcfunction(L, l_clock); lua_setfield(L, -2, "clock"); lua_pop(L, 1);
         lua_register(L, "__informe", l_report); lua_register(L, "__partida", l_ingame);
+        ctx_init(A); ctx_lua(L);
         lua_register(L, "__control", l_pad); lua_register(L, "__estado", l_state);
         next_script = 0;
         for (uint32_t i = 0; i < A->nfiles; i++) {
@@ -202,7 +204,7 @@ __attribute__((visibility("default"))) void core_frame(Arena *a, void *ctx) {
     jmp_buf here, *prev = rt_out;
     rt_out = &here;
     a->frames++;
-    if (!setjmp(here)) step(); else a->state = S_FAIL;
+    if (!setjmp(here)) step(); else { a->state = S_FAIL; ctx_panic(); }
     rt_out = prev;
     game_context(old);
     if (locked) lua_leave();

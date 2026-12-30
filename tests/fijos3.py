@@ -1,4 +1,5 @@
-# Uso: fijos3.py listado.txt [armas] (salida de host/lista.c). Con armas: el jugador 2 ya tiene un arma y aprieta L2 y R2
+# Uso: fijos3.py listado.txt [armas|jugable] (salida de host/lista.c). Con armas: el jugador 2 ya tiene un arma y aprieta L2 y R2. Con
+# jugable, ademas, lo que hace falta para traer al personaje que se maneja (tests/jugable_sim.lua)
 import re
 T={};M={}
 for l in open(__import__('sys').argv[1]):
@@ -36,7 +37,7 @@ for c,x in (('SurvivorManager','offline.SurvivorManager'),('InputSystem','offlin
     k=f'offline.RopewaySingletonBehaviorRoot`1<{x}>::get_Instance()'; L.append(o(k,x))
 L.append(v('via.hid.GamePadDevice::get_Button()',8))
 L.append(v('hikako.raytracing.RayTracingManager::get_IsRayTracingOn()',0))
-if __import__('sys').argv[2:]==['armas']:
+if __import__('sys').argv[2:] in (['armas'],['jugable']):
     S='offline.survivor.SurvivorCondition::'; W='offline.WeaponEquippedPositionUserData'; Q='offline.EquipmentDefine.WeaponType'
     L[-2]=v('via.hid.GamePadDevice::get_Button()',2592)
     L[-1:-1]=[o('offline.EquipmentManager::get_EquippedPositionUserData()',W),o(W+'::getPlayerParam(offline.PlayerDefine.PlayerType)',W+'.PlayerParam'),
@@ -53,4 +54,13 @@ if __import__('sys').argv[2:]==['armas']:
     L[-1:-1]=[o('offline.RopewaySingletonBehaviorRoot`1<offline.gamemastering.NpcManager>::get_Instance()','offline.gamemastering.NpcManager')]
     L[-1:-1]=[v('via.gui.GUI::get_RenderOutputID()',1),f"{M['offline.escape.gimmick.action.EsGimmickDoorBase::get_Center()']}:w0"]
     for c in ('EquipmentManager','EnemyManager'): L[-1:-1]=[o(f'offline.RopewaySingletonBehaviorRoot`1<offline.{c}>::get_Instance()','offline.'+c)]
+if __import__('sys').argv[2:]==['jugable']:
+    I='offline.survivor.Inventory'; SL='offline.inventory.Slot'; PI='offline.PrefabInfo::'
+    for c in ('PlayerManager','gamemastering.InventoryManager'): L[-1:-1]=[o(f'offline.RopewaySingletonBehaviorRoot`1<offline.{c}>::get_Instance()','offline.'+c)]
+    L[-1:-1]=[o('offline.RopewaySingletonBehaviorRoot`1<hikako.AdaptiveTriggerManager>::get_Instance()','hikako.AdaptiveTriggerManager'),
+     o(PI+'get_Prefab()','via.Prefab'),f"{M['via.Prefab::instantiate(via.vec3, via.Quaternion, via.Folder)']}:d0",o('offline.survivor.SurvivorCondition::get_Inventory()',I),
+     o(I+'::getSlot(System.Int32)',SL),v(SL+'::get_Number()',7),v(SL+'::get_MaxNumber()',30),v(I+'::get_CurrentSlotSize()',8),
+     o('offline.InputSystem::getInputUnit(offline.InputDefine.PadKind)','offline.InputUnit'),
+     o('offline.gamemastering.InventoryManager::get_Inventories()','System.Collections.Generic.List`1<offline.survivor.Inventory>'),
+     o('offline.EquipmentManager::get_Equipments()','System.Collections.Generic.List`1<offline.survivor.Equipment>')]
 print(','.join(L))
