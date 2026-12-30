@@ -443,11 +443,11 @@ do  -- player 2's life: hits lower it, they go down, they are helped up
         local C = { n = 1000 }
         local store = {}
         local function person(id, x)
-            local p = { id = id, x = x, hp = 1200, go = { id = id + 50 } }
+            local p = { id = id, x = x, hp = 1200, inv = true, go = { id = id + 50 } }
             local tr = { call = function() return { x = p.x, y = 0, z = 0 } end } p.tr = tr
             p.go.call = function() return tr end
-            p.h = { id = id + 70, inv = true, call = function(_, m, v)
-                if m == "get_DefaultHitPoint" then return 1200 elseif m == "get_CurrentHitPoint" then return p.hp
+            p.h = { id = id + 70, call = function(_, m, v)
+                if m == "get_DefaultHitPoint" then return 1200 elseif m == "get_CurrentHitPoint" then return p.hp elseif m == "get_Invincible" then return p.inv
                 elseif m == "set_CurrentHitPoint" then p.hp = v elseif m == "set_Invincible" then p.inv = v end end }
             p.call = function(_, m)
                 if m == "get_GameObject" then return p.go elseif m == "get_HitPointController" then return p.h elseif m == "get_CurrentHitPoint" then return p.hp
@@ -470,7 +470,7 @@ do  -- player 2's life: hits lower it, they go down, they are helped up
         return C, life, W, paint, step
     end
     local C, life, W, paint = world2()
-    check(life.now == 1200 and C.p2.inv == false, "starts with full life and can be hit")
+    check(life.now == 1200 and C.p2.inv == false and C.immune == true, "starts with full life and can be hit, and it is remembered that it could not")
     W.hit(300) W.run(5) check(life.now == 900 and C.p2.hp == 1200, "a hit takes life away and the game's own stays full")
     check(W.hit(300, C.p1.go) == "salteado" and W.hit(300, C.p2.go) == "salteado", "the players' shots do nothing to them")
     W.run(5) W.hit(300, nil, 1) W.run(5) check(life.now == 900, "hits on others do not count")

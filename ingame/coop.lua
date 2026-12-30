@@ -2375,6 +2375,7 @@ local function life_new(h)
     life.now, life.base, life.hit, life.grab, life.heal, life.last, life.safe = life.full, life.full, 0, nil, nil, nil, C.n + SAFE
     C.down = nil
     h:call("set_CurrentHitPoint", life.base)
+    C.immune = h:call("get_Invincible") == true     -- the companions of the story are: it is given back to them (session.lua)
     h:call("set_Invincible", false)
     told_life(string.format("health of player 2: %d", life.full))
 end
@@ -4401,7 +4402,7 @@ function C.forget()                             -- player 2's character is gone,
     heard.at, heard.gun1, heard.hand, heard.tag2, heard.seen, heard.made, heard.wait, heard.asked, heard.mute, heard.last = {}, nil, nil, nil, nil, nil, nil, nil, nil, 0
     hunt.g1, hunt.list, hunt.on2, hunt.zone, hunt.lod, hunt.held = nil, {}, {}, {}, {}, nil
     life.me, life.hp_addr, life.now, C.down = nil, nil, nil, nil
-    C.story = nil
+    C.story, C.immune = nil, nil
     C.fight, C.hold, C.loading, C.dir, C.jog, C.act, C.order = nil, false, nil, nil, false, 0, IDLE
     spawn = { stage = "choose", t = 0 }
     C.warned, C.armed, C.left, C.auto_set = nil, nil, nil, nil

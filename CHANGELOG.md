@@ -7,7 +7,7 @@ Numbers are the builds of `re3coop.elf`, written in the first line of the log.
 The first version meant for everyone. Not yet confirmed on console.
 
 - Player 2 no longer appears by itself. They join by holding the touchpad and pressing Options on the second controller, and leave the same way. Without player 2 the game runs as usual: full screen, ray tracing as it was, no companion.
-- Leaving waits for a grab, a door or a change of character to end, saves player 2's items, makes the enemies let go and removes the character through the same steps the game uses. A companion that belongs to the story is given back to the game instead.
+- Leaving waits for a grab, a door or a change of character to end, saves player 2's items, makes the enemies let go and removes the character through the same steps the game uses. A companion that belongs to the story is given back to the game instead, with its own behavior, full health and unable to die.
 - Player 2's character no longer stays in the saved games. The game writes its companion into every save, so earlier test builds left Carlos in them. On a console that ran those builds, he is taken out right after loading.
 - Options menu, from either controller, by holding L3 and R3 for a second: join, leave, bring player 2, character, infinite ammo, damage taken, join automatically, camera speed, vertical axis, vibration and trigger effect. The options are kept between sessions. While player 1 has it open, the game gets none of their buttons.
 - The playable character is now chosen in that menu. Holding L3 and R3 for two seconds no longer switches to it.
@@ -19,7 +19,7 @@ The first version meant for everyone. Not yet confirmed on console.
 - The options menu and player 2's inventory make the sounds of the game's own menus, each in the same case as in player 1's: moving, choosing, equipping, combining, healing, assigning a shortcut and picking things up.
 - Leaving with the inventory open no longer keeps it open, which also stopped the options menu from opening with the second controller.
 - If the second controller turns off and comes back, it is recognised again.
-- The log is in English.
+- The log is in English. It lists which buttons the second controller gives, in case the combination to join does nothing.
 - Options and player 2's items are kept in `/data/re3core/data`. What earlier test builds saved in `/data/re3core/datos` is still read.
 
 ## 35

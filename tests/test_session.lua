@@ -40,9 +40,10 @@ local function make(ty, m, f)                           -- a managed object
 end
 local singles, killed = {}, {}
 local C, H, S, W
+local names = {}                                        -- of the sounds of the game, by their number
 sdk = {
     find_type_definition = function(n) return { get_method = function(_, k) return { call = function(_, _, g) killed[#killed + 1] = g g.alive = false if g.owner then g.owner.alive = false end end } end, name = n,
-        get_field = function(_, k) if W and W.mute then error("no such thing") end return not k:find("ROTATE") and { get_data = function() return n .. "." .. k end } or nil end } end,
+        get_field = function(_, k) if W and W.mute then error("no such thing") end return not k:find("ROTATE") and { get_data = function() local id = #names + 1 names[id] = n .. "." .. k return id end } or nil end } end,
     call_native_func = function() return language end,
     get_managed_singleton = function(n) return singles[(n:gsub("^offline%.", ""))] end,
 }
@@ -54,7 +55,7 @@ local function person(ty, in_world)                     -- a character with its 
     local tree, ctrl = make("Tree", { set_Enabled = function(o, v) o.on = v end }), make("NpcController", {})
     ctrl.m.set_IsOverrideMoveDir = function(o, v) o.move = v end
     ctrl.m.set_IsOverrideCharDir = function(o, v) o.char = v end
-    local hp = make("HitPoint", { get_DefaultHitPoint = 1200, set_CurrentHitPoint = function(o, v) o.now = v end })
+    local hp = make("HitPoint", { get_DefaultHitPoint = 1200, set_CurrentHitPoint = function(o, v) o.now = v end, set_Invincible = function(o, v) o.immune = v end })
     local jack = make("Jack", { set_ForbitJack = function(o, v) o.no = v end })
     local c = make("offline.survivor.npc.NpcCondition", { get_SurvivorType = ty, get_GameObject = go, get_IsJack = false, get_NpcController = ctrl, get_HitPointController = hp, get_JackDominator = jack,
         get_Think = make("Think", { get_BehaviorTree = tree }), get_Equipment = make("Equipment", { get_Arms = { arm } }) })
@@ -90,7 +91,7 @@ local function world(o)                                 -- o: file (options), it
     local about = make("EsWwisePropertyIngameBehavior")
     for _, k in ipairs({ "ItemId", "CombinedItemId", "WeaponId", "NewDecideType" }) do about.m["set_" .. k] = function(_, v) W.about[k] = v end end
     singles["gui.GUIMaster"] = make("GUIMaster", { getWwisePropertyIngameBehavior = about,
-        wwiseTriggerTarget = function(_, id) W.rung[#W.rung + 1] = id:gsub("^offline%.gui%.[%w_]+%.GUI_", "") end })
+        get_WwiseTargetOperationTrigger = {}, wwiseTriggerTarget = function(_, id) W.rung[#W.rung + 1] = names[id]:gsub("^offline%.gui%.[%w_]+%.GUI_", "") end })
     C = { n = 1000, p1 = nil, pad = o.pad ~= false and pad(o.pad) or nil, pad1 = pad() }
     C.keep = function() W.kept = W.kept + 1 end
     C.rays_back = function() W.rays = W.rays + 1 end
@@ -155,6 +156,8 @@ check("player 1 does not make player 2 join by accident", not C.joined)
 ---------------------------------------------------------------- in
 both()
 check("touchpad and Options: player 2 joins", C.joined == true and C.session.stage == "in")
+local seen = {} for _, l in ipairs(lines) do local k = l:match("second controller: button (%x+)") if k then seen[#seen + 1] = k end end
+check("the log says once which buttons the second controller gives", table.concat(seen, " ") == "8000 10000", table.concat(seen, " "))
 check("it says so while it loads", shows("Player 2 is joining...") ~= nil)
 frames(60)
 check("the character is of the mod", C.p2 ~= nil and C.made == C.p2 and C.story == nil and said("made for player 2"))
@@ -229,9 +232,11 @@ check("without old saves, nobody touches the companion of the story", W.npc == s
 both() frames(60)
 check("player 2 plays with it", C.p2 == story and C.story == true and C.made == nil and said("the one of the story"))
 check("and it stays in the saved game", W.ignore == nil)
+story.hp.immune, C.immune = false, true                 -- (what coop.lua does so that it can be hurt)
 both() frames(60)
 check("on leaving it is given back, not removed", C.p2 == nil and not C.joined and story.alive and W.npc == story and W.through == nil and #killed == 0 and #W.outs == 0)
 check("with its own head, health and grabs", story.tree.on == true and story.ctrl.move == false and story.ctrl.char == false and story.hp.now == 1200 and story.jack.no == false)
+check("and it cannot die again", story.hp.immune == true)
 clean("the companion of the story")
 
 ---------------------------------------------------------------- the one that earlier versions left in the saved games

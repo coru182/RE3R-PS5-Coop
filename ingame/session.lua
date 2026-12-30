@@ -61,7 +61,7 @@ function S.wound(loss) return loss <= 0 and loss or set.damage == 0 and 0 or set
 -- gui.OPTION_SUB.GUI_OPTION_SUB_DECIDE, and GUIMaster plays them; a number it does not know plays nothing.
 -- Some change with the item and with what is done with it: kind is a gui.EsInventorySlotBehavior.DecideType, and a and b are
 -- things of player 2's inventory. The game writes those four values every time before playing them, so they are not restored.
-local chimes, broken = {}, 0
+local chimes, broken, heard = {}, 0, false
 function S.chime(menu, what, kind, a, b)
     if broken > 2 then return end
     local ok, e = pcall(function()
@@ -74,6 +74,10 @@ function S.chime(menu, what, kind, a, b)
         end
         local gui = chimes[name] and sdk.get_managed_singleton(N .. "gui.GUIMaster")
         if not gui then return end
+        if not heard then
+            heard = true
+            log.info(string.format("[session] first sound: %s, %08x, the game has where to play it: %s", name, chimes[name], tostring(gui:call("get_WwiseTargetOperationTrigger") ~= nil)))
+        end
         local about = kind and gui:call("getWwisePropertyIngameBehavior")
         if about then
             about:call("set_ItemId", a and not a.arm and a.id or 0)
@@ -167,7 +171,10 @@ function S.start(C, H)
         end)
         try("health", function()
             local h, j = obj(npc:call("get_HitPointController")), obj(npc:call("get_JackDominator"))
-            if h then h:call("set_CurrentHitPoint", h:call("get_DefaultHitPoint")) end
+            if h then
+                h:call("set_CurrentHitPoint", h:call("get_DefaultHitPoint"))
+                if C.immune ~= nil then h:call("set_Invincible", C.immune) end
+            end
             if j then j:call("set_ForbitJack", false) end
         end)
         told("the companion of the story is on its own again")
@@ -396,6 +403,10 @@ function S.start(C, H)
             if s.stage == "out" then log.info("@" .. S.text("Second controller ready. Hold the touchpad and press Options.", "Segundo control listo. Mantené el panel táctil y apretá Options.")) end
         end
         local b = pads[2] and pads[2].buttons or 0
+        if b & ~(s.bits or 0) ~= 0 then                 -- for the log: which buttons this controller gives, each one once
+            told(string.format("second controller: button %x", b & ~(s.bits or 0)))
+            s.bits = (s.bits or 0) | b
+        end
         local both = b & TOUCH ~= 0 and b & OPTIONS ~= 0
         if both and not s.both and not C.menu and not board.open then C.toggle() end
         if s.stage == "out" and b ~= 0 and not both and not s.both and not C.menu and not board.open and C.n - (s.hint or -99999) > HINT then

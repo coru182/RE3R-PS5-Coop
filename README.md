@@ -158,7 +158,7 @@ Tested on a PS5 Pro, mostly on the opening section of the game.
 | Freeing the other player from a grab by shooting | Works on console with zombies; not confirmed with bosses |
 | Light bar, adaptive triggers and vibration | Works on console |
 | Players far apart | Works on console. The game unloads the area player 2 is left in, so they come back to player 1 when that happens |
-| Joining and leaving at any time, options menu, saves without player 2's character | New in this version, not yet confirmed on console |
+| Joining and leaving at any time, options menu, sounds of both menus, saves without player 2's character | New in this version, not yet confirmed on console |
 | Half-open shutters, how player 2 carries a magnum, vibration kept apart between controllers | Redone, not yet confirmed on console |
 | Combining plants, healing player 1 from the inventory | Not yet confirmed on console |
 | Playable character for player 2 | Experimental, not yet confirmed on console |
