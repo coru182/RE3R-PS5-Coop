@@ -2,9 +2,20 @@
 
 Numbers are the builds of `re3coop.elf`, written in the first line of the log.
 
-## 39: 0.1.0-alpha
+## 40: 0.1.0-alpha
 
 Not yet confirmed on console.
+
+- Carlos's weapon points at what the reticle marks, with every weapon and also looking up and down. His back and arms were following player 1's camera. How far the reticle's target is now counts enemies too, not only walls, as for player 1.
+- Pulling R2 while Carlos reloads the shotgun ends the reload and fires with the shells that are already in, as with Jill.
+- Carlos holds the magnums well from the first time he takes one out. Until he had aimed with a pistol once, his left hand went to a wrong place.
+- The bullets of a magnum go in during the motion of the reload, at the same moment as with his pistol. They went in when it ended.
+- Carlos fires each weapon at the same pace as Jill. The magnum fired as fast as his pistol, and the shotgun with the semi-automatic barrel was slower in his hands than in hers. The pace is measured when she fires the same weapon. A press of R2 just before the next shot is possible counts, as with Jill.
+- The log compares both players weapon by weapon: time between shots, reloads, and how far the barrel is from the reticle.
+
+## 39: 0.1.0-alpha
+
+On console the magnums reload and the shotgun fires one shell at a time. The magnum was held badly the first time and well afterwards. The reload of the shotgun could not be cut short to fire, and Carlos's weapon did not point at what the reticle marked.
 
 - Reloading a magnum puts the bullets in. Carlos made the motion and the magazine stayed empty.
 - Carlos holds the magnums with both hands. When aiming, his left hand hung in the air below the weapon. He now uses them with the motions of his pistol, and his left hand goes to the same place as with the pistol.

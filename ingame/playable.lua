@@ -109,6 +109,51 @@ function __playable(C, H)
         local keys = obj(u:call("get_KeyAssignDictionary"))
         told(string.format("controller 2 in the second place: %s, buttons assigned %s", ok and tostring(addr(obj(u:call("get_Device"))) == C.pad_addr) or tostring(e), tostring(keys and keys:call("get_Count"))))
     end
+    -- How far what the reticle marks is: the character lines the weapon up with that point, and the shots go to it. The game sends three rays
+    -- from the character, against the scenery, the bodies of the enemies and the other things that can be aimed at, and moves towards the
+    -- nearest little by little (CameraSystem.updateViewShieldLengthCore). It only does so for player 1: this is the same for player 2, with
+    -- the game's own filters and pace.
+    local RAYS, FAR = { "AsyncCastHandleTerrain", "AsyncCastHandleCharacter", "AsyncCastHandleAim" }, { "the scenery", "an enemy", "something else" }
+    local is_on
+    local function sight()                          -- as player 2: where their rays start, and whether they are walking or turning
+        is_on = is_on or def("InputSystem"):get_method("isOn(offline.InputDefine.Kind)")
+        local p = single("camera.CameraSystem"):call("get_RayStartPosition")
+        return p.x, p.y, p.z, is_on:call(nil, 1) == true or is_on:call(nil, 2) == true
+    end
+    local function reach(v)
+        local cs, w = single("camera.CameraSystem"), R.cond and obj(R.cond:call("get_WallHitChecker"))
+        local far = cs:get_field("MaxViewShieldLength")
+        local want, what = far and far > 1 and far or 25, 0
+        if not w then return want, what end
+        local x, y, z, busy = X.run(sight)
+        local from, to = Vector3f.new(x, y, z), Vector3f.new(x + v.fx * want, y + v.fy * want, z + v.fz * want)
+        R.rays = R.rays or {}
+        for i, n in ipairs(RAYS) do
+            local f = R.rays[i]
+            if not f then
+                local h = obj(cs:get_field(n))
+                f = h and obj(h:get_field("_FilterInfo"))
+                R.rays[i] = f and f:add_ref()
+            end
+            local h = f and w:call("castRay(via.vec3, via.vec3, via.physics.FilterInfo)", from, to, f)
+            local p = h and h:get_field("Position")
+            local d = p and sqrt((p.x - x) ^ 2 + (p.y - y) ^ 2 + (p.z - z) ^ 2)
+            if d and d > 0.01 and d < want then want, what = d, i end
+        end
+        return want, what, busy
+    end
+    local function distance(v)
+        local at = addr(R.mine.far)
+        local want, what, busy = reach(v)
+        local now = R.far and X.get(at + 0x10, "f") or want
+        now = want + (now - want) * (busy and 0.2 ^ (1 / 12) or 0.5 ^ (1 / 30))      -- 80 % in 0.2 s while they turn or walk, half in 0.5 s if not
+        X.set(at + 0x10, "f", now, now) X.set(at + 0x34, "f", want)
+        if C.hold and what ~= (R.far or {}).what and (R.fars or 0) < 12 then
+            R.fars = (R.fars or 0) + 1
+            told(string.format("the reticle marks %s, at %.1f m", FAR[what] or "nothing", want))
+        end
+        R.far = { what = C.hold and what or nil, want = want, now = now }
+    end
     local function view()                           -- player 2's camera, written like the game's
         local v, r, f = C.view2 or R.first, Z.r, X.set                              -- until the screen splits, one behind them
         local mine, real = R.mine and R.mine.status, r and q(r.mcc + 0x58) or 0     -- the game's always changes: it is looked up each time
@@ -145,10 +190,7 @@ function __playable(C, H)
             W[i * 4 + j + 1] = w
         end end
         f(st + 0x150, "f", table.unpack(W))
-        if R.mine.far then
-            local d, at = H.free_part(v.x, v.y, v.z, v.fx * 25, v.fy * 25, v.fz * 25) * 25, addr(R.mine.far)
-            f(at + 0x10, "f", d, d) f(at + 0x34, "f", d)
-        end
+        if R.mine.far then try("distance of the reticle", distance, v) end
     end
     local function same_view()                      -- for the log: the same sums, done for player 1's camera
         local st = q(Z.r.mcc + 0x58)
@@ -186,9 +228,11 @@ function __playable(C, H)
     end
 
     ------------------------------------------------ what player 2 asks of the rest of the game
-    -- Where the context comes in, and which argument is the object: 0 and 1, functions of the engine; 2, methods of the game.
+    -- Where the context comes in, and which argument is the object: 0 and 1, functions of the engine; 2, methods of the game; 3, methods of the
+    -- game that the animation calls, which may be running for both players at once.
     local POINTS = { { 0x22CF520, 0 }, { 0x24FEB80, 1 }, { 0x24FEB00, 1 }, { 0x24FEC50, 1 }, { 0x24FE920, 1 } }
-    local ITS = { { "survivor.player.PlayerCondition", "onHitDamage onHitEmergencyDodge" }, { "survivor.Equipment", "onHitMeleeAttack" } }
+    local ITS = { { "survivor.player.PlayerCondition", "onHitDamage onHitEmergencyDodge", 2 }, { "survivor.Equipment", "onHitMeleeAttack", 2 },
+        { "survivor.player.PlayerLookAt", "onMainUpdateLookAtPosition onSubUpdateLookAtPosition", 3 } }      -- what the weapon and the head point at: it was player 1's reticle
     -- What moves player 1's camera, screen or controller does not get through when player 2 asks for it.
     local QUIET = {
         { "camera.CameraSystem", "switchPlayerCamera switchPlayerSightCamera syncPlayerAngle StartDodgeForceTwirler EndDodgeForceTwirler setOverwriteParam clearOverwriteParam clearOverwriteGimmickParam switchGimmickTwirlerCamera endGimmickTwirlerCamera"
@@ -279,7 +323,7 @@ function __playable(C, H)
             sdk.hook(m, function(args) if R.cond and q(sdk.to_int64(args[2]) + 0xB8) == addr(R.cond) then return SKIP end end, nil)      -- _TargetSurvivor
         end)
         for _, p in ipairs(POINTS) do R.points[#R.points + 1] = X.hook(p[1], p[2]) or -1 end
-        for _, g in ipairs(ITS) do methods(g[1], g[2], function(m) R.points[#R.points + 1] = X.hook(m:get_function(), 2) or -1 end) end
+        for _, g in ipairs(ITS) do methods(g[1], g[2], function(m) R.points[#R.points + 1] = X.hook(m:get_function(), g[3]) or -1 end) end
         told("hooks asked for: " .. #R.points)
     end
     local function installed()
@@ -293,6 +337,10 @@ function __playable(C, H)
     local THREADS = { { "via.BehaviorManager", "ParallelExecute" }, { "via.behaviortree.BehaviorTreeManager", "MultiThreadUpdate" }, { "via.behaviortree.BehaviorTreeManager", "MultiThreadAppendedUpdate" } }
     local function single_file(on)
         R.was = R.was or {}
+        if on and R.motions == nil then
+            R.motions = sdk.find_type_definition("via.motion.MotionManager"):get_method("get_MultiThread"):call(nil) == true
+            told("motions in several threads: " .. tostring(R.motions))       -- left as it is: what those threads ask takes turns (ITS)
+        end
         for i, t in ipairs(THREADS) do
             local td = sdk.find_type_definition(t[1])
             if on then
@@ -514,7 +562,7 @@ function __playable(C, H)
             if was then R.param:call("set_Inhibit", was) end
             R.param = nil
         end)
-        for _, k in ipairs({ "stage", "cond", "go", "bag", "head", "centre", "set", "lent", "unit", "twirl", "asked", "empty", "hidden", "deaf", "by_hand", "first", "twin" }) do R[k] = nil end
+        for _, k in ipairs({ "stage", "cond", "go", "bag", "head", "centre", "set", "lent", "unit", "twirl", "asked", "empty", "hidden", "deaf", "by_hand", "first", "twin", "far" }) do R[k] = nil end
         Z, C.real = {}, nil
     end
     local function leave(why, failed)
@@ -759,9 +807,9 @@ function __playable(C, H)
         local mv = C.n % 6 == 0 and H.moves() or nil
         if mv and mv ~= R.mv and (R.mvs or 0) < 120 then R.mv, R.mvs = mv, (R.mvs or 0) + 1 told("motions: " .. mv) end
         if C.n % 600 == 0 then
-            local e, mixed, n, zones, inside = X.stats()
+            local e, mixed, n, zones, inside, turns, waits, late = X.stats()
             local p = C.tr2:call("get_Position")
-            told(string.format("summary: enters %s, mixes %s, objects %s, areas %s, inside %s, requests held back %s, reads of the controller %s, at %.1f %.1f %.1f, aims %s, jogs %s, event %s", tostring(e), tostring(mixed), tostring(n), tostring(zones), tostring(inside),
+            told(string.format("summary: enters %s, mixes %s, turns %s (%s waited, %s given up), objects %s, areas %s, inside %s, requests held back %s, reads of the controller %s, at %.1f %.1f %.1f, aims %s, jogs %s, event %s", tostring(e), tostring(mixed), tostring(turns), tostring(waits), tostring(late), tostring(n), tostring(zones), tostring(inside),
                 tostring(R.muted or 0), tostring(R.read or 0), p.x, p.y, p.z, tostring(C.hold), tostring(C.jog), tostring(c:call("get_IsEvent"))))
         end
     end

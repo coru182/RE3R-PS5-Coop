@@ -42,11 +42,13 @@ __attribute__((used)) void ctx_leave(void) {
     if (count && !--count) { ctx_thread = 0; swap(); }
     drop();
 }
+static volatile uint64_t turn; static volatile uint32_t turns, waits, late;
 void ctx_panic(void) {
     hold();
     ctx_owners = NULL; on = false;
     if (count) { count = 0; ctx_thread = 0; swap(); }
     nrg = 0;
+    __atomic_store_n(&turn, 0, __ATOMIC_RELEASE);
     drop();
 }
 static bool owns(const uint64_t *t, uint64_t go) {
@@ -59,6 +61,31 @@ bool ctx_owns(uint64_t obj) {
     if (!ctx_owners || !obj) return false;
     memcpy(&go, (void *)(uintptr_t)(obj + 0x10), 8);
     return owns(ctx_owners, go);
+}
+
+/* What the engine calls from its animation threads may run for both players at the same time. They take turns: otherwise player 1 could
+ * read player 2's camera while it is in place. If somebody takes too long (~2 ms) nobody waits any more. */
+enum { MINE = 1, TURN = 2 };
+__attribute__((used)) uint32_t ctx_turn(uint64_t obj) {
+    uint64_t me = self(), t0 = __builtin_ia32_rdtsc(), z = 0; uint32_t r = 0;
+    if (__atomic_load_n(&turn, __ATOMIC_ACQUIRE) != me) {
+        bool waited = false;
+        r = TURN;
+        while (!__atomic_compare_exchange_n(&turn, &z, me, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+            z = 0; waited = true;
+            __builtin_ia32_pause();
+            if (__builtin_ia32_rdtsc() - t0 > 3000000) { r = 0; __atomic_add_fetch(&late, 1, __ATOMIC_RELAXED); break; }
+        }
+        if (waited) __atomic_add_fetch(&waits, 1, __ATOMIC_RELAXED);
+    }
+    if (ctx_owns(obj)) { ctx_enter(); __atomic_add_fetch(&turns, 1, __ATOMIC_RELAXED); return r | MINE; }
+    uint64_t in = ctx_thread;
+    if (in && in != me) __atomic_add_fetch(&ctx_mixed, 1, __ATOMIC_RELAXED);
+    return r;
+}
+__attribute__((used)) void ctx_done(uint32_t r) {
+    if (r & MINE) ctx_leave();
+    if (r & TURN) __atomic_store_n(&turn, 0, __ATOMIC_RELEASE);
 }
 
 /* Entries of the hooks. r11 = slot (+8: the original function). The object comes in rdx, rdi or rsi depending on the function.
@@ -80,15 +107,28 @@ bool ctx_owns(uint64_t obj) {
 __attribute__((naked)) static void by_rdx(void) { __asm__("movq ctx_owners(%rip),%r10\n testq %r10,%r10\n jz 9f\n movq %rdx,%rax\n" BODY); }
 __attribute__((naked)) static void by_rdi(void) { __asm__("movq ctx_owners(%rip),%r10\n testq %r10,%r10\n jz 9f\n movq %rdi,%rax\n" BODY); }
 __attribute__((naked)) static void by_rsi(void) { __asm__("movq ctx_owners(%rip),%r10\n testq %r10,%r10\n jz 9f\n movq %rsi,%rax\n" BODY); }
+/* The object in rsi, taking turns. */
+__attribute__((naked)) static void by_turn(void) {
+    __asm__(
+        "movq ctx_owners(%rip),%r10\n testq %r10,%r10\n jz 9f\n pushq %rbp\n movq %rsp,%rbp\n subq $96,%rsp\n"
+        "movq %rdi,(%rsp)\n movq %rsi,8(%rsp)\n movq %rdx,16(%rsp)\n movq %rcx,24(%rsp)\n movq %r8,32(%rsp)\n movq %r9,40(%rsp)\n movq %r11,48(%rsp)\n movups %xmm0,64(%rsp)\n movups %xmm1,80(%rsp)\n cld\n"
+        "movq %rsi,%rdi\n callq ctx_turn\n movq %rax,56(%rsp)\n"
+        "movq (%rsp),%rdi\n movq 8(%rsp),%rsi\n movq 16(%rsp),%rdx\n movq 24(%rsp),%rcx\n movq 32(%rsp),%r8\n movq 40(%rsp),%r9\n movq 48(%rsp),%r11\n movups 64(%rsp),%xmm0\n movups 80(%rsp),%xmm1\n"
+        "callq *8(%r11)\n"
+        "movq %rax,(%rsp)\n movq %rdx,8(%rsp)\n movups %xmm0,64(%rsp)\n movups %xmm1,80(%rsp)\n"
+        "movq 56(%rsp),%rdi\n callq ctx_done\n"
+        "movq (%rsp),%rax\n movq 8(%rsp),%rdx\n movups 64(%rsp),%xmm0\n movups 80(%rsp),%xmm1\n movq %rbp,%rsp\n popq %rbp\n ret\n"
+        "9: jmpq *8(%r11)");
+}
 
 static HookSlot *slots(void) { return (HookSlot *)((uint8_t *)A + A_HOOKS); }
 static uint64_t num(lua_State *L, int i) { return lua_islightuserdata(L, i) ? (uint64_t)(uintptr_t)lua_touserdata(L, i) : (uint64_t)luaL_checkinteger(L, i); }
-/* hook(address, where): where = 0 rdx, 1 rdi, 2 rsi. If the address already has a hook from Lua, that one does both things. */
+/* hook(address, where): where = 0 rdx, 1 rdi, 2 rsi, 3 rsi taking turns. With 2, if the address already has a hook from Lua, that one does both things. */
 static int l_hook(lua_State *L) {
-    static void (*const e[3])(void) = {by_rdx, by_rdi, by_rsi};
+    static void (*const e[4])(void) = {by_rdx, by_rdi, by_rsi, by_turn};
     uint64_t fn = num(L, 1); lua_Integer k = luaL_checkinteger(L, 2);
     HookSlot *s = slots(); uint32_t n = A->hooks;
-    if (k < 0 || k > 2 || !fn) return luaL_error(L, "bad arguments for a context hook");
+    if (k < 0 || k > 3 || !fn) return luaL_error(L, "bad arguments for a context hook");
     if (fn < A->base) fn += A->base;
     for (uint32_t i = 0; i < n; i++) if (s[i].fn == fn) {
         if (s[i].entry == (uintptr_t)e[k]) { lua_pushinteger(L, i); return 1; }
@@ -156,8 +196,9 @@ static int l_run(lua_State *L) {
     return lua_gettop(L);
 }
 static int l_inside(lua_State *L) { lua_pushboolean(L, ctx_thread == self()); return 1; }
-static int l_stats(lua_State *L) {
-    lua_pushinteger(L, (lua_Integer)entered); lua_pushinteger(L, ctx_mixed); lua_pushinteger(L, nlist); lua_pushinteger(L, nrg); lua_pushinteger(L, count); return 5;
+static int l_stats(lua_State *L) {                       /* entries, mixed with another thread, owners, ranges, inside; and of the turns: player 2's, waits, given up */
+    lua_pushinteger(L, (lua_Integer)entered); lua_pushinteger(L, ctx_mixed); lua_pushinteger(L, nlist); lua_pushinteger(L, nrg); lua_pushinteger(L, count);
+    lua_pushinteger(L, turns); lua_pushinteger(L, waits); lua_pushinteger(L, late); return 8;
 }
 /* Game memory by address. Reading: nil if it cannot be read. */
 static int l_get(lua_State *L) {

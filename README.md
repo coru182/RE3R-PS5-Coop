@@ -165,8 +165,9 @@ Tested on a PS5 Pro, mostly on the opening section of the game.
 |---|---|
 | Split screen, cameras, lighting | Works on console |
 | Player 2 moving, aiming, firing, switching weapons | Works on console |
-| Player 2 reloading | Works on console, except the magnums. Fixed in this version, not yet confirmed on console |
-| Carlos with the shotgun and the magnums | All the shells came out at once, and his left hand was off the magnum. Fixed in this version, not yet confirmed on console |
+| Player 2 reloading | Works on console |
+| Carlos with the shotgun and the magnums | Works on console. Cutting the reload of the shotgun short to fire, and the pace of the magnums, are not yet confirmed on console |
+| Carlos's weapon pointing at the reticle | It followed player 1's camera. Fixed in this version, not yet confirmed on console |
 | Doors, picking up ammo and healing items | Works on console. Weapons and key items are left for player 1 |
 | Inventory, D-pad shortcuts, combining ammo with weapons | Works on console |
 | Enemies chasing and grabbing player 2, breaking free, being helped up | Works on console. Bosses and Nemesis stay with player 1 |

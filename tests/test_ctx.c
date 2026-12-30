@@ -28,6 +28,15 @@ static uint64_t call(HookSlot *s, uint64_t a, uint64_t b, uint64_t c, uint64_t d
 static void run(lua_State *L, const char *s) { if (luaL_dostring(L, s)) { printf("FAIL lua: %s\n", lua_tostring(L, -1)); bad++; lua_pop(L, 1); } }
 static Obj mine, other; static volatile int go_on;
 static void *foreign(void *p) { (void)p; while (go_on == 1) call(&slots[0], 1, 2, (uintptr_t)&other, 4, 5, 6); return NULL; }
+/* like the animation: both players at once, each on a thread, reading several times what player 2 has of their own */
+static volatile int wrong; static uint64_t own_value; static HookSlot *third;
+static uint64_t slow(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
+    uint64_t want = b == (uintptr_t)&mine ? own_value : 1; (void)d; (void)e; (void)f;
+    for (int i = 0; i < 40; i++) if (*(volatile uint64_t *)&live[0] != want) wrong++;
+    if (c == 9) call(third, a, (uintptr_t)&other, 3, 4, 5, 6);
+    return a + 7;
+}
+static void *player1(void *p) { (void)p; while (go_on == 2) if (call(third, 1, (uintptr_t)&other, 3, 4, 5, 6) != 8) wrong++; return NULL; }
 int main(void) {
     A = aligned_alloc(4096, A_HEAP); memset(A, 0, A_HEAP); A->base = 0x400000; slots = (HookSlot *)((uint8_t *)A + A_HOOKS);
     ctx_init(A);
@@ -67,7 +76,15 @@ int main(void) {
     for (int i = 0; i < 300000; i++) { call(&slots[0], 1, 2, (uintptr_t)&mine, 4, 5, 6); if (live[0] != 1) { bad++; puts("FAIL it stayed swapped"); break; } }
     go_on = 0; pthread_join(t, NULL);
     run(L, "local a, m = __ctx.stats() print('  entries ' .. a .. ', mixed with another thread ' .. m) assert(m > 0)");
+    run(L, "h3 = __ctx.hook(0x500300, 3) assert(h3 == 3) __ctx.set(sh, 'q', 555) before = select(2, __ctx.stats())"); third = &slots[3]; third->tramp = (uintptr_t)slow; own_value = 555;
+    go_on = 2; pthread_create(&t, NULL, player1, NULL);
+    for (int i = 0; i < 200000; i++) if (call(third, 1, (uintptr_t)&mine, 3, 4, 5, 6) != 8) wrong++;
+    go_on = 0; pthread_join(t, NULL);
+    CHECK(!wrong && live[0] == 1, "taking turns: neither player reads what is the other's (%d times wrong)", wrong);
+    run(L, "local _, m, _, _, c, n, w, l = __ctx.stats() print('  turns ' .. n .. ', waited ' .. w .. ', given up ' .. l) assert(m == before and c == 0 and n == 200000)");
+    r = call(third, 1, (uintptr_t)&mine, 9, 4, 5, 6); CHECK(r == 8 && live[0] == 1, "a turn inside another does not get stuck");
     run(L, "__ctx.on(false)"); call(&slots[0], 1, 2, (uintptr_t)&mine, 4, 5, 6); CHECK(seen[0] == 1, "off again");
+    CHECK(call(third, 1, (uintptr_t)&other, 3, 4, 5, 6) == 8, "off: no turns, it goes straight on");
     run(L, "__ctx.on(true)"); ctx_enter(); CHECK(live[0] != 1, "inside"); ctx_panic(); CHECK(live[0] == 1, "after a crash the game's data comes back"); ctx_leave(); CHECK(live[0] == 1, "and it is not swapped again");
     printf("%d failures\n", bad); return bad != 0;
 }

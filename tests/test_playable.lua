@@ -41,6 +41,40 @@ do
     mine = false check("player 1's controller is not touched", read() == HOLD | FIRE | BAG | WALK)
 end
 
+------------------------------------------------ how far what the reticle marks is
+do
+    local FAR = "local C, R, X, single, obj, addr, def, sdk, told, max, min, sqrt, Vector3f = ...\n" .. cut("    local RAYS, FAR = ", "    local function view()") .. "\nreturn distance, reach"
+    local mem, hits, keys, casts, said, max_len, C = { }, {}, {}, {}, {}, 50, { hold = true }
+    local here = { x = 1, y = 2, z = 3 }
+    local function handle(n) return { get_field = function() return { add_ref = function(f) return f end, name = n } end } end
+    local cs = { get_field = function(_, n) return n == "MaxViewShieldLength" and max_len or handle(n) end, call = function(_, n) assert(n == "get_RayStartPosition") return here end }
+    local checker = { call = function(_, _, from, to, f)
+        casts[#casts + 1] = { from = from, to = to, name = f.name }
+        local d = hits[f.name]
+        if not d then return nil end
+        local l = math.sqrt((to.x - from.x) ^ 2 + (to.y - from.y) ^ 2 + (to.z - from.z) ^ 2)
+        return { get_field = function() return { x = from.x + (to.x - from.x) * d / l, y = from.y + (to.y - from.y) * d / l, z = from.z + (to.z - from.z) * d / l } end }
+    end }
+    local R = { cond = { call = function() return checker end }, mine = { far = 0x1000 } }
+    local inside = false
+    local distance = assert(load(FAR))(C, R, { run = function(f) inside = true local a, b, c, d = f() inside = false return a, b, c, d end, get = function(a) return mem[a] or 0 end, set = function(a, _, ...) for i, v in ipairs({ ... }) do mem[a + 4 * (i - 1)] = v end end },
+        function() return cs end, function(o) return o end, function(o) return o end, function() return { get_method = function() return { call = function(_, _, k) assert(inside, "it asks as player 2") return keys[k] == true end } end } end, nil,
+        function(s) said[#said + 1] = s end, math.max, math.min, math.sqrt, { new = function(x, y, z) return { x = x, y = y, z = z } end })
+    local v = { x = 0, y = 0, z = 0, fx = 0.6, fy = 0, fz = 0.8 }
+    local function now() return mem[0x1010], mem[0x1034] end
+    distance(v) check("nothing in front: as far as the game looks", now() == 50 and select(2, now()) == 50)
+    check("three rays, from where the game starts them and along the camera", #casts == 3 and casts[1].from.x == 1 and math.abs(casts[1].to.x - 31) < 1e-9 and math.abs(casts[1].to.z - 43) < 1e-9)
+    hits.AsyncCastHandleTerrain = 10 distance(v)
+    local a, b = now() check("it moves towards the wall little by little", math.abs(b - 10) < 1e-6 and a < 50 and a > 45)
+    for _ = 1, 29 do distance(v) end check("half of the way in half a second", math.abs(now() - 30) < 1e-6)
+    keys[2] = true for _ = 1, 12 do distance(v) end check("and four fifths in 0.2 seconds while turning", math.abs(now() - 14) < 1e-6)
+    hits.AsyncCastHandleCharacter = 4 distance(v) check("an enemy in front of the wall is what counts", math.abs(select(2, now()) - 4) < 1e-6)
+    hits.AsyncCastHandleCharacter = 12 distance(v) check("and behind it, it is not", math.abs(select(2, now()) - 10) < 1e-6)
+    hits.AsyncCastHandleAim = 7 distance(v) check("nor is anything else that can be aimed at left out", math.abs(select(2, now()) - 7) < 1e-6)
+    check("the log says what it is", table.concat(said, " / ") == "the reticle marks nothing, at 50.0 m / the reticle marks the scenery, at 10.0 m / the reticle marks an enemy, at 4.0 m / the reticle marks the scenery, at 10.0 m / the reticle marks something else, at 7.0 m")
+    R.cond = nil distance(v) check("without a character it does not fail", select(2, now()) == 50)
+end
+
 ------------------------------------------------ their weapons
 local GUNS = "local C, H, R, X, N, sdk, told, note, floor, max, min = ...\n" .. cut("local GUN = ", "local function hands()"):gsub("local function balance%(%)", "function R.balance()"):gsub("local function reloading%(", "function R.reloading(") .. "\nreturn stock"
 local slots, asked, said = {}, {}, nil
