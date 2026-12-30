@@ -22,7 +22,7 @@ extern const uint8_t bridge[], bridge_end[], bridge_size[], bridge_back[], core_
 #define DETACH 0
 #endif
 #define VERSION "0.1.0-alpha"
-#define BUILD   "36"
+#define BUILD   "37"
 static FILE *flog;
 void say(const char *f, ...) {
     va_list a; char s[600];

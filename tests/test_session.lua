@@ -472,5 +472,10 @@ check("and in the Spanish of Latin America", S.lang() == "es")
 world({ tongue = 2 })
 check("any other language gets English", S.lang() == "en")
 
+local f = assert(io.open("payload/loader.c"))              -- the payload writes the first line of the log with its own numbers
+local c = f:read("a")
+f:close()
+check("the payload and the scripts say the same version", c:match('VERSION "([^"]+)"'):gsub("-", " ") == S.VERSION and tonumber(c:match('BUILD%s+"(%d+)"')) == S.BUILD)
+
 print(string.format("%d good, %d bad", good, bad))
 os.exit(bad == 0)
