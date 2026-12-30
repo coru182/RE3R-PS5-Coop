@@ -877,7 +877,7 @@ do  -- the stick and how the body turns
     face = { x = 1, z = 0 } check(not C.lags(v, 1 / 60), "and once there it is let go")
 end
 do  -- passages with an animation, and health
-    local PASS = "local C, N, life, log, sdk, thread, native, addr, abs, min, max, floor, sqrt, Vector3f, moves, gun, comp, try, obj = ...\n" .. cut("C.pass_setup = function()", "---------------------------------------------------------------- lights")
+    local PASS = "local C, N, life, log, sdk, thread, native, addr, abs, min, max, floor, sqrt, Vector3f, moves, gun, comp, try, obj, B = ...\n" .. cut("C.pass_setup = function()", "---------------------------------------------------------------- lights")
     local hooks, lines, kept = {}, {}, {}
     local function vec(x, y, z) return { x = x, y = y, z = z } end
     local function go(id, p) local o = { id = id } o.call = function(_, m) if m == "get_Name" then return "persiana" elseif m == "get_Transform" then return { call = function(_, k) return k == "get_AxisZ" and vec(0, 0, 1) or p end } end end return o end
@@ -923,7 +923,7 @@ do  -- passages with an animation, and health
     sdk.find_type_definition = function() return { get_method = function(_, m) if m:find("getHitPointVital") then return { call = function(_, _, v) return v > 800 and 0 or v > 400 and 1 or 2 end } end return m end } end
     local scene = { call = function(_, _, n) return n:find(st.scene or "Creep") and { get_elements = function() return { gim } end } or nil end }
     assert(load(PASS, "pasos"))(C, "offline.", life, { info = function(s) lines[#lines + 1] = s end }, sdk, { get_hook_storage = function() return kept end }, function() return scene end, function(o) return o and o.id or 0 end,
-        math.abs, math.min, math.max, math.floor, math.sqrt, { new = vec }, function() return "" end, gun, function(o, n) return st.comp and st.comp(o, n) or dm end, function(_, f, ...) return f(...) end, function(o) return o end)
+        math.abs, math.min, math.max, math.floor, math.sqrt, { new = vec }, function() return "" end, gun, function(o, n) return st.comp and st.comp(o, n) or dm end, function(_, f, ...) return f(...) end, function(o) return o end, { L2 = 512 })
     local function run(n) for _ = 1, n do C.n = C.n + 1 C.passes() end end
     local function push() C.tap = 32 run(1) C.tap = 0 end
     local function clean() C.pass.no, C.pass.known, C.pass.used, C.pass.trails, C.pass.list, C.pass.at = {}, {}, {}, {}, {}, -1000 end
@@ -979,42 +979,70 @@ do  -- passages with an animation, and health
     check(pick(500) == nil, "fine, they walk as usual")
     life.now = 700 check(pick(500) == true and st.set_IsForceCaution == false, "hurt, it uses the motions for hurt, and only while they are picked")
     life.now = 100 check(select(2, pick(500)) == true and C.vital == 2, "badly hurt, the ones for badly hurt") check(pick(501) == nil, "player 1 is not touched")
-    -- how the magnum is carried: the game picks the set only when something changes, not on every frame
-    local hand, group, had, asked, shown, picks = 22, 22, { [22] = true }, {}, "", 0
-    local cond, old2 = 12, C.p2
-    local function choose(who)
-        picks, kept = picks + 1, {}
-        hooks[bank][1]({ 0, who == 12 and 500 or 501 })
-        local v = hand | (st.set_IsForceDanger and 0x2000000 or st.set_IsForceCaution and 0x1000000 or 0) | (hand == 31 and 0x100 or 0)
-        local outer = kept kept = {}
-        hooks.getTargetBankType[1]({ 0, 7, who }) v = hooks.getTargetBankType[2](v) kept = outer
-        hooks[bank][2]()
-        return v
+    -- how the magnum is carried. The pretend game: the group changes with the weapon and the health, and the body asks for a motion when what it does
+    -- changes or when it is told to. A layer with its own group looks there; without the motion in it, the body is left with none.
+    local hand, group, picks, asks, pad, old2 = 22, 22, 0, 0, 0, C.p2
+    local body = { own = -1, does = "Gazing", t = 0 }
+    local FAMILY = { [0] = "KFF", [7] = "OFF", [22] = "TFF", [31] = "OFF" }
+    local function ask()
+        asks = asks + 1
+        body.used = body.own >= 0 and body.own or group
+        local w = body.used & 0xFF
+        body.name = "pl0000_0160_" .. FAMILY[w] .. "_" .. body.does
+        if body.does == "Hold" then body.name = w ~= 0 and "pl0000_0160_HG_Hold_Idle_Loop" or nil end
+        if w == 0 and st.bare then body.name = nil end
     end
-    local ctl = { call = function(_, m) if m == "updateTargetBankType()" then group = choose(12) else return group end end }
-    local dyn = { call = function(_, m, w) if m == "hasMotionResource" then return had[w] == true end asked[#asked + 1] = w if not st.never then st.come = w end end }
-    st.comp = function(_, n) return n:find("DynamicMotion") and dyn or nil end
+    local function choose()                         -- the group is worked out again
+        picks, kept = picks + 1, {}
+        hooks[bank][1]({ 0, 500 })
+        local v = hand | (st.set_IsForceDanger and 0x2000000 or st.set_IsForceCaution and 0x1000000 or 0) | (hand == 31 and 0x100 or 0)
+        hooks[bank][2]()
+        if v ~= group then group, body.again = v, true end
+    end
+    local ctl = { call = function(_, m) if m == "updateTargetBankType()" then choose() else return group end end }
+    local layer = { call = function(_, m, v)
+        if m == "get_LocalBankType" then return body.own elseif m == "set_LocalBankType" then body.own = v body.sets = (body.sets or 0) + 1
+        elseif m == "get_HighestWeightMotionNode" then return body.name and { call = function() return body.name end } or nil end
+    end }
+    local vars = { call = function(_, m, v) assert(m == "set_SwitchTargetBankTypeTotalBody" and v == true) body.again = true end }
     C.p2 = { id = 12, call = function(_, m, a)
-        if m == "get_EquipWeaponType" then return hand elseif m == "get_TargetBankController" then return ctl elseif m == "get_IsJack" then return st.jack
-        elseif m == "get_GameObject" then return g2 elseif m:find("Force") then st[m] = a end end }
-    local function run2(n) for _ = 1, n do C.n = C.n + 1 C.posture() if st.come and C.n % 7 == 0 then had[st.come], st.come = true, nil end end end
-    local function equip(w) gun.ty = w run2(18) hand = w group = choose(12) end
-    st.set_IsForceDanger, st.set_IsForceCaution, st.jack, st.never = nil, nil, false, true life.now = 1200 gun.ty, gun.ok = 22, true
-    run2(60) check(group == 22 and #asked == 0, "nothing is touched with the other weapons")
-    equip(31) check(group == 0x11F, "a magnum just taken out uses its own if there are no pistol motions") run2(300)
-    check(group == 0x11F and #asked == 6, "if they never arrive it is carried as the game does, and it stops asking")
-    C.p2.id, st.never = 13, nil run2(1) C.p2.id = 12 run2(60) check(group == 7 and asked[7] == 7, "once they arrive, without changing weapon, it is carried like their pistol")
-    local n = picks run2(300) check(picks == n, "and it does not ask again on every frame")
-    C.hold = true run2(1) check(group == 0x11F, "aiming brings back its own in the same frame") C.hold = false run2(4) check(group == 0x11F, "a short tap does not change them back and forth") run2(10) check(group == 7, "lowering the weapon, the pistol's")
-    C.hold = true run2(1) gun.last = C.n C.hold = false run2(40) check(group == 0x11F, "the kick of the shot ends with its own") run2(40) check(group == 7, "and then the pistol again")
-    C.loading = true run2(30) check(group == 0x11F, "reloads with its own") C.loading = nil run2(12) check(group == 7, "and goes back at the end")
-    st.jack, C.hold = true, true run2(30) check(group == 7, "nothing changes during a grab") st.jack, C.hold = false, false run2(30)
-    gun.ty = 7 run2(18) check(group == 7, "it is put away the way it was carried") hand = 7 group = choose(12) run2(20) check(group == 7, "the pistol stays the same")
-    equip(31) check(group == 7, "the second time it comes out like the pistol right away") run2(5)
-    life.now = 700 run2(1) check(group == 0x1000007, "hurt, the pace changes without changing weapon") life.now = 100 run2(1) check(group == 0x2000007, "and badly hurt too") life.now = 1200 run2(1) check(group == 7, "and healed it goes back")
-    local p1w, before = C.p1, #lines C.p1 = { id = 11, call = function(_, m) if m == "get_EquipWeaponType" then return 31 elseif m == "get_Motion" then return 1 end return false end } C.layers = function() return "like so" end
-    run2(300) check(lines[#lines]:find("player 1 with weapon 31: like so", 1, true) and #lines == before + 1, "logs once how player 1 carries that weapon") C.p1, C.layers = p1w, nil
-    equip(22) run2(20) check(group == 22, "with the rifle, the rifle's") check(choose(11) == 22, "player 1's is not touched") hand = 31 check(choose(11) == 0x11F, "nor with the magnum") hand = 22
+        if m == "get_EquipWeaponType" then return hand elseif m == "get_TargetBankController" then return ctl elseif m == "get_IsJack" then return st.jack elseif m == "get_SurvivorType" then return st.who or 0
+        elseif m == "get_Motion" then return { call = function() return layer end } elseif m == "get_UserVariablesUpdater" then return vars elseif m == "get_GameObject" then return g2 elseif m:find("Force") then st[m] = a end end }
+    C.pad = { call = function() return pad end }
+    local L2, R1 = 512, 1024
+    local worst                                     -- what the body used while aiming or dodging, if it was not the weapon's
+    local function run2(n) for _ = 1, n do
+        C.n = C.n + 1
+        C.posture()
+        local was = body.does
+        body.t = body.t + 1
+        if pad & L2 ~= 0 then body.does = "Hold" elseif was == "Hold" then body.does = "Gazing" end
+        if pad & R1 ~= 0 and body.wait == nil and was ~= "Step" then body.wait = 4 end                  -- the dodge starts a few frames after the button
+        if body.wait then body.wait = body.wait - 1 if body.wait == 0 then body.does, body.t, body.wait = "Step", 0, nil end end
+        if body.does == "Step" and body.t > 25 then body.does = "Gazing" end
+        if body.does ~= was or body.again and body.does == "Gazing" then ask() end
+        body.again = nil
+        C.hold = body.does == "Hold"
+        if (body.does == "Hold" or body.does == "Step") and (not body.name or body.used ~= group) then worst = tostring(body.name) end
+    end end
+    local function equip(w) gun.ty, hand = w, w choose() end
+    local function shows(x) return body.name ~= nil and body.name:find(x, 1, true) ~= nil end
+    st.set_IsForceDanger, st.set_IsForceCaution, st.jack = nil, nil, false life.now = 1200 gun.ty, gun.ok = 22, true ask()
+    run2(60) check(group == 22 and not body.sets and shows("TFF"), "nothing is touched with the other weapons")
+    equip(31) run2(3) check(shows("KFF_Gazing") and group == 0x11F, "Carlos carries a magnum with his arms down, and only the body: the fingers stay in its group")
+    local n, sets, p = asks, body.sets, picks run2(300) check(asks == n and body.sets == sets and picks == p, "and nothing is asked again on every frame")
+    pad = L2 run2(1) check(shows("Hold") and body.own == -1, "aiming brings back its own in the same frame") run2(40) pad = 0 run2(5) check(shows("KFF_Gazing") and not worst, "and lowering the weapon, the arms go down")
+    pad = R1 run2(2) pad = 0 run2(8) check(shows("OFF_Step") and not worst, "a dodge is the weapon's from its first frame") run2(60) check(shows("KFF_Gazing"), "and then the arms go down again")
+    C.loading, n = true, asks run2(30) check(asks == n and shows("KFF"), "reloading does not touch the body") C.loading = nil
+    st.jack, sets, C.hold = true, body.sets, true C.n = C.n + 1 C.posture() pad = R1 C.n = C.n + 1 C.posture() check(body.sets == sets, "nothing changes during a grab") st.jack, C.hold, pad = false, false, 0
+    life.now = 700 run2(2) check(body.used == 0x1000000 and group == 0x100011F, "hurt, the pace changes without changing weapon") life.now = 100 run2(2) check(body.used == 0x2000000, "and badly hurt too") life.now = 1200 run2(2) check(body.used == 0, "and healed it goes back")
+    C.down = true run2(3) check(body.own == -1, "on the floor nothing is lent") C.down = nil run2(40) check(shows("KFF"), "back on their feet, arms down")
+    equip(7) run2(2) check(shows("OFF_Gazing") and body.own == -1, "the pistol is carried as always") sets = body.sets run2(60) check(body.sets == sets, "and is left alone")
+    equip(31) run2(3) equip(22) run2(2) check(shows("TFF") and body.used == 22, "with the rifle, the rifle's")
+    st.bare = true equip(31) run2(20) check(shows("OFF_Gazing") and body.own == -1, "if there is no motion for empty hands, the weapon's comes back") run2(400) sets = body.sets run2(300)
+    check(shows("OFF_Gazing") and body.sets == sets, "and after three times it is carried as the game does") st.bare = nil
+    C.p2.id, st.who = 13, 2 equip(31) run2(60) check(shows("OFF_Gazing") and body.sets == sets, "Jill's is not touched") st.who, C.pad = nil, nil
+    C.p2.id = 12 run2(3) check(shows("KFF"), "a new Carlos starts afresh")
     C.p2, st.comp = old2, nil
 end
 do  -- the camera's jump and shake

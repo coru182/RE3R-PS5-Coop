@@ -2,9 +2,19 @@
 
 Numbers are the builds of `re3coop.elf`, written in the first line of the log.
 
-## 37: 0.1.0-alpha
+## 38: 0.1.0-alpha
 
 Not yet confirmed on console.
+
+- Player 2 can reload again. Neither Square nor firing with an empty magazine did anything with the playable character: the game only works out for player 1's inventory whether the weapon in the hand can be reloaded.
+- The button to break free from a grab is only on the side of whoever was grabbed. Player 1 saw player 2's as well, from any distance, and could free them by pressing it.
+- Carlos carries the magnums with his arms down, like Jill, and no longer next to his face with the other hand open. Aiming, firing and reloading with them do not change.
+- If player 2 has not a single round left for any weapon, trying to fire or reload gives them one handgun magazine. Until now only the companion had this.
+- Turning infinite ammo off, or giving away the last rounds of a kind, no longer leaves player 2 with rounds that the counter does not show.
+
+## 37: 0.1.0-alpha
+
+On console, giving things to the other player worked and the shutter looked much better. Player 2 could not reload any weapon, the button to break free from their grabs was on player 1's screen too, and the magnum still looked wrong in Carlos's hands.
 
 - Player 2 is always one of the game's playable characters: Carlos, or Jill in the parts where player 1 is Carlos. The "Character" option is gone from the menu. A companion of the story is no longer taken over and goes on by itself.
 - *Give to Carlos* in player 1's inventory and *Give to Jill* in player 2's: ammo, healing items, what can be mixed and weapons, any amount, at any distance. What the story needs stays with player 1.

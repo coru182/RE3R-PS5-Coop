@@ -3317,7 +3317,7 @@ end
 C.pass_setup()
 ---------------------------------------------------------------- movement set: health and the magnum
 -- The game picks the motions by weapon and health (fine, hurt or badly hurt), but not on every frame: only when it is told
--- that one of them changed. What is lent to player 2 changes at other times, and then the game has to be asked to pick again.
+-- that one of them changed. Player 2's health changes at other times, and then the game has to be asked to pick again.
 C.vital_setup = function()
     local FULL = 1200
     local judge = sdk.find_type_definition(N .. "SurvivorManager"):get_method("getHitPointVital(System.Int32)")
@@ -3349,68 +3349,66 @@ C.vital_setup = function()
         if c then c:call("set_IsForceDanger", false) c:call("set_IsForceCaution", false) end
         return ret
     end)
-    -- Carlos has no motions of his own to carry the magnums (31 and 32): when not aiming he raises them next to his
-    -- face, with the other hand open and away. While he does not aim, fire or reload he borrows the ones of a pistol of his.
-    local LEND, GUNS = { [31] = true, [32] = true }, { 7, 4, 3 }
-    local lend = { at = -100, asks = 0, logs = 0, calm = -100, seen = {} }
-    local function told(s) if lend.logs < 40 then lend.logs = lend.logs + 1 log.info("[posture] " .. s) end end
-    local function pistol()                         -- one the character already has loaded; if there is none, they are asked for one at a time
+    -- Carlos carries every one-handed gun up next to his face, with his wrists crossed and the other hand open, and a magnum looks wrong
+    -- like that. While he stands, walks or jogs with one, his body (motion layer 0) looks for its motions in the group for empty hands: arms
+    -- down. The other layers stay in the magnum's group, so his fingers still hold it and aiming, firing and reloading do not change.
+    local MAGNUM, SHOULDERS = { [31] = true, [32] = true }, 256 | 512 | 1024 | 2048
+    local ease = { free = 0, at = 0, logs = 0 }
+    local function told(s) if ease.logs < 40 then ease.logs = ease.logs + 1 log.info("[posture] " .. s) end end
+    local function motion_of(body) local n = obj(body:call("get_HighestWeightMotionNode")) return n and tostring(n:call("get_MotionName")) or nil end
+    local function arms(body, to, again)            -- to: the group for the body alone; nothing: the character's, like the other layers
+        body:call("set_LocalBankType", to or ease.none)
+        ease.on, ease.at, ease.lost = to, C.n, 0
+        local v = again and C.p2:call("get_UserVariablesUpdater")
+        if v then v:call("set_SwitchTargetBankTypeTotalBody", true) end     -- as when the weapon changes: the body starts its motion again
+    end
+    local function carry(bank, hand)
+        if not MAGNUM[hand] and not ease.on then return end
+        local m = obj(C.p2:call("get_Motion"))
+        local body = m and obj(m:call("getLayer", 0))
+        if not body then return end
         local me = addr(C.p2)
-        if lend.p ~= me then lend.p, lend.to, lend.asks, lend.at = me, nil, 0, -100 end
-        if lend.to or C.n - lend.at < 20 then return lend.to end
-        lend.at = C.n
-        local dm = comp(C.p2:call("get_GameObject"), N .. "survivor.SurvivorDynamicMotionController")
-        for _, g in ipairs(dm and GUNS or {}) do
-            if dm:call("hasMotionResource", g) == true then
-                lend.to = g
-                told(string.format("has the motions of handgun %d, asked for %d", g, lend.asks))
-                return g
+        if ease.p ~= me then
+            ease.p, ease.on, ease.fails, ease.none = me, nil, 0, body:call("get_LocalBankType") or -1
+            ease.off = C.p2:call("get_SurvivorType") ~= 0                   -- Jill already carries hers with her arms down
+        end
+        local b = C.pad and C.pad:call("get_Button") or 0
+        local action = C.hold or b & SHOULDERS ~= 0 -- aiming and dodging: their motions are in the magnum's group, which has to be back before they start
+        if action or C.down then ease.free = max(ease.free, C.n + ((C.hold or b & SHOULDERS == B.L2) and 2 or 20)) end      -- a dodge takes a moment to start
+        local to = ease.on
+        if C.p2:call("get_IsJack") == true then     -- nothing is changed during a grab
+        elseif not MAGNUM[hand] or action or C.down or ease.off then to = nil
+        elseif C.n >= ease.free then
+            local now = not ease.on and motion_of(body) or "Gazing"
+            if now:find("Gazing", 1, true) or now:find("Jog", 1, true) then to = (bank:call("get_CurrentTargetBankType") or 0) & ~0xFFF end
+        end
+        if to ~= ease.on then
+            local was = motion_of(body) or "none"
+            arms(body, to, not action and not C.down and (ease.on ~= nil or not was:find("_KFF_", 1, true)))
+            told(string.format("weapon %d: %s, from motion %s", hand, to and string.format("arms down, group %X for the body", to) or "the body goes back to the weapon's group", was))
+            if to and (ease.checks or 0) < 8 then ease.checks, ease.check = (ease.checks or 0) + 1, C.n + 40 end
+        elseif to and C.n - ease.at > 6 and C.n % 3 == 0 then           -- there is no such motion with empty hands: better the weapon's
+            ease.lost = motion_of(body) and 0 or ease.lost + 1
+            if ease.lost == 2 then
+                ease.fails, ease.free = ease.fails + 1, C.n + 60
+                ease.off = ease.fails == 3
+                arms(body, nil, true)
+                told("the body was left without a motion: back to the weapon's group" .. (ease.off and ", for good" or ""))
             end
         end
-        lend.asks = lend.asks + 1
-        if dm and lend.asks <= 2 * #GUNS then dm:call("addMotionResource", GUNS[(lend.asks - 1) % #GUNS + 1])
-        elseif lend.asks == 2 * #GUNS + 1 then told("the motions of no handgun arrived") end
-    end
-    local function compare()                        -- for the log: how player 1 carries each weapon, when not aiming
-        local w = C.p1 and C.p1:call("get_EquipWeaponType") or 0
-        if w ~= lend.w then lend.w, lend.w_t = w, C.n end
-        if w == 0 or lend.seen[w] or (C.n - lend.w_t) % 90 ~= 89 or C.p1:call("get_IsHold") == true or C.p1:call("get_IsJack") == true then return end
-        lend.seen[w] = true
-        local m = obj(C.p1:call("get_Motion"))
-        if m and C.layers then told(string.format("player 1 with weapon %d: %s", w, C.layers(m))) end
+        if ease.check == C.n then told("after 40 frames, motions " .. moves()) end
     end
     function C.posture()                            -- every frame, after reading the controller
         if not C.p2 or not gun.ty then return end
-        try("compare", compare)
-        local hand = C.p2:call("get_EquipWeaponType") or 0
-        if C.hold or C.loading or C.n - (gun.last or -999) < 60 then lend.calm = C.n end
-        local to = lend.on
-        if C.down or C.p2:call("get_IsJack") == true then            -- nothing is changed during a grab
-        elseif not LEND[hand] and not LEND[gun.ty] then to = nil
-        else to = pistol() if C.n - lend.calm < 8 then to = nil end end
-        lend.on = to
-        local key = string.format("%s %d %s %s", addr(C.p2), hand, tostring(to), tostring(vital()))
-        if lend.check == C.n then told("after 40 frames, motions " .. moves()) end
-        if key == lend.key then return end
-        lend.key = key
-        local bank = obj(C.p2:call("get_TargetBankController"))
-        if not bank or hand == 0 then return end
-        local old = bank:call("get_CurrentTargetBankType") or 0
-        bank:call("updateTargetBankType()")
-        local new = bank:call("get_CurrentTargetBankType") or 0
-        if new == old then return end
-        told(string.format("weapon %d: from group %X to %X%s", hand, old, new, to and ", borrowed from " .. to or ""))
-        if (lend.checks or 0) < 6 then lend.checks, lend.check = (lend.checks or 0) + 1, C.n + 40 end
+        local bank, hand = obj(C.p2:call("get_TargetBankController")), C.p2:call("get_EquipWeaponType") or 0
+        if not bank then return end
+        local key = string.format("%s %s %s", addr(C.p2), tostring(hand ~= 0), tostring(vital()))
+        if key ~= ease.key then
+            ease.key = key
+            if hand ~= 0 then bank:call("updateTargetBankType()") end
+        end
+        carry(bank, hand)
     end
-    -- The set is a number made of pieces: the last 8 bits are the weapon, the 4 before them its parts, and further up health and clothes.
-    sdk.hook(sdk.find_type_definition(N .. "survivor.motion.SurvivorTargetBankController.SurvivorMotionBankSetting"):get_method("getTargetBankType"), function(args)
-        thread.get_hook_storage().mine = C.p2 ~= nil and sdk.to_int64(args[3]) == addr(C.p2)
-    end, function(ret)
-        if not lend.on or not thread.get_hook_storage().mine then return ret end
-        local v = sdk.to_int64(ret)
-        if not LEND[v & 0xFF] then return ret end
-        return sdk.to_ptr(v - (v & 0xFFF) + lend.on)
-    end)
 end
 C.vital_setup()
 ---------------------------------------------------------------- lights
@@ -3606,7 +3604,7 @@ C.bag_setup = function()
         told("no ammunition for any weapon: gets " .. bag.size[hand] .. " for the handgun")
         return true
     end
-    bag.meet, bag.kinds_of = meet, kinds            -- for the playable character, which has its own inventory
+    bag.meet, bag.kinds_of, bag.rescue = meet, kinds, rescue        -- for the playable character, which has its own inventory
     -- Infinite ammo, from the menu: the real count is remembered apart (bag.saved); it is what gets saved and comes back when it is turned off.
     local PLENTY = 990
     function C.plenty(how)                          -- every second; 0: no, 1: player 2, 2: both

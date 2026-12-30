@@ -261,6 +261,22 @@ function __playable(C, H)
                 return ret
             end)
         end)
+        -- When an enemy grabs a playable character the game puts its button on the screen both share, and counts controller 1's presses.
+        -- Player 2 has their own button and count (C.struggle): without this, player 1 saw it from anywhere and could free them.
+        methods("EnemyManager", "StartDrawUIResistActionIcon", function(m)
+            sdk.hook(m, function(args)
+                local e = R.go and obj(sdk.to_managed_object(args[3]))
+                local j = e and obj(e:call("get_JackDominator"))
+                local who = j and obj(j:call("get_JackTarget"))
+                if not who or addr(who) ~= addr(R.go) then return end
+                R.holds = (R.holds or 0) + 1
+                if R.holds <= 10 then told("grabbed: the button is only on player 2's side") end
+                return SKIP
+            end, nil)
+        end)
+        methods("escape.enemy.common.fsmv2.action.EsEnemyMFsmAction_GrappleBranchBase", "UpdateGacha", function(m)
+            sdk.hook(m, function(args) if R.cond and q(sdk.to_int64(args[2]) + 0xB8) == addr(R.cond) then return SKIP end end, nil)      -- _TargetSurvivor
+        end)
         for _, p in ipairs(POINTS) do R.points[#R.points + 1] = X.hook(p[1], p[2]) or -1 end
         for _, g in ipairs(ITS) do methods(g[1], g[2], function(m) R.points[#R.points + 1] = X.hook(m:get_function(), 2) or -1 end) end
         told("hooks asked for: " .. #R.points)
@@ -398,7 +414,8 @@ function __playable(C, H)
             local want = floor(min(bag.left[a.id] or 0, a.most or 20))
             if want ~= now then
                 if o and want > now then o:call("add", want - now) elseif o and want > 0 then o:call("reduce", now - want)
-                elseif want > 0 then R.bag:call(ITEM, a.at, a.id, want, nil, extra()) end
+                elseif o then R.bag:call("removeSlot(System.Int32)", a.at)      -- the last ones were given away, or endless ammunition was turned off
+                else R.bag:call(ITEM, a.at, a.id, want, nil, extra()) end
                 o = slot(a.at)
                 now = o and o:call("get_Number") or 0
             end
@@ -420,6 +437,26 @@ function __playable(C, H)
     function R.pick(i)                              -- from the inventory or the D-pad
         local a = H.gun().list[i]
         if a then ask(a.w) end
+    end
+    -- Whether the weapon in the hand can be reloaded is a mark in the inventory, and the game only works it out for player 1's
+    -- (InventoryManager.update). Without it player 2's Square and the reload of an empty magazine do nothing.
+    local function mark()                           -- runs as player 2
+        if not R.bag:call("get_MainSlot") then return false end                 -- with empty hands the game's function fails
+        R.bag:call("UpdateenableReloadMainSlot")
+        return R.bag:call("enableReloadMainSlot") == true
+    end
+    local function reloading(down)                  -- every frame
+        local can, bag, ty, on = X.run(mark), C.bag, H.gun().ty, C.loading == true
+        if not ty or not bag.mag[ty] then return end
+        if down & (H.B.SQUARE | H.B.R2) ~= 0 and not can and bag.mag[ty] <= 0 then bag.rescue() end
+        if down & H.B.SQUARE ~= 0 and not on then arms.wish = C.n + 30 end
+        local late = arms.wish == C.n and not on
+        if on == (arms.on == true) and not late then return end
+        arms.on, arms.wish, R.loads = on, nil, (R.loads or 0) + 1
+        if R.loads > 40 then return end
+        local left = 0
+        for _, k in ipairs(bag.kinds_of(ty)) do left = left + (bag.left[k] or 0) end
+        told(string.format("%s weapon %d: %s of %s in the magazine, %d left, can reload %s", late and "did not reload" or on and "reloading" or "end of the reload of", ty, tostring(bag.mag[ty]), tostring(bag.size[ty]), left, tostring(can)))
     end
     local function hands()                          -- what is in the hand, for the rest of the mod
         local gun, eq = H.gun(), obj(R.cond:call("get_Equipment"))
@@ -706,6 +743,7 @@ function __playable(C, H)
         end
         try("hands", hands)
         if C.n % 3 == 0 then try("ammunition of the playable", X.run, balance) end
+        try("reloading", reloading, down)
         try("items", C.items, down)
         try("hits", H.wounds)
         if C.n % 10 == 0 then try("grabbed", H.grabbed) end

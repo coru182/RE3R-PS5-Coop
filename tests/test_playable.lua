@@ -27,10 +27,11 @@ local _, again, lines = pick(2, ALL)
 local before = lines() again() check("the whole list goes to the log only once", before == 5 and lines() == 8)
 
 ------------------------------------------------ their weapons
-local GUNS = "local C, H, R, X, N, sdk, told, note, floor, max, min = ...\n" .. cut("local GUN = ", "local function hands()"):gsub("local function balance%(%)", "function R.balance()") .. "\nreturn stock"
+local GUNS = "local C, H, R, X, N, sdk, told, note, floor, max, min = ...\n" .. cut("local GUN = ", "local function hands()"):gsub("local function balance%(%)", "function R.balance()"):gsub("local function reloading%(", "function R.reloading(") .. "\nreturn stock"
 local slots, asked, said = {}, {}, nil
 local function blank(i) return slots[i] == nil end
-local inv = { call = function(_, k, ...)
+local inv = {}
+inv.call = function(_, k, ...)
     local a, weapon = { ... }, k:find("WeaponType", 1, true) ~= nil
     k = k:match("^[^(]+")
     if k == "getSlot" then
@@ -43,15 +44,21 @@ local inv = { call = function(_, k, ...)
     elseif k == "setSlot" then
         if weapon then assert(blank(a[1]), "the place was taken") slots[a[1]] = { ty = a[2], parts = a[3], bullet = a[4], n = a[5] } return true end
         slots[a[1]] = { id = a[2], n = a[3] } return true
-    elseif k == "equipSlot" then asked[#asked + 1] = slots[a[1]].ty return true end
-end }
+    elseif k == "equipSlot" then asked[#asked + 1] = slots[a[1]].ty inv.hand = a[1] return true
+    elseif k == "UpdateenableReloadMainSlot" then   -- like the game's: room in the magazine, and bullets of that kind in another slot
+        local g, some = assert(slots[inv.hand], "without a weapon the game fails"), false
+        for i = 16, 19 do some = some or slots[i] ~= nil and slots[i].id == g.bullet end
+        inv.mark = g.n < 15 and some
+    elseif k == "enableReloadMainSlot" then return inv.mark == true
+    elseif k == "get_MainSlot" then return slots[inv.hand] end
+end
 local sdk = { create_instance = function() local o = {} o.add_ref = function() return o end o.call = function() end return o end }
 local KINDS = { [21] = { 32 }, [22] = { 32 }, [3] = { 31 }, [4] = { 31 }, [7] = { 31 }, [11] = { 33 }, [31] = { 34 }, [32] = { 34 } }
 local gun = {}
 local bag = { mag = {}, size = {}, left = { [31] = 200, [32] = 15 }, parts = {}, kinds_of = function(ty) return KINDS[ty] end }
 function bag.meet(ty) if not bag.size[ty] then bag.size[ty], bag.mag[ty] = 15, 15 end end
-local C, R = { bag = bag, T = function(en) return en end }, { bag = inv }
-local stock = assert(load(GUNS))(C, { gun = function() return gun end }, R, { run = function(f) return f() end }, "offline.", sdk, function(s) said = s end, function(s) C.note = s end, math.floor, math.max, math.min)
+local C, R = { n = 0, bag = bag, T = function(en) return en end }, { bag = inv }
+local stock = assert(load(GUNS))(C, { gun = function() return gun end, B = { SQUARE = 64, R2 = 2048 } }, R, { run = function(f) return f() end }, "offline.", sdk, function(s) said = s end, function(s) C.note = s end, math.floor, math.max, math.min)
 local function armed() local t = {} for i = 0, 19 do if slots[i] and slots[i].ty then t[#t + 1] = i .. ":" .. slots[i].ty end end return table.concat(t, " ") end
 local function shells() local t = {} for i = 0, 19 do if slots[i] and slots[i].id then t[#t + 1] = i .. ":" .. slots[i].id .. "x" .. slots[i].n end end return table.concat(t, " ") end
 slots[0], slots[5] = { ty = 1, n = 3 }, { id = 9, n = 2 }      -- what the character brings from the story
@@ -73,6 +80,53 @@ bag.parts[11] = 256 bag.meet(11) bag.mag[11] = 4 gun.list = { { w = 21 }, { w = 
 R.balance() check("one that is received comes in where there is room, with its rounds and parts", armed() == "0:21 2:22 4:3 6:4 8:7 10:11 12:31 14:32" and slots[10].n == 4 and slots[10].parts == 256 and bag.mag[11] == 4)
 bag.left[33] = 7 R.balance() check("its ammunition has its place", shells():find("18:33x7", 1, true) ~= nil)
 bag.left[33] = 2 R.balance() check("ammunition given to player 1 leaves too", slots[18].n == 2 and bag.left[33] == 2)
+bag.left[33] = 0 R.balance() check("down to the last one", slots[18] == nil and bag.left[33] == 0) bag.left[33] = 2 R.balance() check("and it comes back to the same place", slots[18].n == 2)
 gun.list = { { w = 3 } } R.balance() check("down to one", armed() == "4:3" and bag.mag[3] == 9)
 R.pick(1) check("and that one can be asked for", asked[#asked] == 3)
+-- reloading: the game only works out for player 1's inventory whether the weapon in the hand can be reloaded
+gun.list = { { w = 21 }, { w = 3 } } bag.left = { [31] = 0, [32] = 40 } bag.mag[21] = 5 R.balance() R.pick(1) gun.ty = 21 said = nil
+local gifts, busy = 0, 0
+function bag.rescue() gifts = gifts + 1 end
+local function frame(down)                          -- the pretend game: Square starts a reload if the mark is there, and after 20 frames the bullets go in
+    C.n = C.n + 1
+    if C.n % 3 == 0 then R.balance() end
+    R.reloading(down or 0)
+    if down == 64 and inv.mark and busy == 0 then busy = 20 end
+    C.loading = busy > 0 or nil
+    if busy > 0 then
+        busy = busy - 1
+        if busy == 0 then
+            local g = slots[inv.hand]
+            for i = 16, 19 do local b = slots[i] if b and b.id == g.bullet then local n = math.min(15 - g.n, b.n) g.n, b.n = g.n + n, b.n - n if b.n == 0 then slots[i] = nil end end end
+        end
+    end
+end
+frame() check("player 2's weapon can be reloaded", inv.mark == true and said == nil)
+frame(64) frame() check("Square reloads", C.loading == true and said:find("reloading weapon 21: 5 of 15 in the magazine, 40 left, can reload true", 1, true) ~= nil)
+for _ = 1, 30 do frame() end check("the bullets come out of what they had", bag.mag[21] == 15 and bag.left[32] == 30 and said:find("end of the reload of weapon 21", 1, true) ~= nil)
+frame() check("with the magazine full it cannot", inv.mark == false)
+said = nil frame(64) for _ = 1, 35 do frame() end check("if a reload does not start, the log says why", C.loading == nil and said:find("did not reload weapon 21: 15 of 15", 1, true) ~= nil and gifts == 0)
+bag.mag[21], bag.left[32] = 0, 0 for _ = 1, 4 do frame() end frame(2048) check("empty and without bullets, the last resort is asked for", inv.mark == false and gifts == 1)
+frame() frame() check("only when they try", gifts == 1)
+bag.left[32] = 9 for _ = 1, 4 do frame() end frame(2048) check("not if there is something to load", gifts == 1 and inv.mark == true)
+inv.hand = 9 frame(64) check("with empty hands it is not even asked", true)
+
+------------------------------------------------ the button to break free
+do
+    local FREE = "local R, obj, sdk, addr, methods, told, q, SKIP = ...\n" .. cut("        -- When an enemy grabs a playable character", "        for _, p in ipairs(POINTS)")
+    local hooks, mem, R = {}, {}, {}
+    local one, two, cond = { id = 1 }, { id = 2 }, { id = 22 }
+    local function enemy(who) return { call = function(_, m) return m == "get_JackDominator" and { call = function() return who end } or nil end } end
+    local foes = { [101] = enemy(one), [102] = enemy(two), [103] = enemy(nil) }
+    assert(load(FREE))(R, function(o) return o end, { hook = function(m, f) hooks[m] = f end, to_managed_object = function(a) return foes[a] end, to_int64 = function(a) return a end }, function(o) return o and o.id or 0 end,
+        function(class, name, f) f(class:match("[^.]+$") .. "." .. name) end, function() end, function(a) return mem[a] or 0 end, 1)
+    local icon, count = hooks["EnemyManager.StartDrawUIResistActionIcon"], hooks["EsEnemyMFsmAction_GrappleBranchBase.UpdateGacha"]
+    mem[1000 + 0xB8], mem[2000 + 0xB8] = 11, 22
+    check("without the playable character nothing is stopped", icon({ 0, 9, 102 }) == nil and count({ 0, 2000 }) == nil)
+    R.go, R.cond = two, cond
+    check("player 2 grabbed: the game's button stays out of the screen both share", icon({ 0, 9, 102 }) == 1)
+    check("and player 1's presses do not count", count({ 0, 2000 }) == 1)
+    check("player 1 grabbed: everything as always", icon({ 0, 9, 101 }) == nil and count({ 0, 1000 }) == nil)
+    check("an enemy that holds nobody", icon({ 0, 9, 103 }) == nil)
+end
 print(string.format("%d good, %d bad", good, bad)) os.exit(bad == 0 and 0 or 1)

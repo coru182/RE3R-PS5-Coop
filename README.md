@@ -164,7 +164,8 @@ Tested on a PS5 Pro, mostly on the opening section of the game.
 | Area | State |
 |---|---|
 | Split screen, cameras, lighting | Works on console |
-| Player 2 moving, aiming, firing, reloading, switching weapons | Works on console |
+| Player 2 moving, aiming, firing, switching weapons | Works on console |
+| Player 2 reloading | Did nothing in builds 36 and 37. Fixed in this version, not yet confirmed on console |
 | Doors, picking up ammo and healing items | Works on console. Weapons and key items are left for player 1 |
 | Inventory, D-pad shortcuts, combining ammo with weapons | Works on console |
 | Enemies chasing and grabbing player 2, breaking free, being helped up | Works on console. Bosses and Nemesis stay with player 1 |
@@ -173,9 +174,9 @@ Tested on a PS5 Pro, mostly on the opening section of the game.
 | Players far apart | Works on console. The game unloads the area player 2 is left in, so they come back to player 1 when that happens |
 | Joining and leaving at any time, options menu, sounds of the menus | Works on console |
 | Player 2 as a playable character, changing and firing every weapon | Works on console, in sessions of up to 18 minutes |
-| Half-open shutters | Work on console. Player 2 went under them at an odd angle; fixed in this version, not yet confirmed |
-| Giving things to the other player | New in this version, not yet confirmed on console |
-| Enemies noticing player 2 far from player 1 | Redone in this version, not yet confirmed on console |
+| Half-open shutters | Work on console |
+| Giving things to the other player | Works on console |
+| Enemies noticing player 2 far from player 1 | Redone in build 37, not yet confirmed on console |
 | Saves without player 2's character, vibration kept apart between controllers | Not yet confirmed on console |
 | Combining plants, healing player 1 from the inventory | Not yet confirmed on console |
 | Unequip and Examine in player 2's inventory | Missing |
