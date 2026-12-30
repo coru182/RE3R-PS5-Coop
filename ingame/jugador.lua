@@ -391,7 +391,7 @@ function __jugador(C, H)
                 return
             end
         end
-        note(C.T("IT CANNOT CARRY THAT ONE", "ESA NO LA PUEDE LLEVAR"), 90)
+        note(C.T("CANNOT CARRY THAT ONE", "ESA NO LA PUEDE LLEVAR"), 90)
     end
     local function hands()                          -- lo que tiene en la mano, para el resto del mod
         local gun, eq = H.gun(), obj(R.cond:call("get_Equipment"))

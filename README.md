@@ -11,13 +11,14 @@
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-b3262b"></a>
   <img alt="Platform: PS5" src="https://img.shields.io/badge/platform-PS5-2b2d33">
   <img alt="Firmware tested: 14.23" src="https://img.shields.io/badge/firmware%20tested-14.23-2b2d33">
-  <img alt="Status: work in progress" src="https://img.shields.io/badge/status-work%20in%20progress-c98a1b">
+  <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-c98a1b">
 </p>
 
 <p align="center">
-  <a href="#status">Status</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#controls">Controls</a> ·
+  <a href="#settings">Settings</a> ·
+  <a href="#status">Status</a> ·
   <a href="docs/development.md">How it works</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="README.es.md">Español</a>
@@ -25,7 +26,7 @@
 
 ---
 
-Raccoon City is easier with backup. Player 1 plays the campaign as usual, player 2 picks up the second controller and joins as Carlos, with their own camera and weapon, and the screen splits in two.
+Raccoon City is easier with backup. Player 1 plays the campaign as usual, player 2 picks up the second controller and joins as Carlos, with their own camera, weapons and inventory, and the screen splits in two. When player 2 leaves, the game goes back to normal.
 
 <p align="center">
   <img src="docs/images/split-screen.webp" width="880" alt="Split-screen gameplay captured on PS5: Jill on the left, Carlos firing a rifle on the right">
@@ -33,15 +34,20 @@ Raccoon City is easier with backup. Player 1 plays the campaign as usual, player
 </p>
 
 > [!WARNING]
-> **Work in progress.** The opening streets run in co-op, but a full playthrough does not yet: some area changes, cutscenes and bosses are still being tested. The payload changes the memory of the running game, so it can crash the game or hang the console. **Use a save you can afford to lose.**
+> **This is an alpha.** The opening of the game has been played in co-op, a full playthrough has not: later areas, cutscenes and bosses are lightly tested or untested. The mod changes the memory of the running game, so it can crash the game or hang the console. **Use a save you can afford to lose.**
 
 ## Features
 
+- **Drop in, drop out:** player 2 joins and leaves at any time with the second controller
 - **Real split screen**, with an independent camera per player and the full lighting of the game on both halves
-- **Player 2 is a full character:** walks, jogs, aims, fires and switches weapons with the second controller
+- **Player 2 is a full character:** walks, jogs, aims, fires, reloads, opens doors, picks up items and switches weapons
+- **Their own inventory**, built from the game's own interface: combine items, equip weapons and set D-pad shortcuts while player 1 keeps playing
 - **Enemies go after both players**, and can grab either of them
 - **Down, not out:** when player 2 runs out of health, player 1 can walk over and help them up
+- **Options menu in the game:** infinite ammo, damage, camera speed, vibration and more
+- **DualSense for player 2:** light bar with their health, adaptive triggers and vibration
 - **The game's own interface**, kept in proportion in half a screen. Menus go back to full screen and split again on closing
+- **English and Spanish**, following the language of the game
 - **Memory only:** no game file is modified; closing the game removes everything
 - **Crash report:** if the game goes down, the log says where
 
@@ -52,101 +58,132 @@ Raccoon City is easier with backup. Player 1 plays the campaign as usual, player
   </tr>
 </table>
 
-## Status
-
-Tested on the opening section of the game.
-
-| Area | State |
-|---|---|
-| Split screen, cameras, lighting | Works on console, with ray tracing off |
-| Player 2 moving, aiming, switching weapons | Works on console as a companion. Recoil: redone in 34, not yet confirmed. Crossing shutters: redone in 35, not yet confirmed |
-| Player 2 as a playable character: dodge, quick turn, strafing | Experimental. In 34 it took player 2's place and then the game crashed. Fixed in 35, not yet confirmed. Off until asked for |
-| Player 2 firing rifles, pistols and the shotgun | Works on console |
-| Player 2's magnum | Fires on console. How it is carried while not aiming: redone in 35, not yet confirmed |
-| Enemies chasing and grabbing player 2 | Works on console. Bosses and Nemesis stay with player 1. Full animation rate near player 2: added in 32 |
-| Player 2 taking damage, breaking free, being helped up | Works on console, also freeing the other player by shooting. Freeing from a boss: added in 32, not yet confirmed |
-| Interface and menus | Works on console |
-| Player 2 opening doors | Works on console |
-| Player 2's light bar, adaptive triggers and vibration | Works on console |
-| Player 2 reloading, limited ammo | Works on console. Inventory built from the game's own interface |
-| Player 2 picking up ammo and healing items | Works. Weapons and key items are left for player 1. Items are kept between sessions. Combining ammo with weapons and D-pad shortcuts work on console. Healing player 1 and combining plants are not yet confirmed |
-| Players far apart | Lights are steady. The game unloads the area player 2 is left in, so they return to player 1 when that happens; works on console. Player 2 could stop walking after a story scene; fixed in 24, not yet confirmed |
-| Cutscenes, bosses, long sessions | Lightly tested or untested |
-
 ## Requirements
 
 | | |
 |---|---|
 | **Console** | A PS5 that can already run ELF payloads. Tested on a PS5 Pro with firmware 14.23 |
 | **Game** | Resident Evil 3, PS5 version, `PPSA03952`, in the exact supported build (see below) |
-| **Controllers** | Two |
+| **Controllers** | Two, each signed in to a different user (a guest is fine) |
 
-The payload uses fixed addresses, so it only works with one build of the game: the one whose type database has **87677 types**. It compares the installed `eboot.bin` with that build first, and exits without touching the game if it differs. No game files are included.
+The mod uses fixed addresses, so it only works with one build of the game: a decrypted executable whose type database has **87677 types**. It compares the installed `eboot.bin` with that build first, and exits without touching the game if it differs. No game files are included.
+
+> [!CAUTION]
+> Do not remove the build check. Reading the code of an encrypted copy through physical memory can hang the whole console.
 
 ## Getting started
 
-There are no downloads yet, so you need to build it.
-
-1. **Build the payload** with clang 18, lld, `llvm-objdump-18` and [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), commit `dfcd88c` or newer for firmware 14.23:
-   ```sh
-   make re3coop.elf PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
-   ```
+1. **Get the payload.** Take `re3coop.elf` from [Releases](../../releases), or [build it](docs/development.md#building).
 2. **Open the game** with both controllers on, and stay in the main menu.
 3. **Send `re3coop.elf`** to your ELF loader (usually port 9021):
    ```sh
    nc -w 3 <console-ip> 9021 < re3coop.elf
    ```
-4. **Wait for the on-screen notice** and load a save. Player 2 appears next to player 1 and the screen splits.
+4. **Wait for "Mod ready"** and load a save.
+5. **Player 2 joins** by holding the **touchpad** and pressing **Options** on the second controller.
 
-Repeat steps 2 to 4 each time you start the game. Ray tracing is switched off through the game's own option, so turn it back on in the options menu if you want it for single player.
+Repeat steps 2 to 5 each time you start the game. The screen cannot be split with ray tracing on, so the mod turns it off while player 2 is playing and back on afterwards.
 
 ## Controls
 
-Player 1 plays with the game's normal controls. These are player 2's:
+Player 1 plays with the game's normal controls.
 
-| Action | Buttons |
-|---|---|
-| Move / look | **Left stick** / **right stick** |
-| Aim / fire | **L2** / **R2** |
-| Reload | **Square** |
-| Pick up an item | **Cross** |
-| Weapon and item shortcuts | **D-pad**. Assign them from the inventory |
-| Use a healing item | **L1 + D-pad left** |
-| Next weapon | **L1 + D-pad up** |
-| Inventory | **Triangle**. D-pad to choose, **Cross** for the commands (equip, use, combine, shortcut), **Circle** to go back, **Square** to move an item, **L3** to switch between the game's interface pieces and the mod's own drawing. The game does not pause |
-| Come back next to player 1 | **L1 + D-pad down** |
-| Break free from a grab | Tap **Cross** |
-| Open a door | Walk into it |
-| Go under a half-open shutter or through a narrow gap | **Cross** next to it |
-| Switch between companion and playable character (experimental) | **L3 + R3** for two seconds |
-| Dodge | **R1**, only as a playable character |
+| Action | Who | Buttons |
+|---|---|---|
+| Join / leave | Player 2 | Hold the **touchpad**, press **Options** |
+| Options menu | Either | Hold **L3 + R3** for one second |
+| Come back next to player 1 | Player 2 | Tap **L3 + R3** |
+| Move / look | Player 2 | **Left stick** / **right stick** |
+| Aim / fire / reload | Player 2 | **L2** / **R2** / **Square** |
+| Pick up an item | Player 2 | **Cross** |
+| Inventory | Player 2 | **Triangle**. The D-pad chooses, **Cross** opens the commands (equip, use, combine, shortcut), **Square** moves an item and **Circle** goes back. The game does not pause |
+| Weapon and item shortcuts | Player 2 | **D-pad**. Assign them in the inventory |
+| Next weapon / use a healing item | Player 2 | **L1 + D-pad up** / **L1 + D-pad left** |
+| Break free from a grab | Player 2 | Tap **Cross** |
+| Open a door | Player 2 | Walk into it |
+| Cross a half-open shutter or a narrow gap | Player 2 | **Cross** next to it |
+| Dodge | Player 2 | **R1**, only as the [playable character](#the-playable-character) |
+| Help player 2 up | Player 1 | Stand next to them for a few seconds |
 
-To help player 2 up, player 1 stands next to them for a few seconds.
+Games never receive the Create button, which is why joining uses the touchpad.
+
+### The playable character
+
+Player 2 is one of the game's companions, driven by the mod. It walks, fights and gets hurt like player 1, but the game has no dodge, strafe or recoil for a companion. The options menu can replace it with one of the game's playable characters, which has all of them. **This is experimental and may crash the game.** The choice is not saved: every session starts with the companion.
+
+## Settings
+
+Everything is in the options menu, and is kept in `/data/re3core/datos/coop_settings.json`:
+
+| In the menu | Key | Values |
+|---|---|---|
+| Infinite ammo | `endless` | `0` off, `1` player 2, `2` both players |
+| Damage taken | `damage` | `2` normal, `1` half, `0` none |
+| Join automatically | `auto` | `true`, `false` |
+| Camera speed, Aiming speed | `camera`, `aim` | `40` to `250`, in percent |
+| Invert vertical axis | `invert` | `true`, `false` |
+| Vibration, Trigger effect | `vibration`, `triggers` | `true`, `false` |
+
+Player 2's ammo, healing items and shortcuts are in `player2.json`, in the same folder. All saves share it. Delete it, with the game closed, to start from scratch.
 
 ## Troubleshooting
 
-Every run writes a log to `/data/re3core/re3coop.txt`. Start there. On-screen messages and the log are in Spanish for now, and so are the comments in the code.
+Every run writes a log to `/data/re3core/re3coop.txt`. Start there.
 
-If the game crashes, open an issue and attach the log. If the console hangs, do not repeat the same steps.
+| Message | What to do |
+|---|---|
+| *RE3 is not open* | Open the game, wait for the main menu and send the payload again |
+| *this version of RE3 is not supported*, *the installed eboot.bin is not the supported one* | It is not the build described in [Requirements](#requirements) |
+| *the installed RE3 is an encrypted copy* | The mod needs a decrypted executable |
+| *the open game (...) is not the supported RE3* | Another game is open, or it is an RE3 release with a different ID |
+| *the mod is already loaded* | Close the game, open it again and send the payload once |
+| *Second controller missing* | Turn it on and sign in with another user |
+| *There is no character for player 2 in this part of the game* | Keep playing. Player 2 joins as soon as the game has one |
+| *Turn ray tracing off in Options, Graphics* | The mod could not turn it off by itself. Do it in the game's options |
+| *the game crashed* | Open an issue and attach the log |
+
+If the console hangs, do not repeat the same steps: restart it, and open an issue with the log.
+
+## Status
+
+Tested on a PS5 Pro, mostly on the opening section of the game.
+
+| Area | State |
+|---|---|
+| Split screen, cameras, lighting | Works on console |
+| Player 2 moving, aiming, firing, reloading, switching weapons | Works on console |
+| Doors, picking up ammo and healing items | Works on console. Weapons and key items are left for player 1 |
+| Inventory, D-pad shortcuts, combining ammo with weapons | Works on console |
+| Enemies chasing and grabbing player 2, breaking free, being helped up | Works on console. Bosses and Nemesis stay with player 1 |
+| Freeing the other player from a grab by shooting | Works on console with zombies; not confirmed with bosses |
+| Light bar, adaptive triggers and vibration | Works on console |
+| Players far apart | Works on console. The game unloads the area player 2 is left in, so they come back to player 1 when that happens |
+| Joining and leaving at any time, options menu, saves without player 2's character | New in this version, not yet confirmed on console |
+| Half-open shutters, how player 2 carries a magnum, vibration kept apart between controllers | Redone, not yet confirmed on console |
+| Combining plants, healing player 1 from the inventory | Not yet confirmed on console |
+| Playable character for player 2 | Experimental, not yet confirmed on console |
+| Unequip and Examine in player 2's inventory | Missing |
+| Cutscenes, bosses, later areas, long sessions | Lightly tested or untested |
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
 | `core/` | Type database reader and the REFramework-compatible Lua API |
-| `ingame/` | Code that runs inside the game. `coop3.lua` is the co-op itself |
+| `ingame/` | Code that runs inside the game. `coop3.lua` is the co-op itself, `session.lua` joining, leaving and the options, `menu.lua` their menu |
 | `payload/` | PS5 programs: the loader (`lua3.c`) and two diagnostic tools |
 | `host/` | Runs a Lua script against the type database on a PC |
 | `tests/` | Tests and simulated game |
 | `third_party/lua/` | Lua 5.4.7 |
 
-The co-op is written from scratch for this game. It runs on a small PS5 runtime that embeds Lua and provides part of the REFramework scripting API, shared with [RE2R-PS5-COOP](https://github.com/coru182/RE2R-PS5-COOP). [Development notes](docs/development.md) explain the design, the tests and the diagnostic tools.
+The co-op is written from scratch for this game. It runs on a small PS5 runtime that embeds Lua and provides part of the REFramework scripting API, shared with [RE2R-PS5-COOP](https://github.com/coru182/RE2R-PS5-COOP). [Development notes](docs/development.md) explain the design, the build, the tests and the diagnostic tools.
 
 ## Credits
 
 - **praydog** and contributors, for [REFramework](https://github.com/praydog/REFramework), whose API and data structures the runtime follows
 - **John Törnblom** and contributors, for [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk)
 - **Lua.org, PUC-Rio**, for [Lua](https://www.lua.org/)
+- **Shopcreeper01**, whose split-screen mod for Resident Evil 2 set the example for joining with a button combination and for the options menu. None of its code or files is used here
 
 ## License
 

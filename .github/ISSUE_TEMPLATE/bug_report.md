@@ -10,7 +10,8 @@ labels: bug
 
 **Setup**
 - Console model and firmware:
-- `re3coop` build number (shown when it starts):
+- Version and build of `re3coop` (first line of the log):
+- Player 2 as the companion or as the playable character:
 
 **Log**
 Attach `/data/re3core/re3coop.txt`. Do not attach game files.

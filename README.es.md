@@ -11,7 +11,7 @@
 
 ---
 
-Raccoon City es más fácil con compañía. El jugador 1 juega la campaña de siempre, el jugador 2 agarra el segundo control y se suma como Carlos, con su propia cámara y su arma, y la pantalla se parte en dos.
+Raccoon City es más fácil con compañía. El jugador 1 juega la campaña de siempre, el jugador 2 agarra el segundo control y se suma como Carlos, con su propia cámara, sus armas y su inventario, y la pantalla se parte en dos. Cuando el jugador 2 se va, el juego vuelve a ser el de siempre.
 
 <p align="center">
   <img src="docs/images/split-screen.webp" width="880" alt="Pantalla dividida capturada en PS5: Jill a la izquierda, Carlos disparando un rifle a la derecha">
@@ -19,41 +19,52 @@ Raccoon City es más fácil con compañía. El jugador 1 juega la campaña de si
 </p>
 
 > [!WARNING]
-> **En desarrollo.** Las primeras calles ya se juegan de a dos, pero la campaña completa todavía no: algunos cambios de zona, las escenas y los jefes todavía están a prueba. El programa modifica la memoria del juego, así que puede cerrarlo o colgar la consola. **Usá una partida que no te importe perder.**
+> **Es una versión alfa.** El comienzo del juego ya se jugó de a dos, la campaña completa todavía no: las zonas siguientes, las escenas y los jefes están poco probados o sin probar. El mod modifica la memoria del juego abierto, así que puede cerrarlo o colgar la consola. **Usá una partida que no te importe perder.**
 
 ## Requisitos
 
 - Una PS5 que ya pueda ejecutar payloads ELF. Probado en PS5 Pro con firmware 14.23.
-- Resident Evil 3 de PS5, `PPSA03952`, en la versión compatible: la que tiene **87677 tipos**. Con cualquier otra, el programa avisa y no modifica nada.
-- Dos controles.
+- Resident Evil 3 de PS5, `PPSA03952`, en la versión compatible: un ejecutable descifrado con **87677 tipos**. Con cualquier otro, el programa avisa y no modifica nada.
+- Dos controles, cada uno con un usuario distinto (puede ser un invitado).
 
 ## Cómo se usa
 
-1. Compilá `re3coop.elf`. Los pasos están en la [versión en inglés](README.md#getting-started); todavía no hay descargas.
+1. Bajá `re3coop.elf` de [Releases](../../releases), o [compilalo](docs/development.md#building).
 2. Abrí el juego con los dos controles prendidos y quedate en el menú principal.
 3. Mandá `re3coop.elf` a tu cargador de ELF, normalmente en el puerto 9021.
-4. Esperá el aviso en pantalla y cargá una partida. El jugador 2 aparece al lado del jugador 1.
+4. Esperá el aviso "Mod listo" y cargá una partida.
+5. El jugador 2 entra manteniendo el **panel táctil** y apretando **Options** en el segundo control.
 
-Los pasos 2 a 4 se repiten cada vez que abrís el juego. El trazado de rayos se apaga con la opción del propio juego; si lo querés para jugar solo, volvé a prenderlo en las opciones.
+Los pasos 2 a 5 se repiten cada vez que abrís el juego. Con el trazado de rayos prendido no se puede dividir la pantalla: el mod lo apaga mientras juega el jugador 2 y después lo vuelve a prender.
 
-## Controles del jugador 2
+## Controles
 
-| Acción | Botones |
-|---|---|
-| Moverse / mirar | **Stick izquierdo** / **stick derecho** |
-| Apuntar / disparar | **L2** / **R2** |
-| Recargar | **Cuadrado** |
-| Levantar un objeto | **X** |
-| Accesos rápidos a armas y curas | **Cruceta**. Se asignan desde el inventario |
-| Usar una cura | **L1 + flecha izquierda** |
-| Arma siguiente | **L1 + flecha arriba** |
-| Inventario | **Triángulo**. Cruceta para elegir, **X** para los comandos (equipar, usar, combinar, acceso rápido), **Círculo** para volver, **Cuadrado** para mover un objeto, **L3** para alternar entre las piezas del juego y el dibujo del mod. El juego no se pausa |
-| Volver al lado del jugador 1 | **L1 + flecha abajo** |
-| Soltarse de un agarre | Tocar **X** varias veces |
-| Abrir una puerta | Caminar contra ella |
-| Pasar por una persiana a medio abrir o un hueco angosto | **X** al lado |
+El jugador 1 usa los controles de siempre.
 
-Para levantar al jugador 2, el jugador 1 se queda al lado unos segundos.
+| Acción | Quién | Botones |
+|---|---|---|
+| Entrar / salir | Jugador 2 | Mantener el **panel táctil** y apretar **Options** |
+| Menú de opciones | Cualquiera | Mantener **L3 + R3** un segundo |
+| Volver al lado del jugador 1 | Jugador 2 | Tocar **L3 + R3** |
+| Moverse / mirar | Jugador 2 | **Stick izquierdo** / **stick derecho** |
+| Apuntar / disparar / recargar | Jugador 2 | **L2** / **R2** / **Cuadrado** |
+| Levantar un objeto | Jugador 2 | **X** |
+| Inventario | Jugador 2 | **Triángulo**. La cruceta elige, **X** abre los comandos (equipar, usar, combinar, acceso rápido), **Cuadrado** mueve un objeto y **Círculo** vuelve. El juego no se pausa |
+| Accesos rápidos a armas y curas | Jugador 2 | **Cruceta**. Se asignan en el inventario |
+| Arma siguiente / usar una cura | Jugador 2 | **L1 + flecha arriba** / **L1 + flecha izquierda** |
+| Soltarse de un agarre | Jugador 2 | Tocar **X** varias veces |
+| Abrir una puerta | Jugador 2 | Caminar contra ella |
+| Pasar por una persiana a medio abrir o un hueco angosto | Jugador 2 | **X** al lado |
+| Esquivar | Jugador 2 | **R1**, solo con el personaje jugable |
+| Levantar al jugador 2 | Jugador 1 | Quedarse al lado unos segundos |
+
+**El personaje jugable.** El jugador 2 es un acompañante del juego manejado por el mod. Camina, pelea y se lastima como el jugador 1, pero el juego no le da a un acompañante el esquive, el paso de costado ni el retroceso. En el menú de opciones se puede cambiar por un personaje de los que se manejan, que tiene todo eso. **Es experimental y puede cerrar el juego.** No queda guardado: cada vez se empieza con el acompañante.
+
+## Opciones y problemas
+
+Las opciones se cambian en el menú y quedan en `/data/re3core/datos/coop_settings.json`. Las balas, las curas y los accesos del jugador 2 están en `player2.json`, en la misma carpeta, y son los mismos para todas las partidas. Qué significa cada valor y cada aviso está en la versión en inglés: [Settings](README.md#settings) y [Troubleshooting](README.md#troubleshooting).
+
+Cada vez que corre escribe un informe en `/data/re3core/re3coop.txt`. Si algo falla, abrí un [issue](../../issues) y adjuntalo.
 
 ## Estado
 

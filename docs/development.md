@@ -1,5 +1,15 @@
 # Development notes
 
+## Building
+
+You need clang 18, lld, `llvm-objdump-18`, Python 3 and [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), commit `dfcd88c` or newer for firmware 14.23:
+
+```sh
+make re3coop.elf PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
+```
+
+Extra scripts in `/data/re3core/mod/*.lua` on the console are loaded before the co-op, in alphabetical order. They can use `sdk`, `re`, `json`, `log`, `draw` and `imgui` as in REFramework.
+
 ## Payloads
 
 | Payload | Source | Purpose |
@@ -29,6 +39,7 @@ make re3coop_pc ESPERA=18 && make test-coop3
 - `test-coop3` loads the same core binary that goes to the console into a simulated game. It cannot show what the real game draws or how a character reacts.
 - `test-coop3` also needs `ARMAS` and `JUGABLE`: the same command with `armas` or `jugable` after the listing.
 - `make test-ctx` checks the context switch (`ingame/ctx.c`) and needs only GCC.
+- `make test-session`, `test-menu`, `test-aim3`, `test-pieces` and `test-bag` run parts of the scripts against pretend objects. They need a Lua 5.4 interpreter (`LUA_BIN`) and nothing from the game.
 - `tests/test_robo3.py` compares relocated function starts with capstone's disassembly.
 
 ## Addresses
@@ -38,6 +49,20 @@ Fixed addresses live in `payload/juego3.h`, `ingame/game.c` and `ingame/hook.c`.
 The payload never reads code from an encrypted game: it first checks the installed file, and stops if it is not the supported build.
 
 ## Co-op design
+
+### The session
+
+`session.lua` decides when there is a player 2. `coop3.lua` hands over what it needs in `__session.start` and calls `__session.step` once per frame.
+
+- **Stages:** `out`, `in`, `free`, `gone` and back to `out`. `free` waits for whatever cannot be interrupted (a grab, a door, a character being created or changed), each with a limit of 15 seconds. `gone` waits until the game has really removed the character.
+- **Whose companion it is.** One made by the mod (`C.made`) is removed when player 2 leaves, with `SurvivorManager.destroyPrefab` and `onRemoveNpc`. One that was already in the game (`C.story`) gets its behavior tree, directions and health back and stays.
+- **Saved games.** The game stores its active companion in each save and brings it back on loading (`SurvivorAssignManager.sceneIn` with reason 4). `NpcManager.IsRequestSaveIgnoreNpc` leaves it out of the next save only, so it is set again every few frames while the active companion is ours. Builds before 36 did not do it: if `player2.json` exists and the options file does not, the options remember `old_saves`, and a Carlos that follows Jill right after loading is taken out with `sceneOut`.
+- **Buttons.** `InputSystem.Inhibit` is a mask of blocked buttons, one bit per `InputDefine.Kind`, and the story uses it too. While player 1 has the menu open every bit is set, and the game's own value is given back afterwards. `setInhibit(false)` is not used because it clears the whole mask.
+- **Options** are in `coop_settings.json`, written by the payload process, outside the game. Out of range values are brought back into range.
+- **The menu** (`menu.lua`) knows nothing about the game. It gets the buttons of both controllers, draws with `draw.*` in a screen of 1920 x 1080 and returns through callbacks. While it is open, its half is drawn on segment 60, over the interface of the game.
+- **Texts** are written in both languages next to each other: `C.T("english", "castellano")`. The language is the one of the game (`via.gui.GUISystem.get_MessageLanguage`).
+
+### The character
 
 - **Player 2** is an NPC prefab from `SurvivorManager.PrefabInfoList`. After it is created it needs `set_SurvivorType` and `SurvivorManager.onChangeNpc`, as the game itself does.
 - **Playable player 2 (experimental).** A companion lacks the code behind dodging, strafing and recoil: it lives in `PlayerCondition`, and no order starts it. `jugador.lua` instantiates a prefab with role 1 from the same list, or by its path, and hides the companion meanwhile. The game assumes there is one playable character, so everything that runs for the second one has to see its own controller, camera, inventory and character.

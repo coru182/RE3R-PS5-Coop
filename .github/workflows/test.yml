@@ -11,3 +11,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make -j4 re3host test3
+      - run: sudo apt-get install -y lua5.4
+      - run: make test-session test-menu test-aim3 test-pieces test-bag LUA_BIN=lua5.4

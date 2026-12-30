@@ -1137,7 +1137,7 @@ local function rays_off()                       -- true cuando el trazado de ray
             m:call("set_IsRayTracingOn", false)
         elseif not rays.told then
             rays.told = true
-            log.info("@" .. C.T("Turn ray tracing off in Options, Graphics. The screen cannot be split with it on.", "Apaga el trazado de rayos en Opciones, Graficos. Con eso prendido no divido la pantalla."))
+            log.info("@" .. C.T("Turn ray tracing off in Options, Graphics. The screen cannot be split with it on.", "Apagá el trazado de rayos en Opciones, Gráficos. Con eso prendido no se puede dividir la pantalla."))
         end
     end
     return not on and (rays.n == 0 or C.n - rays.t > 45)
@@ -1498,7 +1498,7 @@ local function split(on, menu)
             if not ok then
                 cam.fail = true
                 log.info("ERROR camara 2: " .. tostring(e))
-                log.info("@" .. C.T("The second camera could not be made. Please report it with the log.", "No pude armar la segunda camara. Avisame con el informe."))
+                log.info("@" .. C.T("The second camera could not be made. Please report it and attach the log.", "No se pudo armar la segunda cámara. Por favor, avisá y adjuntá el informe."))
                 if cam.go then cam.go:call("set_DrawSelf", false) end
                 return
             end
@@ -3985,10 +3985,10 @@ C.bag_setup = function()
     local function commands(q)
         local o = {}
         local function put(s, what, help, pic) o[#o + 1] = { s, what, help, pic = pic } end     -- pic: el dibujo de esa orden en el juego
-        if q.arm and q.ty ~= gun.ty then put(say("equip", C.T("Equip", "Equipar")), "equipar", say("equip_help", C.T("Takes it in the hand.", "La toma en la mano.")), 3) end
+        if q.arm and q.ty ~= gun.ty then put(say("equip", C.T("Equip", "Equipar")), "equipar", say("equip_help", C.T("Take it in hand.", "La toma en la mano.")), 3) end
         if q.heal then
             local use, one = say("use", C.T("Use", "Usar")), C.name1 or C.T("PLAYER 1", "JUGADOR 1")
-            put(use, "usar", say("use_help", C.T("Heals.", "Se cura.")), 2)
+            put(use, "usar", say("use_help", C.T("Restores health.", "Recupera salud.")), 2)
             put(use .. ": " .. one, "dar", q.s .. ": " .. one, 2)
         end
         put(say("mix", C.T("Combine", "Combinar")), "mezclar", say("mix_help", C.T("With its ammunition, its weapon or another herb.", "Con sus balas, su arma u otra planta.")), 6)
@@ -4458,7 +4458,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@" .. C.T("Mod ready. Load your save.", "Mod listo. Carga tu partida.")) end
+    if C.n == 1 then log.info("@" .. C.T("Mod ready. Load your save.", "Mod listo. Cargá tu partida.")) end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         local now = os.clock()
