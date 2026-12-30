@@ -330,29 +330,54 @@ function __playable(C, H)
     local arms = { guns = {}, ammo = {} }
     local function extra() local o = sdk.create_instance(N .. "gamemastering.InventoryManager.ItemExData"):add_ref() o:call(".ctor()") return o end
     local function slot(i) local o = R.bag:call(SLOT, i) return o and o:call("get_IsBlank") ~= true and o or nil end
+    local ROOM = SIZE - 4                           -- each weapon takes two places, and the last four are for ammunition
+    local function sort_out()                       -- its inventory follows the list of weapons: what was given away goes out, what was received comes in
+        local bag, list, said = C.bag, H.gun().list, {}
+        local want, have, taken = {}, {}, {}
+        arms.list = list
+        for _, a in ipairs(list) do want[a.w] = true end
+        for i = #arms.guns, 1, -1 do
+            local g = arms.guns[i]
+            if want[g.ty] then have[g.ty], taken[g.at] = true, true
+            else
+                table.remove(arms.guns, i)
+                said[#said + 1] = g.ty .. " out " .. tostring(R.bag:call("removeSlot(System.Int32)", g.at))
+            end
+        end
+        for _, a in ipairs(list) do
+            local at = 0
+            while taken[at] do at = at + 2 end
+            if not have[a.w] and at < ROOM then
+                taken[at] = true
+                bag.meet(a.w)
+                local ks = bag.kinds_of(a.w)
+                said[#said + 1] = a.w .. " " .. tostring(R.bag:call(GUN, at, a.w, bag.parts[a.w] or 0, ks[1] or 0, floor(bag.mag[a.w]), extra()))
+                arms.guns[#arms.guns + 1] = { at = at, ty = a.w }
+                for _, k in ipairs(ks) do
+                    local known = k <= 0 or #arms.ammo >= SIZE - ROOM
+                    for _, o in ipairs(arms.ammo) do known = known or o.id == k end
+                    if not known then arms.ammo[#arms.ammo + 1] = { id = k, at = ROOM + #arms.ammo } end
+                end
+            end
+        end
+        told("weapons in its inventory: " .. table.concat(said, ", "))
+    end
     local function stock()                          -- once per character
-        local bag, gun = C.bag, H.gun()
+        local gun = H.gun()
         arms = { guns = {}, ammo = {} }
         gun.list = gun.list or H.arsenal()
         if #gun.list == 0 then gun.list = { { w = 21 }, { w = 4 } } end
         R.bag:call("set_CurrentSlotSize", SIZE)
         for i = 0, SIZE - 1 do if slot(i) then R.bag:call("removeSlot(System.Int32)", i) end end
-        local at, ids, said = 0, {}, {}
-        for i, a in ipairs(gun.list) do
-            if at + 2 > SIZE - 4 then break end     -- each weapon takes two places, and four are left for ammo
-            bag.meet(a.w)
-            local ks = bag.kinds_of(a.w)
-            local ok = R.bag:call(GUN, at, a.w, 0, ks[1] or 0, floor(bag.mag[a.w]), extra())
-            arms.guns[#arms.guns + 1] = { i = i, at = at, ty = a.w }
-            for _, k in ipairs(ks) do if k > 0 and not ids[k] then ids[k] = true ids[#ids + 1] = k end end
-            said[#said + 1] = a.w .. " " .. tostring(ok)
-            at = at + 2
-        end
-        for _, id in ipairs(ids) do if at < SIZE then arms.ammo[#arms.ammo + 1] = { id = id, at = at } at = at + 1 end end
-        told("weapons in its inventory: " .. table.concat(said, ", ") .. "; ammunition: " .. table.concat(ids, " "))
+        sort_out()
+    end
+    function R.most(id)                             -- how many of that ammunition go in one place
+        for _, a in ipairs(arms.ammo) do if a.id == id and a.most then return a.most end end
+        return 60
     end
     local function balance()                        -- both inventories end up the same; runs as player 2
         local bag = C.bag
+        if arms.list ~= H.gun().list then sort_out() end
         for _, g in ipairs(arms.guns) do
             local o = slot(g.at)
             if o then
@@ -381,16 +406,20 @@ function __playable(C, H)
             a.n = now
         end
     end
-    function R.pick(i)                              -- from the inventory or the D-pad
+    local function ask(ty)
         for _, g in ipairs(arms.guns) do
-            if g.i == i then
+            if g.ty == ty then
                 local ok = X.run(function() return R.bag:call("equipSlot(System.Int32)", g.at) end)
-                R.asked, R.picks = g.i, (R.picks or 0) + 1
-                if R.picks <= 20 then told(string.format("asks for weapon %d: %s", g.ty, tostring(ok))) end
+                R.asked, R.picks = ty, (R.picks or 0) + 1
+                if R.picks <= 20 then told(string.format("asks for weapon %d: %s", ty, tostring(ok))) end
                 return
             end
         end
         note(C.T("CANNOT CARRY THAT ONE", "ESA NO LA PUEDE LLEVAR"), 90)
+    end
+    function R.pick(i)                              -- from the inventory or the D-pad
+        local a = H.gun().list[i]
+        if a then ask(a.w) end
     end
     local function hands()                          -- what is in the hand, for the rest of the mod
         local gun, eq = H.gun(), obj(R.cond:call("get_Equipment"))
@@ -399,7 +428,7 @@ function __playable(C, H)
         if not a then
             gun.ok = false
             R.empty = (R.empty or 0) + 1            -- weapons take a while to arrive: ask for it again
-            if R.empty % 60 == 0 and R.empty <= 600 and R.asked then R.pick(R.asked) end
+            if R.empty % 60 == 0 and R.empty <= 600 and R.asked then ask(R.asked) end
             return
         end
         R.empty = 0
@@ -525,7 +554,7 @@ function __playable(C, H)
         end)
         own()
         try("weapons of the playable", function() X.run(stock) X.run(balance) end)
-        if arms.guns[1] then R.pick(arms.guns[1].i) end
+        if arms.guns[1] then ask(arms.guns[1].ty) end
         local h, name = c:call("get_HitPointController"), H.names[C.type2] or "Character"
         told(string.format("is player 2: controller %s, health %s of %s, camera %s, motions %s", tostring(obj(c:call("get_Controller")) ~= nil), tostring(h and h:call("get_CurrentHitPoint")), tostring(h and h:call("get_DefaultHitPoint")), tostring(C.view2 ~= nil), H.moves()))
         log.info(name .. " (playable) is player 2.")

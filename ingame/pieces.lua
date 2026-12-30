@@ -51,6 +51,7 @@ local function find(o, path)                        -- by name, one level at a t
     end
     return o
 end
+P.find = find
 local at
 function at(h, path)                          -- a part of a piece, looked up only once, from the one that contains it
     local e = h.parts[path]
@@ -319,7 +320,13 @@ local function commands(h, menu, x, y)
             if here and now ~= "FOCUS" and now ~= "SELECT" then e.o:call("set_PlayState", "FOCUS")
             elseif not here and now ~= "DEFAULT" and now ~= "UNFOCUS" then e.o:call("set_PlayState", "UNFOCUS") end
             write(h, p .. "/m_command", m[1])
-            show(h, p .. "/c_selector", false)  -- the "< 10 >" is for choosing amounts, not used here
+            local sel = p .. "/c_selector"      -- the "< 10 >", for choosing how many
+            show(h, sel, m.most ~= nil)
+            if m.most then
+                write(h, sel .. "/m_num", tostring(m.num))
+                show(h, sel .. "/arrow_l", m.num > 1)
+                show(h, sel .. "/arrow_r", m.num < m.most)
+            end
             local pic = at(h, p .. "/icon_command")
             if pic and m.pic and pic.uv ~= m.pic then pic.uv = m.pic pic.o:call("set_UVPatternNo", m.pic) end
         end

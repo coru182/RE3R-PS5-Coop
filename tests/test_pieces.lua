@@ -46,7 +46,7 @@ end
 local SLOT = { "DEFAULT", "BLANK", "DECIDE_FOCUS", "DECIDE_UNFOCUS", "DEFAULT_W", "DECIDE_FOCUS_W", "DECIDE_UNFOCUS_W" }
 local CROSS = { "DEFAULT", "FOCUS_BLANK", "DEFAULT_BLANK", "UNFOCUS_BLANK", "FOCUS", "UNFOCUS", "DECIDE", "DEFAULT_W", "FOCUS_W", "UNFOCUS_W", "DECIDE_W" }
 local function arrow(name) return { name, "Panel", CROSS, { { "c_slot", "Panel", { "DEFAULT", "BLANK", "DECIDE", "DEFAULT_W", "DECIDE_W" } }, { "icon_item", "Texture" }, NUM, { "c_shortcut", "Panel", { "DEFAULT" } } } } end
-local function item(name) return { name, "Panel", { "DEFAULT", "FOCUS", "SELECT", "UNFOCUS" }, { { "icon_command", "Texture" }, { "m_command", "Text" }, { "c_selector", "Panel" } } } end
+local function item(name) return { name, "Panel", { "DEFAULT", "FOCUS", "SELECT", "UNFOCUS" }, { { "icon_command", "Texture" }, { "m_command", "Text" }, { "c_selector", "Panel", nil, { { "m_num", "Text" }, { "arrow_l", "Texture" }, { "arrow_r", "Texture" } } } } } end
 local grid = {} for i = 0, 19 do grid[i + 1] = slot(string.format("c_slot_item%02d", i)) grid[i + 1][4][5][3] = SLOT end
 grid[21] = { "c_dup_slot_move", "Panel", { "DEFAULT" }, { slot("c_dup_slot") } } grid[21][4][1][3] = { "DEFAULT", "FADE_IN", "DEFAULT_W", "FADE_IN_W" }
 local TREE = {
@@ -119,6 +119,11 @@ check(W.p.x == 732 + 60 + 224 + 82 and W.p.y == 250, "next to the selected slot"
 x, y = where(G, W.p.x - 28, W.p.y, 4) x2 = where(G, W.p.x + 228, W.p.y, 4) check(x > 0 and x2 < 960 and y > 0, "and whole inside player 2's half")
 check(mode.now == "LINE3" and mode.kids.c_list.now == "LINE3", "with three rows, the state for three rows")
 i0.now = "FOCUS" P.step(true) P.slots(view) check(i0.now == "UNFOCUS", "if the list marks another one by itself, it is corrected")
+local many = { "Give", pic = 9, most = 45, num = 45 } view.menu = { list = { { "Use", pic = 2 }, many }, at = 2 } P.step(true) P.slots(view)
+local sel = i1.kids.c_selector
+check(sel.gone == false and sel.kids.m_num.text == "45" and sel.kids.arrow_l.gone == false and sel.kids.arrow_r.gone == true and i0.kids.c_selector.gone == true, "how many: the number, and only the arrow that can still move it")
+many.num = 1 P.step(true) P.slots(view) check(sel.kids.m_num.text == "1" and sel.kids.arrow_l.gone == true and sel.kids.arrow_r.gone == false, "at one, only the other arrow")
+view.menu = { list = { { "Use", pic = 2 }, { "Combine", pic = 6 } }, at = 1 } P.step(true) P.slots(view) check(sel.gone == true, "and the next menu starts without it")
 view.menu = { list = { { "a" }, { "b" }, { "c" }, { "d" } }, at = 1 } P.step(true) P.slots(view) check(not P.commands() and K.gone == true, "if they do not all fit, the other file draws it")
 view.menu = nil
 view.mix, view.cursor, view.fits = 2, 0, { [0] = false } P.step(true) P.slots(view) check(a.kids.c_cover_compoe.gone == false and a.now == "SELECT_W" and c.kids.c_cover_compoe.gone == true, "combining, what does not go is covered")

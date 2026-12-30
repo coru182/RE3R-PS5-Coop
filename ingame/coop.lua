@@ -312,13 +312,21 @@ local WT = sdk.find_type_definition(N .. "EquipmentDefine")
 -- anyway, but stays far from the hand. That is why only the ones of the character are offered.
 local PLAYER = { [0] = 0, [2] = 2000, [4] = 2900, [5] = 2910, [6] = 4000, [7] = 5000, [13] = 8010 }
 local RANK = { [2] = 1, [0] = 2, [1] = 3, [3] = 4 }     -- rifle, pistol, shotgun, magnum
-local function arsenal()
+local function arsenal(who)                      -- the ones a character can use; without who, the ones player 2 has: all of its own but those given away
+    local id = who or C.type2
+    local function mine(all)
+        local out, gone = {}, C.bag and C.bag.gone or {}
+        for _, a in ipairs(all) do if who or not gone[a.w] then out[#out + 1] = a end end
+        return #out > 0 and out or all
+    end
+    C.tables = C.tables or {}
+    if C.tables[id] then return mine(C.tables[id]) end
     local em = single("EquipmentManager")
-    local pp = em:call("get_EquippedPositionUserData"):call("getPlayerParam", PLAYER[C.type2] or 0)
-    if not pp then log.info("no weapon table for character " .. tostring(C.type2)) return {} end
+    local pp = em:call("get_EquippedPositionUserData"):call("getPlayerParam", PLAYER[id] or 0)
+    if not pp then log.info("no weapon table for character " .. tostring(id)) return {} end
     local exists, seen, all, out = {}, {}, {}, {}
     each(em:call("get_PrefabInfoList"), function(i) exists[i:get_field("<Type>k__BackingField")] = true end)
-    local male = (C.type2 == 2 or C.type2 == 4 or C.type2 == 5) and 4 or 1
+    local male = (id == 2 or id == 4 or id == 5) and 4 or 1
     each(pp:get_field("Param"), function(costume)
         each(costume:get_field("Param"), function(e)
             local w = e:get_field("WeaponType")
@@ -337,7 +345,8 @@ local function arsenal()
     if #good > 0 then out = good end
     table.sort(out, function(a, b) return a.r < b.r end)
     for k = 1, #all, 12 do log.info("weapons of the character: " .. table.concat(all, " ", k, math.min(#all, k + 11))) end
-    return out
+    if #out > 0 then C.tables[id] = out end
+    return mine(out)
 end
 local function weapon()                         -- asks for the next weapon of the list; D-pad up calls it again
     if not gun.list then
@@ -3410,7 +3419,7 @@ end
 C.bag_setup = function()
     local MAGS, USUAL = 2, { [0] = 15, [1] = 4, [2] = 30, [3] = 6 }     -- spare magazines at the start, and what each class holds if the game does not say
     local X, REACH, SEE = 32 | 131072, 1.5, 4                           -- button, and metres at which it picks up and marks
-    local bag = { mag = {}, left = {}, size = {}, kinds = {}, first = {}, heal = {}, pads = {}, told = 0 }
+    local bag = { mag = {}, left = {}, size = {}, kinds = {}, first = {}, heal = {}, pads = {}, gone = {}, parts = {}, told = 0 }     -- gone: weapons given to player 1, and to which character
     local w = { list = {}, at = -1000, calm = 0 }
     local rel
     -- It sounds like player 1's inventory, in the same cases: the menus of the game it takes the sounds from, and what is done with
@@ -3439,7 +3448,7 @@ C.bag_setup = function()
         local n
         pcall(function()
             local d = single("EquipmentManager"):call("get_WeaponBulletData")
-            n = d:call("getInfinity", ty, 0) ~= true and d:call("getNumber", ty, 0) or nil
+            n = d:call("getInfinity", ty, 0) ~= true and d:call("getNumber", ty, bag.parts[ty] or 0) or nil
         end)
         bag.size[ty] = n and n > 0 and n < 1000 and n or USUAL[class(ty)] or 10
         bag.mag[ty] = bag.size[ty]
@@ -3590,6 +3599,7 @@ C.bag_setup = function()
             if bag.saved and bag.saved[id] then bag.saved[id] = bag.saved[id] + n end
         end
     end
+    bag.gain, bag.named = gain, name                -- for handing things over (give.lua)
     -- What comes out of mixing two things is in the game's own list: plants with plants and powders with powders.
     local function mix(a, b)
         bag.mixes = bag.mixes or {}
@@ -3720,6 +3730,10 @@ C.bag_setup = function()
         o.where, o.paired = {}, bag.paired == true
         for k, i in pairs(bag.where or {}) do o.where[#o.where + 1] = { k, floor(i) } end
         table.sort(o.where, function(x, y) return x[1] < y[1] end)
+        o.gone, o.parts = {}, {}
+        for ty, who in pairs(bag.gone) do o.gone[#o.gone + 1] = { ty, who } end
+        for ty, bits in pairs(bag.parts) do o.parts[#o.parts + 1] = { ty, bits } end
+        for _, l in ipairs({ o.gone, o.parts }) do table.sort(l, function(x, y) return x[1] < y[1] end) end
         return o
     end
     local function unpack_file()
@@ -3732,12 +3746,14 @@ C.bag_setup = function()
         for _, v in ipairs(o.pads or {}) do bag.pads[v[1]], bag.paired = v[2], true end
         bag.paired, bag.where = bag.paired or o.paired == true or nil, {}
         for _, v in ipairs(o.where or {}) do bag.where[v[1]] = floor(v[2]) end
+        for _, v in ipairs(o.gone or {}) do bag.gone[v[1]] = floor(v[2]) end
+        for _, v in ipairs(o.parts or {}) do bag.parts[v[1]] = floor(v[2]) end
         bag.kept = json.dump_string(pack())
         told(string.format("player 2's things kept from before: %d weapons, %d kinds of ammunition, %d healing items", #o.mag, #o.left, #o.heal))
     end
     local ok, why = pcall(unpack_file)
     if not ok then
-        bag.left, bag.mag, bag.size, bag.first, bag.heal, bag.pads = {}, {}, {}, {}, {}, {}
+        bag.left, bag.mag, bag.size, bag.first, bag.heal, bag.pads, bag.gone, bag.parts = {}, {}, {}, {}, {}, {}, {}, {}
         told("could not read " .. FILE .. ": " .. tostring(why))
     end
     function C.keep()                               -- every 5 seconds
@@ -3907,6 +3923,7 @@ C.bag_setup = function()
         while bag.where[key .. "#" .. i + 1] do bag.where[key .. "#" .. i] = bag.where[key .. "#" .. i + 1] i = i + 1 end
         bag.where[key .. "#" .. i] = nil
     end
+    bag.vacate, bag.arm_name = vacate, arm_name
     local function relocate(from, to)               -- move: what was there goes to the place left free
         local g, a = bag.grid, bag.grid[from]
         if type(a) ~= "table" then return false end
@@ -4017,6 +4034,7 @@ C.bag_setup = function()
         end
         put(say("mix", C.T("Combine", "Combinar")), "mix", say("mix_help", C.T("With its ammunition, its weapon or another herb.", "Con sus balas, su arma u otra planta.")), 6)
         if q.arm or q.heal then put(say("pad", C.T("Shortcut", "Acceso rápido")), "pad", say("pad_help", C.T("Goes on one arrow of the D-pad.", "Queda en una flecha de la cruceta.")), 5) end
+        o[#o + 1] = C.share and C.share.row(q)
         return o
     end
     local function press(down)                      -- X and Circle, depending on where they are
@@ -4026,8 +4044,15 @@ C.bag_setup = function()
             if down & B.UP ~= 0 then m.at = (m.at - 2) % #m.list + 1 elseif down & B.DOWN ~= 0 then m.at = m.at % #m.list + 1 end
             if down & (B.UP | B.DOWN) ~= 0 and #m.list > 1 then C.chime(ORDER, "CURSOR_UD") end
             if no or not q then bag.mode = nil return C.chime(ORDER, "CANCEL") end
+            local o = m.list[m.at]
+            if o.most and down & (B.LEFT | B.RIGHT) ~= 0 then       -- how many. As in the game's: at the ends it goes round only with a new press
+                local held = bag.held or 0
+                local n = o.num + (down & B.LEFT ~= 0 and -1 or 1) * (held > 140 and 5 or 1)
+                if n < 1 then n = (held > 0 or o.num > 1) and 1 or o.most elseif n > o.most then n = (held > 0 or o.num < o.most) and o.most or 1 end
+                o.num = n
+            end
             if not yes then return end
-            local what = m.list[m.at][2]
+            local what = o[2]
             bag.mode = nil
             if what == "mix" or what == "pad" then C.chime(ORDER, "DECIDE", what == "mix" and CHOOSE or ASSIGN, q) end
             if what == "equip" then
@@ -4039,7 +4064,8 @@ C.bag_setup = function()
                 if what == "use" then drink(q.heal) else give(q.heal) end
                 if #bag.heal < n then vacate(q) end
             elseif what == "mix" then bag.mode, bag.from = "mix", bag.cur
-            elseif what == "pad" then bag.mode, bag.to = "pad", q.pad or 1 end
+            elseif what == "pad" then bag.mode, bag.to = "pad", q.pad or 1
+            elseif what == "share" then C.share.over(q, o.num or 1) end
         elseif bag.mode == "mix" then
             local a = bag.grid[bag.from]
             if no or yes and bag.cur == bag.from then bag.mode, bag.cur = nil, bag.from C.chime(GRID, "CANCEL")
@@ -4102,7 +4128,10 @@ C.bag_setup = function()
             return b & mask
         end
         layout()
-        press(down)
+        local side = b & (B.LEFT | B.RIGHT)             -- held while choosing how many: it goes on by itself
+        bag.held = bag.mode == "menu" and side ~= 0 and side == bag.side and (bag.held or 0) + 1 or 0
+        bag.side = side
+        press(bag.held > 20 and bag.held % 3 == 0 and down | side or down)
         C.keys_down = down & ~KEYS
         return b & ~KEYS
     end
@@ -4206,6 +4235,7 @@ C.bag_setup = function()
             for k = 0, 5 do draw.filled_rect(x + k * w / 6, y + (i - 1) * 46, w / 6, 42, hud.tone(here and 0xC8D0D0 or 0x181818, a * (here and 0.7 or 0.8) * (1 - k / 7))) end
             if here then draw.filled_rect(x, y + (i - 1) * 46, 3, 42, hud.tone(0xFFFFFF, a)) end
             hud.words(m[1], x + 24, y + 5 + (i - 1) * 46, hud.WHITE, a, 26)
+            if m.most then hud.words((m.num > 1 and "< " or "  ") .. m.num .. (m.num < m.most and " >" or "  "), x + w - 20, y + 5 + (i - 1) * 46, hud.WHITE, a, 26, "right") end
         end
     end
     local function panel()
@@ -4354,7 +4384,7 @@ C.bag_setup = function()
         end
     end
     local function label(e, x, y, got, bye)         -- the label of the item, next to the X
-        local v = { key = e, kind = 1, id = e.id, name = named(e.id), n = e.n, wide = big("o" .. e.id, false, e.id), got = got ~= nil, bye = bye }
+        local v = { key = e, kind = e.arm and 2 or 1, id = e.id, name = e.arm and arm_name(e.id) or named(e.id), n = e.n, wide = big((e.arm and "a" or "o") .. e.id, e.arm, e.id), got = got ~= nil, bye = bye }
         if pieces() and pieces().card(v, x - 960, y) then return end
         local a = got and bye and max(0, 1 - (got - 30) / 20) or 1
         local up = got and bye and (got - 30) * 0.8 or 0
@@ -4362,7 +4392,7 @@ C.bag_setup = function()
         for i = 0, 7 do draw.filled_rect(cx + 62 + i * 26, cy + 4, 26, 34, hud.tone(0, a * 0.55 * (1 - i / 8))) end
         box(cx, cy, 60, 60, hud.tone(0x1E1E1E, a * 0.8), hud.tone(0xF0F0F0, a * (got and got < 14 and 1 or 0.6)))
         if got and got < 14 then draw.filled_rect(cx + 2, cy + 2, 56, 56, hud.tone(0xFFFFFF, a * 0.5 * (1 - got / 14))) end
-        draw.icon(1, e.id, cx + 3, cy + 3, 54, 54, hud.tone(0xFFFFFF, a))
+        draw.icon(v.kind, e.id, cx + 3, cy + 3, 54, 54, hud.tone(0xFFFFFF, a))
         hud.words(v.name, cx + 72, cy + 7, hud.WHITE, a, 22)
         if e.n > 1 then hud.words(tostring(e.n), cx + 56, cy + 34, hud.WHITE, a, 20, "right") end
     end
@@ -4376,6 +4406,7 @@ C.bag_setup = function()
             bag.pad_hit = bag.pad_t
             if not (pieces() and pieces().quick(v)) then cross(v.list, v.here, false, min(1, (CROSS_TIME + CROSS_BYE - pt) / CROSS_BYE), 1716, 540) end
         end
+        bag.got = bag.got or C.share and C.share.notice() or nil
         local got = bag.got
         if got then
             local t = C.n - got.t
@@ -4436,6 +4467,8 @@ if __playable then
         free_part = free_part, wounds = wounds, grabbed = grabbed, hit = life.on_hit, busy = busy, side = C.beside, gun = function() return gun end,
         settle = function() spawn.stage, C.armed = "ready", true end, let_go = let_go })
 end
+-- Handing things over between both players (give.lua).
+if __give then try("give", __give, C, { try = try, single = single, addr = addr, obj = obj, names = NAMES, arsenal = arsenal, gun = function() return gun end }) end
 if not C.R then C.who = "companion" end
 re.on_pre_application_entry("UpdateBehavior", function()
     C.n = C.n + 1
@@ -4463,6 +4496,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
         try("passages", C.passes)
         try("light and triggers", C.feel)
         try("posture", C.posture)
+        if C.share then try("give", C.share.step) end
         try("pace", C.gait)
         if C.n % 5 == 1 then try("area", C.stay) end
         if C.p2 and gun.list and C.n % 60 == 3 then try("endless ammunition", C.plenty, C.set.endless) end
