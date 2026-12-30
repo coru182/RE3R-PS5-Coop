@@ -26,6 +26,21 @@ check("companions are not playable", pick(2, { { 0, 2, "npc0000" } }) == "")
 local _, again, lines = pick(2, ALL)
 local before = lines() again() check("the whole list goes to the log only once", before == 5 and lines() == 8)
 
+------------------------------------------------ their controller
+do
+    local PAD = "local methods, sdk, thread, unit_mine, q, R, C, X = ...\n" .. cut("    local BITS, WALK = ", "    local function install()") .. cut('        methods("InputUnit", "update", function(m)', "        -- When an enemy grabs a playable character")
+    local mem, hooks, kept, mine, C = { [0x170] = 0x500 }, nil, {}, true, {}
+    assert(load(PAD))(function(_, _, f) f("m") end, { hook = function(_, a, b) hooks = { a, b } end }, { get_hook_storage = function() return kept end }, function() return mine end,
+        function(a) return mem[a] or 0 end, { unit = 0x100 }, C, { set = function(a, _, v) mem[a] = v end })
+    local HOLD, FIRE, BAG, WALK = 64, 256, 1 << 17, 1
+    local function read() for i = 0x10, 0x20, 8 do mem[0x500 + i] = HOLD | FIRE | BAG | WALK end hooks[1]() hooks[2](0) assert(mem[0x510] == mem[0x518] and mem[0x510] == mem[0x520]) return mem[0x510] end
+    check("the game reads player 2's aiming and firing, and not the buttons the mod answers", read() == HOLD | FIRE | WALK)
+    C.waits = function() return true end check("between two shells it does not read the one to fire", read() == HOLD | WALK)
+    C.waits = function() return false end check("and then it does again", read() == HOLD | FIRE | WALK)
+    C.bag = { open = true } check("with the inventory open they can only walk", read() == WALK)
+    mine = false check("player 1's controller is not touched", read() == HOLD | FIRE | BAG | WALK)
+end
+
 ------------------------------------------------ their weapons
 local GUNS = "local C, H, R, X, N, sdk, told, note, floor, max, min = ...\n" .. cut("local GUN = ", "local function hands()"):gsub("local function balance%(%)", "function R.balance()"):gsub("local function reloading%(", "function R.reloading(") .. "\nreturn stock"
 local slots, asked, said = {}, {}, nil

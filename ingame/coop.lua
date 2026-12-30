@@ -750,6 +750,7 @@ sdk.hook(sdk.find_type_definition(N .. "implement.Gun"):get_method("executeFire"
     if heard.gun1 and sdk.to_int64(args[2]) == heard.gun1 then heard.fired = C.n end
     local st = thread.get_hook_storage()
     st.par = nil
+    if C.paced and C.paced(sdk.to_int64(args[2])) then return sdk.PreHookResult.SKIP_ORIGINAL end      -- see "Carlos with Jill's weapons"
     if not gun.arm or sdk.to_int64(args[2]) ~= gun.arm_addr then return end
     if C.real then gun.shots, gun.last, C.shot_at = gun.shots + 1, C.n, C.n return end      -- fires like player 1: only counted
     if (gun.cat == 1 or gun.ty == 31 or gun.ty == 32) and gun.shots > 0 and C.n - gun.last < 20 then
@@ -3315,7 +3316,7 @@ C.pass_setup = function()
     end
 end
 C.pass_setup()
----------------------------------------------------------------- movement set: health and the magnum
+---------------------------------------------------------------- movement set: health
 -- The game picks the motions by weapon and health (fine, hurt or badly hurt), but not on every frame: only when it is told
 -- that one of them changed. Player 2's health changes at other times, and then the game has to be asked to pick again.
 C.vital_setup = function()
@@ -3349,68 +3350,298 @@ C.vital_setup = function()
         if c then c:call("set_IsForceDanger", false) c:call("set_IsForceCaution", false) end
         return ret
     end)
-    -- Carlos carries every one-handed gun up next to his face, with his wrists crossed and the other hand open, and a magnum looks wrong
-    -- like that. While he stands, walks or jogs with one, his body (motion layer 0) looks for its motions in the group for empty hands: arms
-    -- down. The other layers stay in the magnum's group, so his fingers still hold it and aiming, firing and reloading do not change.
-    local MAGNUM, SHOULDERS = { [31] = true, [32] = true }, 256 | 512 | 1024 | 2048
-    local ease = { free = 0, at = 0, logs = 0 }
-    local function told(s) if ease.logs < 40 then ease.logs = ease.logs + 1 log.info("[posture] " .. s) end end
-    local function motion_of(body) local n = obj(body:call("get_HighestWeightMotionNode")) return n and tostring(n:call("get_MotionName")) or nil end
-    local function arms(body, to, again)            -- to: the group for the body alone; nothing: the character's, like the other layers
-        body:call("set_LocalBankType", to or ease.none)
-        ease.on, ease.at, ease.lost = to, C.n, 0
-        local v = again and C.p2:call("get_UserVariablesUpdater")
-        if v then v:call("set_SwitchTargetBankTypeTotalBody", true) end     -- as when the weapon changes: the body starts its motion again
-    end
-    local function carry(bank, hand)
-        if not MAGNUM[hand] and not ease.on then return end
-        local m = obj(C.p2:call("get_Motion"))
-        local body = m and obj(m:call("getLayer", 0))
-        if not body then return end
-        local me = addr(C.p2)
-        if ease.p ~= me then
-            ease.p, ease.on, ease.fails, ease.none = me, nil, 0, body:call("get_LocalBankType") or -1
-            ease.off = C.p2:call("get_SurvivorType") ~= 0                   -- Jill already carries hers with her arms down
-        end
-        local b = C.pad and C.pad:call("get_Button") or 0
-        local action = C.hold or b & SHOULDERS ~= 0 -- aiming and dodging: their motions are in the magnum's group, which has to be back before they start
-        if action or C.down then ease.free = max(ease.free, C.n + ((C.hold or b & SHOULDERS == B.L2) and 2 or 20)) end      -- a dodge takes a moment to start
-        local to = ease.on
-        if C.p2:call("get_IsJack") == true then     -- nothing is changed during a grab
-        elseif not MAGNUM[hand] or action or C.down or ease.off then to = nil
-        elseif C.n >= ease.free then
-            local now = not ease.on and motion_of(body) or "Gazing"
-            if now:find("Gazing", 1, true) or now:find("Jog", 1, true) then to = (bank:call("get_CurrentTargetBankType") or 0) & ~0xFFF end
-        end
-        if to ~= ease.on then
-            local was = motion_of(body) or "none"
-            arms(body, to, not action and not C.down and (ease.on ~= nil or not was:find("_KFF_", 1, true)))
-            told(string.format("weapon %d: %s, from motion %s", hand, to and string.format("arms down, group %X for the body", to) or "the body goes back to the weapon's group", was))
-            if to and (ease.checks or 0) < 8 then ease.checks, ease.check = (ease.checks or 0) + 1, C.n + 40 end
-        elseif to and C.n - ease.at > 6 and C.n % 3 == 0 then           -- there is no such motion with empty hands: better the weapon's
-            ease.lost = motion_of(body) and 0 or ease.lost + 1
-            if ease.lost == 2 then
-                ease.fails, ease.free = ease.fails + 1, C.n + 60
-                ease.off = ease.fails == 3
-                arms(body, nil, true)
-                told("the body was left without a motion: back to the weapon's group" .. (ease.off and ", for good" or ""))
-            end
-        end
-        if ease.check == C.n then told("after 40 frames, motions " .. moves()) end
-    end
+    local asked
     function C.posture()                            -- every frame, after reading the controller
         if not C.p2 or not gun.ty then return end
-        local bank, hand = obj(C.p2:call("get_TargetBankController")), C.p2:call("get_EquipWeaponType") or 0
-        if not bank then return end
+        local hand = C.p2:call("get_EquipWeaponType") or 0
         local key = string.format("%s %s %s", addr(C.p2), tostring(hand ~= 0), tostring(vital()))
-        if key ~= ease.key then
-            ease.key = key
-            if hand ~= 0 then bank:call("updateTargetBankType()") end
-        end
-        carry(bank, hand)
+        if key == asked then return end
+        asked = key
+        local bank = hand ~= 0 and obj(C.p2:call("get_TargetBankController"))
+        if bank then bank:call("updateTargetBankType()") end
     end
 end
 C.vital_setup()
+---------------------------------------------------------------- Carlos with Jill's weapons
+-- In his own chapters Carlos only has a rifle and a pistol. The game also has motions of his for the shotgun and the magnums, but they were
+-- left unfinished: they lack the marks that say when the bullets go in and when the next shot can start, and a magnum has no good place for
+-- his left hand. What is missing is done here, for whichever of the two players is Carlos.
+C.carlos_setup = function()
+    local SHOTGUN, MAGNUM, PISTOL, GUNS = 11, { [31] = true, [32] = true }, { [3] = true, [4] = true, [7] = true }, { 7, 4, 3 }
+    local PACE, LAYER, ATTACK = 62, 4, 4            -- frames between two shells, as with Jill; the layer with the motion of the shot; the order to fire
+    local men, by, logs = { {}, {} }, {}, 0         -- one for each player, and the same ones by the address of the character
+    local function told(s) if logs < 80 then logs = logs + 1 log.info("[carlos] " .. s) end end
+    ------------------------------------------------ magnums: the motions
+    -- A magnum uses the motions of a pistol of his, all of them: standing, aiming, firing and reloading. The set is a number made of pieces:
+    -- the last 8 bits are the weapon, the 4 before them its parts, and further up health and clothes.
+    local function lend(m, c)                       -- which pistol: one whose motions the character has loaded
+        local rush = MAGNUM[m.ty]
+        m.look = C.n + (rush and 5 or 30)
+        local dm = comp(c:call("get_GameObject"), N .. "survivor.SurvivorDynamicMotionController")
+        if not dm or m.lent and dm:call("hasMotionResource", m.lent) == true then return end
+        local has
+        for _, g in ipairs(GUNS) do has = has or dm:call("hasMotionResource", g) == true and g or nil end
+        if not has and rush and (m.asks or 0) < 6 and C.n >= (m.again or 0) then
+            m.asks, m.again = (m.asks or 0) + 1, C.n + 60
+            dm:call("addMotionResource", GUNS[(m.asks - 1) % #GUNS + 1])
+            if m.asks == 6 then told("the motions of no pistol arrived: the magnum keeps its own") end
+        end
+        if has == m.lent then return end
+        m.lent = has
+        told(string.format("player %d: a magnum uses the motions of %s", m.i, has and "pistol " .. has or "its own"))
+        local bank = rush and obj(c:call("get_TargetBankController"))
+        if bank then bank:call("updateTargetBankType()") end
+    end
+    sdk.hook(sdk.find_type_definition(N .. "survivor.motion.SurvivorTargetBankController.SurvivorMotionBankSetting"):get_method("getTargetBankType"), function(args)
+        thread.get_hook_storage().m = by[sdk.to_int64(args[3])]
+    end, function(ret)
+        local m = thread.get_hook_storage().m
+        if not m or not m.lent then return ret end
+        local v = sdk.to_int64(ret)
+        if not MAGNUM[v & 0xFF] then return ret end
+        return sdk.to_ptr(v - (v & 0xFFF) + m.lent)
+    end)
+    ------------------------------------------------ magnums: the left hand
+    -- Each weapon has two points for the left hand, _100 for big arms like Carlos's and _101 for Jill's, and before the arm is solved the game
+    -- copies the one that applies to its order. On the magnums Carlos's is out of place. With a pistol in his hand, its point is measured from
+    -- the joint that holds the weapon: that is where his left hand goes with a magnum too. A place is twelve numbers: the position and three axes.
+    local grip, wide, spots = nil, nil, {}
+    local function place(t)
+        local p, x, y, z = t:call("get_Position"), t:call("get_AxisX"), t:call("get_AxisY"), t:call("get_AxisZ")
+        return { p.x, p.y, p.z, x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z }
+    end
+    local function held(t)                          -- how a weapon sits on the joint that holds it
+        local p, q = t:call("get_LocalPosition"), t:call("get_LocalRotation")
+        local x, y, z, w = q.x, q.y, q.z, q.w
+        return { p.x, p.y, p.z, 1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w),
+            2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y) }
+    end
+    local function out(a, b)                        -- b is seen from a: where it is for whoever sees a
+        local o = {}
+        for k = 0, 9, 3 do
+            for i = 1, 3 do o[k + i] = (k == 0 and a[i] or 0) + a[3 + i] * b[k + 1] + a[6 + i] * b[k + 2] + a[9 + i] * b[k + 3] end
+        end
+        return o
+    end
+    local function into(a, b)                       -- the other way round: b, seen from a
+        local o = {}
+        for k = 0, 9, 3 do
+            local z = k == 0 and 1 or 0
+            local x, y, w = b[k + 1] - z * a[1], b[k + 2] - z * a[2], b[k + 3] - z * a[3]
+            for i = 1, 3 do o[k + i] = a[3 * i + 1] * x + a[3 * i + 2] * y + a[3 * i + 3] * w end
+        end
+        return o
+    end
+    local function good(f)                          -- three axes of length one, and at arm's reach
+        if not f or not (f[1] ^ 2 + f[2] ^ 2 + f[3] ^ 2 < 0.2) then return false end
+        for k = 3, 9, 3 do if not (abs(f[k + 1] ^ 2 + f[k + 2] ^ 2 + f[k + 3] ^ 2 - 1) < 0.05) then return false end end
+        return true
+    end
+    local function numbers(f)
+        local o = {}
+        for i = 1, 12 do o[i] = string.format("%.4f", f[i]) end
+        return table.concat(o, " ")
+    end
+    local AXES, AT = { 0x90, 0xA0, 0xB0 }, 0xC0     -- the order for the arm (TargetMatrix)
+    local function order(o, f)                      -- reads it, or writes it
+        local r = f or {}
+        for i = 0, 2 do
+            if f then o:write_float(AT + 4 * i, f[1 + i]) else r[1 + i] = o:read_float(AT + 4 * i) end
+            for k = 1, 3 do
+                if f then o:write_float(AXES[k] + 4 * i, f[3 * k + 1 + i]) else r[3 * k + 1 + i] = o:read_float(AXES[k] + 4 * i) end
+            end
+        end
+        return r
+    end
+    local function joint(t) return tostring(t:call("get_ParentJoint")) end
+    local function spot(m, c, t)                    -- where his left hand goes on this magnum, seen from the magnum
+        local s = spots[m.ty]
+        if s and (s.sure or not grip) then return s end
+        local how
+        if grip and joint(t) == grip.joint then s, how = into(held(t), grip), "as with the pistol" s.sure = true
+        elseif s or C.n < (m.later or 0) then return s
+        else                                        -- no pistol measured yet: Jill's point, moved by what separates hers from his on a pistol
+            m.later = C.n + 30
+            local j = obj(t:call("getJointByName", "_101"))
+            if not j then return end
+            s, how = into(place(t), place(j)), "from Jill's"
+            local eq = obj(c:call("get_Equipment"))
+            for _, g in ipairs(eq and not wide and GUNS or {}) do
+                local a = obj(eq:call("getWeapon", g))
+                local r = a and a:call("get_GameObject"):call("get_Transform")
+                local n, w = r and obj(r:call("getJointByName", "_101")), r and obj(r:call("getJointByName", "_100"))
+                local d = n and w and into(place(n), place(w))
+                if good(d) and not wide then wide = d end
+            end
+            if wide then s, how = out(s, wide), "from Jill's, for bigger arms" end
+        end
+        if not good(s) then return spots[m.ty] end
+        spots[m.ty] = s
+        told(string.format("player %d, weapon %d: left hand %s: %s", m.i, m.ty, how, numbers(s)))
+        return s
+    end
+    local function left(m, c, o)                    -- right before the arm is asked to go to its place
+        if o:read_byte(0x78) == 0 or not m.root then return end      -- IKEnable
+        m.ik = m.ik or o:add_ref()
+        if MAGNUM[m.ty] then
+            local s = spot(m, c, m.root)
+            if s then order(o, out(place(m.root), s)) end
+        elseif PISTOL[m.ty] and m.aim >= 20 and m.taught ~= m.arm and C.n >= (m.later or 0) then
+            local k = out(held(m.root), into(place(m.root), order(o)))
+            if not good(k) then
+                m.later = C.n + 200
+                told(string.format("player %d, weapon %d: the left hand could not be measured: %s", m.i, m.ty, numbers(k)))
+                return
+            end
+            m.taught, grip, spots = m.arm, k, {}
+            grip.joint = joint(m.root)
+            told(string.format("player %d, weapon %d: left hand from %s: %s", m.i, m.ty, grip.joint, numbers(k)))
+        end
+    end
+    sdk.hook(sdk.find_type_definition(N .. "survivor.SurvivorIKLeftArmController"):get_method("applyMatrix"), function(args)
+        local o = sdk.to_managed_object(args[2])
+        local m = o and by[o:read_qword(0x58)]      -- Condition
+        if m then try("left hand", left, m, C["p" .. m.i], o) end
+    end, nil)
+    ------------------------------------------------ magnums: the bullets
+    -- If the motion ends without the mark that puts them in, they go in then.
+    function C.fed(arm) for _, m in ipairs(men) do if m.load and m.arm == arm then m.load.fed = true end end end
+    local function reload(m, c)
+        if not m.real or not MAGNUM[m.ty] then m.load = nil return end
+        local b = c:call("get_IsReload") == true and obj(c:call("get_Motion"))
+        if b then
+            m.load = m.load or { t = C.n, far = 0 }
+            for i = 1, min(7, b:call("getLayerCount") - 1) do
+                local l = obj(b:call("getLayer", i))
+                local n = l and obj(l:call("get_HighestWeightMotionNode"))
+                if n and tostring(n:call("get_MotionName")):find("Reload", 1, true) then
+                    m.load.name, m.load.far = tostring(n:call("get_MotionName")), max(m.load.far, l:call("get_Frame") / max(1, l:call("get_EndFrame")))
+                end
+            end
+            return
+        end
+        local r = m.load
+        if not r then return end
+        m.load = nil
+        local ours = not r.fed and r.far >= 0.6
+        if ours then
+            local function put() obj(obj(c:call("get_Equipment")):call("get_EquipWeapon")):call("executeReload(System.Int32)", -1) end
+            if m.i == 2 and C.R and C.R.as then C.R.as(put) else put() end
+        end
+        told(string.format("player %d reloaded weapon %d in %d frames with %s, up to %.0f%%: %s", m.i, m.ty, C.n - r.t, tostring(r.name), r.far * 100,
+            r.fed and "the bullets went in by themselves" or ours and "the bullets had to be put in" or "cut short"))
+    end
+    ------------------------------------------------ the shotgun
+    -- With R2 held the game asks for a shot on every frame, and the motion of the shot is what forbids the next one until it is over. Carlos's
+    -- does not: all the shells came out at once. The game itself is told that firing is forbidden, for as long as it is with Jill.
+    function C.paced(arm)                           -- a weapon fires: true if that shot must not come out
+        for _, m in ipairs(men) do
+            if m.real and m.ty == SHOTGUN and m.arm == arm then
+                local d = C.n - (m.shot or -999)
+                if d < 20 then
+                    m.extra = (m.extra or 0) + 1
+                    if m.extra <= 5 then told(string.format("player %d: shell repeated after %d frames, skipped", m.i, d)) end
+                    return true
+                end
+                m.shot, m.till, m.shots = C.n, C.n + PACE, (m.shots or 0) + 1
+                if m.shots <= 12 then told(string.format("player %d: shell %d, %s frames after the one before, forbidden %d times", m.i, m.shots, d < 999 and tostring(d) or "many", m.kept or 0)) end
+                return false
+            end
+        end
+        return false
+    end
+    function C.waits() return C.n < (men[2].till or 0) end          -- for player 2's controller, which does not even show R2 as held
+    sdk.hook(sdk.find_type_definition(N .. "survivor.SurvivorActionOrderer"):get_method("updatePrecedeOrder"), function(args)
+        if C.n >= max(men[1].till or 0, men[2].till or 0) then return end
+        local o = sdk.to_managed_object(args[2])
+        local m = o and by[addr(obj(o:call("get_Condition")))]
+        local b = m and C.n < (m.till or 0) and obj(o:call("get_PrecedeBits"))
+        if b then
+            b:call("set_Inhibit", b:call("get_Inhibit") | ATTACK)
+            m.kept = (m.kept or 0) + 1
+        end
+    end, nil)
+    -- The motion of that shot turns his whole body, with the weapon at his waist, and is added on top of the one for aiming. It is weakened.
+    local function soften(m, c, hold)
+        local d = C.n - (m.shot or -999)
+        local on = m.real and m.ty == SHOTGUN and (hold or d < PACE) and c:call("get_IsJack") ~= true
+        if not on and not m.full then return end
+        local b = obj(c:call("get_Motion"))
+        local l = b and b:call("getLayerCount") > LAYER and obj(b:call("getLayer", LAYER))
+        if not l then return end
+        local now = l:call("get_BlendRate")
+        local ours = m.set and abs(now - m.set) < 0.01
+        if not on or now <= 0.01 then               -- it is over, or the game has that layer off
+            if ours then l:call("set_BlendRate", m.full) end
+            m.full, m.set = nil, nil
+            return
+        end
+        if not ours then                            -- the game's own, which it may put back
+            m.back = (m.back or 0) + (m.set and 1 or 0)
+            m.full = now
+        end
+        m.soft = m.soft or 0.3
+        m.set = m.full * m.soft
+        l:call("set_BlendRate", m.set)
+        if d == 3 and (m.shots or 0) <= 4 then told(string.format("player %d, layers when firing: %s", m.i, C.layers(b))) end
+        if m.i == 2 and gun.arm and d >= 4 and d <= 25 and m.aim >= 25 then
+            local s = straight()
+            if s then m.low = min(m.low or 1, s) end
+        elseif d == 26 and m.low then               -- the barrel still strayed too far: more next time, but never to nothing, or the shot itself could be lost
+            if (m.shots or 0) <= 12 then told(string.format("player %d: motion of the shot at %.2f, most bent %.2f, the game put its own back %d times", m.i, m.soft, m.low, m.back or 0)) end
+            if m.low < 0.8 then m.soft = 0.15 end
+            m.low = nil
+        end
+    end
+    ------------------------------------------------ every frame
+    local function report(m, c)                     -- for the log: how each weapon ends up being held
+        m.seen = m.seen or {}
+        m.seen[m.ty] = (m.seen[m.ty] or 0) + 1
+        if m.seen[m.ty] > 2 then return end
+        local t = c:call("get_GameObject"):call("get_Transform")
+        local l, r = obj(t:call("getJointByName", "l_arm_wrist")), obj(t:call("getJointByName", "r_arm_wrist"))
+        local function far(a, b) return a and b and string.format("%.1f", sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2) * 100) or "?" end
+        l, r = l and place(l), r and place(r)
+        local rate = m.ik and obj(m.ik:get_field("IKBlendRate"))
+        local bank = obj(c:call("get_TargetBankController"))
+        told(string.format("player %d aims weapon %d: wrists %s cm apart, the left one %s cm from its place, strength %s, group %X, motions %s", m.i, m.ty, far(l, r), far(l, m.ik and order(m.ik)),
+            rate and string.format("%.2f", rate:read_float(0x10)) or "?", bank and bank:call("get_CurrentTargetBankType") or 0, C.layers(obj(c:call("get_Motion")))))
+        if not m.root or not (MAGNUM[m.ty] or PISTOL[m.ty]) then return end
+        for _, n in ipairs({ "_100", "_101" }) do
+            local j = obj(m.root:call("getJointByName", n))
+            told(string.format("weapon %d, %s from %s: %s", m.ty, n, joint(m.root), j and numbers(out(held(m.root), into(place(m.root), place(j)))) or "it has none"))
+        end
+    end
+    local function step(i, c)
+        local m, id = men[i], c and addr(c)
+        if m.id ~= id then
+            if m.id then by[m.id] = nil end
+            m = { i = i, id = id, aim = 0, ty = 0 }
+            men[i] = m
+        end
+        if not id then return end
+        if m.on == nil or C.n % 60 == i then
+            m.on = c:call("get_SurvivorType") == 0
+            by[id] = m.on and m or nil
+        end
+        m.real = m.on and (i == 1 or C.real == true)                -- a companion fires and reloads in its own way
+        if not m.on then m.till = nil return end
+        local eq, ty, hold = obj(c:call("get_Equipment")), c:call("get_EquipWeaponType") or 0, c:call("get_IsHold") == true
+        local a = eq and ty > 0 and obj(eq:call("get_EquipWeapon")) or nil
+        if ty ~= m.ty or m.arm ~= (a and addr(a)) or a and not m.root then
+            local g = a and obj(a:call("get_GameObject"))
+            local t = g and obj(g:call("get_Transform"))
+            m.ty, m.arm, m.aim, m.root = ty, a and addr(a), 0, t and t:add_ref() or nil
+        end
+        m.aim = hold and m.aim + 1 or 0
+        if C.n >= (m.look or 0) then lend(m, c) end
+        reload(m, c)
+        soften(m, c, hold)
+        if m.aim == 45 and C.n - (m.shot or -999) > 90 then report(m, c) end
+    end
+    function C.carlos() for i = 1, 2 do try("Carlos's weapons", step, i, C["p" .. i]) end end
+end
+C.carlos_setup()
 ---------------------------------------------------------------- lights
 -- The game turns off the lights the camera cannot see, with a single flag per light and a single camera in mind. Two cameras overwrite
 -- each other and, when the players are far apart, one's lights flicker. That switching is removed while the screen is split.
@@ -3645,6 +3876,7 @@ C.bag_setup = function()
     local ASK = 90                                  -- frames of insisting before asking the weapon
     local function wants() return rel ~= nil and bag.mag[rel.ty] < bag.size[rel.ty] and spare(rel.ty) > 0 end
     sdk.hook(sdk.find_type_definition(N .. "implement.Gun"):get_method("executeReload"), function(args)
+        if C.fed then C.fed(sdk.to_int64(args[2])) end
         if not rel or not gun.arm or sdk.to_int64(args[2]) ~= gun.arm_addr then return end
         rel.own, rel.last = (rel.own or 0) + 1, C.n
         fill(rel.ty, gun.cat == 1 and 1 or nil)
@@ -4620,6 +4852,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
         try("passages", C.passes)
         try("light and triggers", C.feel)
         try("posture", C.posture)
+        C.carlos()
         if C.share then try("give", C.share.step) end
         try("pace", C.gait)
         if C.n % 5 == 1 then try("area", C.stay) end

@@ -2,9 +2,18 @@
 
 Numbers are the builds of `re3coop.elf`, written in the first line of the log.
 
-## 38: 0.1.0-alpha
+## 39: 0.1.0-alpha
 
 Not yet confirmed on console.
+
+- Reloading a magnum puts the bullets in. Carlos made the motion and the magazine stayed empty.
+- Carlos holds the magnums with both hands. When aiming, his left hand hung in the air below the weapon. He now uses them with the motions of his pistol, and his left hand goes to the same place as with the pistol.
+- Carlos's shotgun fires one shell at a time, at the same pace as Jill's, also with R2 held. All the shells came out at once, and the motion of the shot, started again every few frames, turned his body sideways. That motion is also softer now.
+- All of this also applies to player 1 in the parts where they are Carlos, with the weapons player 2 gives them.
+
+## 38: 0.1.0-alpha
+
+On console player 2 could reload every weapon but the magnums, where the motion ran and no bullet went in, and combining ammo with them from the inventory did load them. The shotgun fired all its shells at once. Carlos's left hand was still off the magnum when aiming: carrying it with his arms down, below, was not what looked wrong.
 
 - Player 2 can reload again. Neither Square nor firing with an empty magazine did anything with the playable character: the game only works out for player 1's inventory whether the weapon in the hand can be reloaded.
 - The button to break free from a grab is only on the side of whoever was grabbed. Player 1 saw player 2's as well, from any distance, and could free them by pressing it.

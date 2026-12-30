@@ -877,7 +877,7 @@ do  -- the stick and how the body turns
     face = { x = 1, z = 0 } check(not C.lags(v, 1 / 60), "and once there it is let go")
 end
 do  -- passages with an animation, and health
-    local PASS = "local C, N, life, log, sdk, thread, native, addr, abs, min, max, floor, sqrt, Vector3f, moves, gun, comp, try, obj, B = ...\n" .. cut("C.pass_setup = function()", "---------------------------------------------------------------- lights")
+    local PASS = "local C, N, life, log, sdk, thread, native, addr, abs, min, max, floor, sqrt, Vector3f, moves, gun, comp, try, obj, B = ...\n" .. cut("C.pass_setup = function()", "---------------------------------------------------------------- Carlos with Jill's weapons")
     local hooks, lines, kept = {}, {}, {}
     local function vec(x, y, z) return { x = x, y = y, z = z } end
     local function go(id, p) local o = { id = id } o.call = function(_, m) if m == "get_Name" then return "persiana" elseif m == "get_Transform" then return { call = function(_, k) return k == "get_AxisZ" and vec(0, 0, 1) or p end } end end return o end
@@ -979,71 +979,178 @@ do  -- passages with an animation, and health
     check(pick(500) == nil, "fine, they walk as usual")
     life.now = 700 check(pick(500) == true and st.set_IsForceCaution == false, "hurt, it uses the motions for hurt, and only while they are picked")
     life.now = 100 check(select(2, pick(500)) == true and C.vital == 2, "badly hurt, the ones for badly hurt") check(pick(501) == nil, "player 1 is not touched")
-    -- how the magnum is carried. The pretend game: the group changes with the weapon and the health, and the body asks for a motion when what it does
-    -- changes or when it is told to. A layer with its own group looks there; without the motion in it, the body is left with none.
-    local hand, group, picks, asks, pad, old2 = 22, 22, 0, 0, 0, C.p2
-    local body = { own = -1, does = "Gazing", t = 0 }
-    local FAMILY = { [0] = "KFF", [7] = "OFF", [22] = "TFF", [31] = "OFF" }
-    local function ask()
-        asks = asks + 1
-        body.used = body.own >= 0 and body.own or group
-        local w = body.used & 0xFF
-        body.name = "pl0000_0160_" .. FAMILY[w] .. "_" .. body.does
-        if body.does == "Hold" then body.name = w ~= 0 and "pl0000_0160_HG_Hold_Idle_Loop" or nil end
-        if w == 0 and st.bare then body.name = nil end
+    -- the game picks the set only when it is told to: with the health of player 2, and when a weapon arrives in their hand
+    local hand, picks, old2 = 22, 0, C.p2
+    local ctl = { call = function(_, m) if m == "updateTargetBankType()" then picks = picks + 1 end end }
+    C.p2 = { id = 12, call = function(_, m) if m == "get_EquipWeaponType" then return hand elseif m == "get_TargetBankController" then return ctl end end }
+    local function run2(n) picks = 0 for _ = 1, n do C.n = C.n + 1 C.posture() end return picks end
+    life.now, gun.ty = 1200, 22
+    check(run2(60) == 1, "the set of motions is asked for once") life.now = 700 check(run2(60) == 1, "and again when the health changes") life.now = 1200 check(run2(60) == 1, "or gets better")
+    hand = 0 check(run2(60) == 0, "with empty hands it is left alone") hand = 22 check(run2(60) == 1, "and with a weapon again it is asked for") C.p2.id = 13 check(run2(60) == 1, "a new character starts afresh")
+    C.p2 = old2
+end
+do  -- Carlos with Jill's weapons
+    local CARLOS = "local C, gun, N, log, sdk, thread, comp, addr, obj, try, abs, min, max, sqrt, straight = ...\n" .. cut("C.carlos_setup = function()", "---------------------------------------------------------------- lights")
+    -- Places as a position and a quaternion, worked out in a different way from the mod's.
+    local function vec(x, y, z, w) return { x = x, y = y, z = z, w = w } end
+    local function spin(x, y, z, deg) local l, a = math.sqrt(x * x + y * y + z * z), math.rad(deg) / 2 local k = math.sin(a) / l return vec(x * k, y * k, z * k, math.cos(a)) end
+    local function turn(q, v)
+        local x, y, z = q.y * v.z - q.z * v.y + q.w * v.x, q.z * v.x - q.x * v.z + q.w * v.y, q.x * v.y - q.y * v.x + q.w * v.z
+        return vec(v.x + 2 * (q.y * z - q.z * y), v.y + 2 * (q.z * x - q.x * z), v.z + 2 * (q.x * y - q.y * x))
     end
-    local function choose()                         -- the group is worked out again
-        picks, kept = picks + 1, {}
-        hooks[bank][1]({ 0, 500 })
-        local v = hand | (st.set_IsForceDanger and 0x2000000 or st.set_IsForceCaution and 0x1000000 or 0) | (hand == 31 and 0x100 or 0)
-        hooks[bank][2]()
-        if v ~= group then group, body.again = v, true end
+    local function times(a, b) return vec(a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z) end
+    local function pose(x, y, z, q) return { p = vec(x, y, z), q = q } end
+    local function on(a, b) local v = turn(a.q, b.p) return { p = vec(a.p.x + v.x, a.p.y + v.y, a.p.z + v.z), q = times(a.q, b.q) } end
+    local function back(a) local q = vec(-a.q.x, -a.q.y, -a.q.z, a.q.w) local v = turn(q, a.p) return { p = vec(-v.x, -v.y, -v.z), q = q } end
+    local BASE = { vec(1, 0, 0), vec(0, 1, 0), vec(0, 0, 1) }
+    local function rows(a) local o = {} for i = 1, 3 do local v = turn(a.q, BASE[i]) o[#o + 1], o[#o + 2], o[#o + 3] = v.x, v.y, v.z end o[10], o[11], o[12] = a.p.x, a.p.y, a.p.z return o end
+    local function thing(where, more)                -- a joint or a transform
+        local o = {} o.add_ref = function(s) return s end
+        o.call = function(_, m, v)
+            local a = where()
+            if m == "get_Position" then return a.p end
+            local k = m:match("^get_Axis(%u)$")
+            if k then return turn(a.q, BASE[k:byte() - 87]) end
+            return more and more(m, v)
+        end
+        return o
     end
-    local ctl = { call = function(_, m) if m == "updateTargetBankType()" then choose() else return group end end }
-    local layer = { call = function(_, m, v)
-        if m == "get_LocalBankType" then return body.own elseif m == "set_LocalBankType" then body.own = v body.sets = (body.sets or 0) + 1
-        elseif m == "get_HighestWeightMotionNode" then return body.name and { call = function() return body.name end } or nil end
-    end }
-    local vars = { call = function(_, m, v) assert(m == "set_SwitchTargetBankTypeTotalBody" and v == true) body.again = true end }
-    C.p2 = { id = 12, call = function(_, m, a)
-        if m == "get_EquipWeaponType" then return hand elseif m == "get_TargetBankController" then return ctl elseif m == "get_IsJack" then return st.jack elseif m == "get_SurvivorType" then return st.who or 0
-        elseif m == "get_Motion" then return { call = function() return layer end } elseif m == "get_UserVariablesUpdater" then return vars elseif m == "get_GameObject" then return g2 elseif m:find("Force") then st[m] = a end end }
-    C.pad = { call = function() return pad end }
-    local L2, R1 = 512, 1024
-    local worst                                     -- what the body used while aiming or dodging, if it was not the weapon's
-    local function run2(n) for _ = 1, n do
-        C.n = C.n + 1
-        C.posture()
-        local was = body.does
-        body.t = body.t + 1
-        if pad & L2 ~= 0 then body.does = "Hold" elseif was == "Hold" then body.does = "Gazing" end
-        if pad & R1 ~= 0 and body.wait == nil and was ~= "Step" then body.wait = 4 end                  -- the dodge starts a few frames after the button
-        if body.wait then body.wait = body.wait - 1 if body.wait == 0 then body.does, body.t, body.wait = "Step", 0, nil end end
-        if body.does == "Step" and body.t > 25 then body.does = "Gazing" end
-        if body.does ~= was or body.again and body.does == "Gazing" then ask() end
-        body.again = nil
-        C.hold = body.does == "Hold"
-        if (body.does == "Hold" or body.does == "Step") and (not body.name or body.used ~= group) then worst = tostring(body.name) end
-    end end
-    local function equip(w) gun.ty, hand = w, w choose() end
-    local function shows(x) return body.name ~= nil and body.name:find(x, 1, true) ~= nil end
-    st.set_IsForceDanger, st.set_IsForceCaution, st.jack = nil, nil, false life.now = 1200 gun.ty, gun.ok = 22, true ask()
-    run2(60) check(group == 22 and not body.sets and shows("TFF"), "nothing is touched with the other weapons")
-    equip(31) run2(3) check(shows("KFF_Gazing") and group == 0x11F, "Carlos carries a magnum with his arms down, and only the body: the fingers stay in its group")
-    local n, sets, p = asks, body.sets, picks run2(300) check(asks == n and body.sets == sets and picks == p, "and nothing is asked again on every frame")
-    pad = L2 run2(1) check(shows("Hold") and body.own == -1, "aiming brings back its own in the same frame") run2(40) pad = 0 run2(5) check(shows("KFF_Gazing") and not worst, "and lowering the weapon, the arms go down")
-    pad = R1 run2(2) pad = 0 run2(8) check(shows("OFF_Step") and not worst, "a dodge is the weapon's from its first frame") run2(60) check(shows("KFF_Gazing"), "and then the arms go down again")
-    C.loading, n = true, asks run2(30) check(asks == n and shows("KFF"), "reloading does not touch the body") C.loading = nil
-    st.jack, sets, C.hold = true, body.sets, true C.n = C.n + 1 C.posture() pad = R1 C.n = C.n + 1 C.posture() check(body.sets == sets, "nothing changes during a grab") st.jack, C.hold, pad = false, false, 0
-    life.now = 700 run2(2) check(body.used == 0x1000000 and group == 0x100011F, "hurt, the pace changes without changing weapon") life.now = 100 run2(2) check(body.used == 0x2000000, "and badly hurt too") life.now = 1200 run2(2) check(body.used == 0, "and healed it goes back")
-    C.down = true run2(3) check(body.own == -1, "on the floor nothing is lent") C.down = nil run2(40) check(shows("KFF"), "back on their feet, arms down")
-    equip(7) run2(2) check(shows("OFF_Gazing") and body.own == -1, "the pistol is carried as always") sets = body.sets run2(60) check(body.sets == sets, "and is left alone")
-    equip(31) run2(3) equip(22) run2(2) check(shows("TFF") and body.used == 22, "with the rifle, the rifle's")
-    st.bare = true equip(31) run2(20) check(shows("OFF_Gazing") and body.own == -1, "if there is no motion for empty hands, the weapon's comes back") run2(400) sets = body.sets run2(300)
-    check(shows("OFF_Gazing") and body.sets == sets, "and after three times it is carried as the game does") st.bare = nil
-    C.p2.id, st.who = 13, 2 equip(31) run2(60) check(shows("OFF_Gazing") and body.sets == sets, "Jill's is not touched") st.who, C.pad = nil, nil
-    C.p2.id = 12 run2(3) check(shows("KFF"), "a new Carlos starts afresh")
-    C.p2, st.comp = old2, nil
+    local function world()
+        local w = { hand = pose(3, 1.2, -2, spin(0.2, 1, 0.1, 70)), loaded = { [3] = true, [4] = true, [7] = true }, weapons = {}, asks = {}, feeds = {}, lines = {}, hooks = {}, kept = {}, layers = {} }
+        local function weapon(ty, at, hundred, one)
+            local g = { id = 900 + ty, ty = ty }
+            local joints = { _100 = hundred, _101 = one }
+            local t = thing(function() return on(w.hand, at) end, function(m, v)
+                if m == "get_LocalPosition" then return at.p elseif m == "get_LocalRotation" then return at.q elseif m == "get_ParentJoint" then return w.from or "r_weapon"
+                elseif m == "getJointByName" and joints[v] then return thing(function() return on(on(w.hand, at), joints[v]) end) end
+            end)
+            g.call = function(_, m, n) if m == "get_GameObject" then return { call = function() return t end } elseif m:find("executeReload") then w.feeds[#w.feeds + 1] = { ty, n, w.as } end end
+            g.at, g.hundred, g.one = at, hundred, one
+            w.weapons[ty] = g
+        end
+        weapon(7, pose(0.005, 0.005, 0.008, spin(1, 0.3, 0.2, 100)), pose(0.02, -0.05, 0.03, spin(0.1, 0.4, 1, 60)), pose(0.015, -0.045, 0.01, spin(0.1, 0.5, 1, 50)))
+        weapon(31, pose(0.01, -0.004, 0.02, spin(1, 0.5, -0.2, 80)), pose(0.02, -0.2, -0.05, spin(1, 0, 0, 170)), pose(0.018, -0.05, 0.012, spin(0.2, 0.5, 1, 55)))
+        weapon(11, pose(0, 0, 0, spin(0, 1, 0, 10)), pose(0.3, 0, 0, spin(1, 0, 0, 20)))
+        w.weapons[4], w.weapons[32] = setmetatable({ id = 904, ty = 4 }, { __index = w.weapons[7] }), setmetatable({ id = 932, ty = 32 }, { __index = w.weapons[31] })
+        local C, gun = { n = 0, real = true, layers = function() return "" end, R = {} }, {}
+        C.R.as = function(f) w.as = true f() w.as = nil end
+        w.C, w.gun = C, gun
+        local sdk = { hook = function(m, a, b) w.hooks[m] = { a, b } end, to_int64 = function(v) return v end, to_ptr = function(v) return v end, to_managed_object = function(v) return v end,
+            find_type_definition = function() return { get_method = function(_, m) return m end } end }
+        w.straight = 0.95
+        w.setup = function() assert(load(CARLOS, "carlos"))(C, gun, "offline.", { info = function(s) w.lines[#w.lines + 1] = s end }, sdk, { get_hook_storage = function() return w.kept end },
+            function(o, n) return o and n:find("DynamicMotion") and w.dm end, function(o) return o and o.id or 0 end, function(o) return o end, function(_, f, ...) return f(...) end, math.abs, math.min, math.max, math.sqrt, function() return w.straight end) end
+        w.dm = { call = function(_, m, g) if m == "hasMotionResource" then return w.loaded[g] == true end w.asks[#w.asks + 1] = g if w.arrives then w.loaded[g] = true end end }
+        for i = 0, 5 do
+            local l = { rate = 1, frame = 0, long = 40 }
+            l.call = function(_, m, v)
+                if m == "get_BlendRate" then return l.rate elseif m == "set_BlendRate" then l.rate = v elseif m == "get_Frame" then return l.frame elseif m == "get_EndFrame" then return l.long
+                elseif m == "get_HighestWeightMotionNode" then return l.name and { call = function() return l.name end } end
+            end
+            w.layers[i] = l
+        end
+        function w.person(i, kind)
+            local c = { id = 10 + i, kind = kind, ty = 0, group = 0, no = 0 }
+            c.eq = { call = function(_, m, g) if m == "getWeapon" then return not w.unarmed and w.weapons[g] or nil end return w.weapons[c.ty] end }
+            c.bank = { call = function(_, m)
+                if m ~= "updateTargetBankType()" then return c.group end
+                c.picks = (c.picks or 0) + 1
+                w.kept = {}
+                w.hooks.getTargetBankType[1]({ 0, 5, c.id })
+                c.group = w.hooks.getTargetBankType[2](0x1000000 | (c.ty == 31 and 0x100 or 0) | c.ty)
+            end }
+            c.call = function(_, m)
+                if m == "get_SurvivorType" then return c.kind elseif m == "get_EquipWeaponType" then return c.ty elseif m == "get_IsHold" then return c.hold == true elseif m == "get_IsReload" then return c.reload == true
+                elseif m == "get_IsJack" then return c.jack == true elseif m == "get_Equipment" then return c.eq elseif m == "get_TargetBankController" then return c.bank
+                elseif m == "get_Motion" then return { call = function(_, k, n) return k == "getLayerCount" and 6 or w.layers[n] end }
+                elseif m == "get_GameObject" then return { call = function() return thing(function() return w.hand end, function(_, n) return thing(function() return w.hand end) end) end } end
+            end
+            c.bits = { call = function(_, m, v) if m == "set_Inhibit" then c.no = v end return c.no end }
+            c.ord = { call = function(_, m) return m == "get_Condition" and c or c.bits end }
+            local mem = {}
+            c.arm = { mem = mem, on = 1, add_ref = function(s) return s end, read_byte = function(s) return s.on end, read_qword = function(_, a) assert(a == 0x58) return c.id end,
+                read_float = function(_, a) return mem[a] or 0 end, write_float = function(_, a, v) assert(a >= 0x90 and a < 0xD0) mem[a] = v end, get_field = function() return { read_float = function() return 1 end } end }
+            C["p" .. i] = c
+            return c
+        end
+        function w.equip(c, ty) c.ty = ty c.bank:call("updateTargetBankType()") end
+        function w.ask(c)                           -- what the game does for the left arm: its order, and then ours has a chance
+            local g = w.weapons[c.ty]
+            local r = rows(g and g.hundred and on(on(w.hand, g.at), g.hundred) or pose(0, 0, 0, vec(0, 0, 0, 1)))
+            for k = 0, 3 do for i = 0, 2 do c.arm.mem[0x90 + 16 * k + 4 * i] = r[3 * k + 1 + i] end end
+            w.hooks.applyMatrix[1]({ 0, c.arm })
+        end
+        function w.run(n, f) for _ = 1, n do C.n = C.n + 1 C.carlos() if f then f() end for i = 1, 2 do local c = C["p" .. i] if c then w.ask(c) end end end end
+        function w.off(c, a)                        -- how far the order is from a place, axes included
+            local r, d = rows(a), 0
+            for k = 0, 3 do for i = 0, 2 do d = math.max(d, math.abs((c.arm.mem[0x90 + 16 * k + 4 * i] or 0) - r[3 * k + 1 + i])) end end
+            return d
+        end
+        function w.said(x) for _, l in ipairs(w.lines) do if l:find(x, 1, true) then return true end end return false end
+        return w
+    end
+    local w = world() w.setup()
+    local C, p7, p31 = w.C, w.weapons[7], w.weapons[31]
+    local jill, carlos = w.person(1, 2), w.person(2, 0)
+    -- the motions and the left hand of a magnum
+    w.equip(jill, 31) w.equip(carlos, 7) carlos.hold, jill.hold = true, true w.run(10)
+    local mine, hers = on(on(w.hand, p7.at), p7.hundred), on(on(w.hand, p31.at), p31.hundred)
+    check(w.off(carlos, mine) < 1e-9 and carlos.group == 0x1000007, "with a pistol nothing is changed")
+    w.run(30) check(w.off(carlos, mine) < 1e-9 and w.said("left hand from r_weapon"), "and where his left hand goes is measured")
+    w.equip(carlos, 31) check(carlos.group == 0x1000007, "Carlos uses a magnum with the motions of his pistol, from the first frame, and the health stays") w.run(3)
+    check(w.off(carlos, mine) < 1e-6, "and his left hand goes where it goes with the pistol: " .. string.format("%.7f", w.off(carlos, mine)))
+    for i = 1, 5 do w.hand = pose(i, 1 + i / 10, -i, spin(i, 1, 2 - i, 40 * i)) w.run(1) check(w.off(carlos, on(on(w.hand, p7.at), p7.hundred)) < 1e-6, "however he moves, " .. i) end
+    hers = on(on(w.hand, p31.at), p31.hundred) check(w.off(jill, hers) < 1e-9 and jill.group == 0x100011F, "Jill's magnum is not touched")
+    carlos.arm.on = 0 w.run(1) check(w.off(carlos, hers) < 1e-9, "nor is an arm the game leaves free, as when reloading") carlos.arm.on = 1
+    w.equip(carlos, 32) w.run(2) check(carlos.group == 0x1000007 and w.off(carlos, on(on(w.hand, p7.at), p7.hundred)) < 1e-6, "the other magnum is the same")
+    local n = carlos.picks w.run(300) check(carlos.picks == n, "and nothing is asked again on every frame")
+    w.loaded[7] = nil w.run(6) check(carlos.group == 0x1000004, "if he gives that pistol away another one is used") w.loaded[4], w.loaded[3] = nil, nil w.run(6)
+    check(carlos.group == 0x1000020 and w.asks[1] == 7, "without any, the magnum's own motions while a pistol's are asked for") w.arrives = true w.run(70) check(carlos.group == 0x1000004, "and they are used when they arrive")
+    -- a magnum before any pistol
+    w = world() w.setup() C, p7, p31 = w.C, w.weapons[7], w.weapons[31] carlos = w.person(1, 0) carlos.hold = true w.equip(carlos, 31) w.run(3)
+    local bigger = on(back(p7.one), p7.hundred)
+    check(w.off(carlos, on(on(on(w.hand, p31.at), p31.one), bigger)) < 1e-6, "without having measured a pistol, Jill's place, moved by what separates hers from his") check(carlos.group == 0x1000007, "and it works for player 1 too")
+    w.equip(carlos, 7) w.run(30) w.equip(carlos, 31) w.run(3) check(w.off(carlos, on(on(w.hand, p7.at), p7.hundred)) < 1e-6, "once a pistol is measured, the exact one")
+    w = world() w.setup() C, p31 = w.C, w.weapons[31] carlos = w.person(2, 0) w.unarmed = true w.equip(carlos, 31) w.run(3) check(w.off(carlos, on(on(w.hand, p31.at), p31.one)) < 1e-6, "if he carries no pistol, just Jill's")
+    w = world() w.setup() C, p31 = w.C, w.weapons[31] p31.one = nil carlos = w.person(2, 0)
+    local lone = w.weapons[31].call p31.call = function(s, m, v) local r = lone(s, m, v) if m ~= "get_GameObject" then return r end return { call = function() local t = r:call() return setmetatable({ call = function(_, k, x) if k == "getJointByName" and x == "_101" then return nil end return t:call(k, x) end }, { __index = t }) end } end
+    w.equip(carlos, 31) w.run(40) check(w.off(carlos, on(on(w.hand, p31.at), p31.hundred)) < 1e-9, "and with nothing to go by, what the game says")
+    w = world() w.setup() C = w.C carlos = w.person(2, 0) w.weapons[7].hundred = pose(5, 5, 5, spin(1, 0, 0, 0)) carlos.hold = true w.equip(carlos, 7) w.run(40) check(w.said("could not be measured") and not w.said("left hand from"), "a place out of reach is not believed")
+    -- the bullets
+    w = world() w.setup() C = w.C carlos = w.person(2, 0) w.equip(carlos, 31) w.run(5)
+    local function load_it(to, mark)
+        carlos.reload, w.layers[3].name, w.layers[3].long = true, "pl0000_1200_HG_Hold_Reload", 100
+        for f = 1, to do w.layers[3].frame = f w.run(1, function() if f == mark then C.fed(w.weapons[31].id) end end) end
+        carlos.reload, w.layers[3].name = false, nil w.run(3)
+    end
+    load_it(100, 55) check(#w.feeds == 0, "if the motion puts the bullets in, nothing is added") load_it(100) check(#w.feeds == 1 and w.feeds[1][1] == 31 and w.feeds[1][2] == -1 and w.feeds[1][3], "if it ends without doing it, they go in then, as player 2")
+    load_it(30) check(#w.feeds == 1, "cut short, they do not") w.equip(carlos, 7) load_it(100) check(#w.feeds == 1, "and the other weapons are left alone")
+    -- the shotgun: the pretend game fires on every frame with R2 held, unless its own ban says no
+    w = world() w.setup() C = w.C carlos = w.person(2, 0) jill = w.person(1, 2) carlos.hold = true w.equip(carlos, 11) w.equip(jill, 11) w.run(40)
+    local shots, last, gaps, seen_by_pad = 0, nil, {}, 0
+    local function pull(c, banned)
+        return function()
+            c.no = 0
+            if banned ~= false then w.hooks.updatePrecedeOrder[1]({ 0, c.ord }) end
+            if c.no & 4 ~= 0 then return end
+            if C.paced(w.weapons[11].id) then return end
+            shots, w.layers[4].frame = shots + 1, 0
+            if last then gaps[#gaps + 1] = C.n - last end
+            last = C.n
+        end
+    end
+    w.gun.arm = {}
+    w.run(1, pull(carlos)) check(shots == 1 and C.waits(), "the shotgun fires at once") w.run(61, pull(carlos)) check(shots == 1, "and holding R2 brings nothing more for a second")
+    w.run(130, pull(carlos)) check(shots == 4 and gaps[1] == 62 and gaps[2] == 62 and gaps[3] == 62, "then one shell at a time, at Jill's pace: " .. table.concat(gaps, " "))
+    w.run(70) check(not C.waits(), "and R2 is free again") check(math.abs(w.layers[4].rate - 0.3) < 1e-6, "the motion of the shot is weakened while aiming")
+    carlos.hold = false w.run(1) check(w.layers[4].rate == 1, "and given back when lowering the weapon") carlos.hold = true w.run(1) carlos.jack = true w.run(1) check(w.layers[4].rate == 1, "or when grabbed") carlos.jack = nil w.run(1)
+    w.equip(carlos, 7) w.run(1) check(w.layers[4].rate == 1, "or when changing weapon") w.equip(carlos, 11) w.run(70)
+    w.layers[4].rate = 0 w.run(5) check(w.layers[4].rate == 0, "if the game turns that layer off it stays off") w.layers[4].rate = 0.8 w.run(5) check(math.abs(w.layers[4].rate - 0.24) < 1e-6, "and what it puts back is weakened again") w.layers[4].rate = 1 w.run(1)
+    w.straight, shots = 0.5, 0 w.run(80, pull(carlos)) check(math.abs(w.layers[4].rate - 0.15) < 1e-6, "if the barrel strays too far it is weakened more, never to nothing")
+    w.run(70) shots, gaps, last = 0, {}, nil w.run(30, pull(carlos, false)) check(shots == 2 and gaps[1] == 20, "and even if the game did not listen, not two shells together")
+    w.run(70) shots = 0 carlos.kind = 2 w.run(61) w.run(10, pull(carlos)) check(shots == 10, "with Jill's motions the game decides")
+    C.real = nil carlos.kind = 0 w.run(61) shots = 0 w.run(10, pull(carlos)) check(shots == 10, "and a companion has its own way")
+    C.p2 = nil w.run(1) check(not C.waits(), "when they leave nothing is left waiting")
 end
 do  -- the camera's jump and shake
     local C, gun, lines = {}, { cat = 3, ty = 31, shots = 1 }, {}

@@ -256,6 +256,7 @@ function __playable(C, H)
             sdk.hook(m, function(args) thread.get_hook_storage().mine = unit_mine(args) end, function(ret)
                 if not thread.get_hook_storage().mine then return ret end
                 local k, keep = q(R.unit + 0x70), C.bag and C.bag.open and WALK or BITS      -- with the inventory open they can only walk
+                if C.waits and C.waits() then keep = keep & ~256 end                         -- between two shells R2 counts for nothing
                 if k ~= 0 then for i = 0x10, 0x20, 8 do X.set(k + i, "q", q(k + i) & keep) end end
                 R.read = (R.read or 0) + 1
                 return ret

@@ -1,6 +1,6 @@
 -- The session of player 2: how it comes in and goes out, what stays in the saved games, the options and their menu.
 -- coop.lua hands over what this needs in __session.start(C, H). Before that, only the texts and the options are used.
-local S = { VERSION = "0.1.0 alpha", BUILD = 38 }
+local S = { VERSION = "0.1.0 alpha", BUILD = 39 }
 __session = S
 local N = "offline."
 local floor, max, min = math.floor, math.max, math.min
