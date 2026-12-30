@@ -51,6 +51,7 @@ Los pasos 2 a 4 se repiten cada vez que abrís el juego. El trazado de rayos se 
 | Volver al lado del jugador 1 | **L1 + flecha abajo** |
 | Soltarse de un agarre | Tocar **X** varias veces |
 | Abrir una puerta | Caminar contra ella |
+| Pasar por una persiana a medio abrir o un hueco angosto | **X** al lado |
 
 Para levantar al jugador 2, el jugador 1 se queda al lado unos segundos.
 

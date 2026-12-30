@@ -24,10 +24,9 @@ function __jugador(C, H)
         local r = { is = s(N .. "InputSystem"), sm = s(N .. "SurvivorManager"), pm = s(N .. "PlayerManager"), cs = s(N .. "camera.CameraSystem"),
             im = s(N .. "gamemastering.InventoryManager"), em = s(N .. "EquipmentManager"), at = s("hikako.AdaptiveTriggerManager") }
         for _, k in ipairs({ "is", "sm", "pm", "cs", "im", "em" }) do if r[k] == 0 then return nil, "falta " .. k end end
-        r.units, r.mcc, r.far = q(q(r.is + 0xB0) + 0x10), q(r.cs + 0xF0), q(r.cs + 0xB8)
-        r.st = r.mcc ~= 0 and q(r.mcc + 0x58) or 0
-        if r.units == 0 or r.st == 0 then return nil, "falta la camara o el control" end
-        r.key = table.concat({ r.is, r.sm, r.pm, r.cs, r.im, r.em, r.at, r.units, r.mcc, r.far, r.st }, " ")
+        r.units, r.mcc = q(q(r.is + 0xB0) + 0x10), q(r.cs + 0xF0)
+        if r.units == 0 or r.mcc == 0 then return nil, "falta la camara o el control" end
+        r.key = table.concat({ r.is, r.sm, r.pm, r.cs, r.im, r.em, r.at, r.units, r.mcc }, " ")
         return r
     end
     local function give(at, o)                      -- anota un objeto como lo haria el juego, que al pisarlo suelta uno
@@ -44,29 +43,47 @@ function __jugador(C, H)
         n:call(".ctor()")
         return n
     end
+    local function make(n)                          -- una pieza propia, del tipo que usa el juego
+        local o = sdk.create_instance(N .. n)
+        if not o then return end
+        o = o:add_ref()
+        o:call(".ctor()")
+        return o
+    end
+    local function lend(at, o)                      -- el jugador 2 ve su pieza; si no tiene, la del juego con una anotacion mas
+        if o then return give(at, o) end
+        local a = q(at)
+        if a ~= 0 then sdk.to_managed_object(a):add_ref() end
+    end
+    -- La ficha de la camara (CameraStatus) la crea de nuevo el juego en cada cuadro y suelta la anterior. Por eso aca nunca se
+    -- cambia lo de adentro de una pieza de esas: se cambia a que pieza se apunta, y la del jugador 2 es propia y no se va nunca.
     local function build(r)                         -- arma las zonas; si el juego mueve algo de lugar se arman de nuevo
         X.clear(false)
         Z = { r = r }
         Z.kind, Z.unit, Z.player, Z.pm = X.range(r.is + 0xD0, 8), X.range(r.units + 0x28, 8), X.range(r.sm + 0x50, 8), X.range(r.pm + 0x50, 0x30)
-        Z.head, Z.mcc, Z.st = X.range(r.cs + 0xE8, 8), X.range(r.mcc + 0x60, 0x58), X.range(r.st + 0x10, 0x198)
+        Z.head, Z.mcc, Z.st, Z.far = X.range(r.cs + 0xE8, 8), X.range(r.mcc + 0x60, 0x58), X.range(r.mcc + 0x58, 8), X.range(r.cs + 0xB8, 8)
         Z.im, Z.em = X.range(r.im + 0x50, 0x10), X.range(r.em + 0x60, 8)
-        Z.far = r.far ~= 0 and X.range(r.far + 0x10, 8) or nil
         Z.at = r.at ~= 0 and X.range(r.at + 0x50, 8) or nil
         if not R.mine then
             local pm = single("PlayerManager")
             R.mine = { players = like(pm:get_field("PlayerList")), used = like(pm:call("get_UseWeapons")), bags = like(single("gamemastering.InventoryManager"):call("get_Inventories")),
-                arms = like(single("EquipmentManager"):call("get_Equipments")) }
-            told(string.format("listas propias: jugadores %s, usadas %s, inventarios %s, equipos %s", tostring(R.mine.players ~= nil), tostring(R.mine.used ~= nil), tostring(R.mine.bags ~= nil), tostring(R.mine.arms ~= nil)))
+                arms = like(single("EquipmentManager"):call("get_Equipments")), status = make("camera.CameraStatus"), far = make("DampingFloat") }
+            told(string.format("listas propias: jugadores %s, usadas %s, inventarios %s, equipos %s; camara propia %s, distancia propia %s", tostring(R.mine.players ~= nil), tostring(R.mine.used ~= nil), tostring(R.mine.bags ~= nil), tostring(R.mine.arms ~= nil),
+                tostring(R.mine.status ~= nil), tostring(R.mine.far ~= nil)))
         end
         local m = R.mine
-        if m.players then give(Z.pm, m.players) end
+        lend(Z.pm, m.players)
         X.set(Z.pm + 0x8, "q", 0, 0, 0)             -- su centro del cuerpo, y las cuentas de la partida
-        if m.used then give(Z.pm + 0x20, m.used) end
+        lend(Z.pm + 0x20, m.used)
         X.set(Z.pm + 0x28, "q", 0)                  -- nada de lo suyo va a la partida guardada del jugador 1
         X.set(Z.im, "q", 0)
-        if m.bags then give(Z.im + 0x8, m.bags) end
-        if m.arms then give(Z.em, m.arms) end
+        lend(Z.im + 0x8, m.bags)
+        lend(Z.em, m.arms)
         X.set(Z.player, "q", 0)
+        lend(Z.head)
+        lend(Z.st, m.status)
+        lend(Z.far, m.far)
+        if Z.at then lend(Z.at) end
         told("zonas armadas: " .. tostring(select(4, X.stats())))
     end
     local function unit(k) return single("InputSystem"):call("getInputUnit", k) end
@@ -85,42 +102,49 @@ function __jugador(C, H)
     end
     local function view()                           -- la camara del jugador 2, escrita como la del juego
         local v, r, f = C.view2, Z.r, X.set
-        if not v or not r then return end
-        X.fresh(Z.mcc) X.fresh(Z.st)
+        local mine, real = R.mine and R.mine.status, r and q(r.mcc + 0x58) or 0     -- la del juego cambia siempre: se busca cada vez
+        if not v or not mine or real == 0 then return end
+        local st = addr(mine) + 0x10
+        X.fresh(Z.mcc)
         local k = C.sign or -1
         local a, b = math.atan(v.fx * k, v.fz * k), -math.asin(max(-1, min(1, v.fy * k)))
         local ca, sa, cb, sb = cos(a), sin(a), cos(b), sin(b)
         local ha, hb = a / 2, b / 2
         local qx, qy, qz, qw = cos(ha) * sin(hb), sin(ha) * cos(hb), -sin(ha) * sin(hb), cos(ha) * cos(hb)
         local x1, x2, x3, y1, y2, y3, z1, z2, z3 = ca, 0.0, -sa, sa * sb, cb, ca * sb, sa * cb, -sb, ca * cb
-        local fov1 = X.get(r.st + 0x60, "f")
+        local fov1 = X.get(real + 0x60, "f")
         local fov = C.fov2 or fov1
         f(Z.mcc, "f", v.x, v.y, v.z) f(Z.mcc + 0x10, "f", qx, qy, qz, qw)
         f(Z.mcc + 0x20, "f", v.x, v.y, v.z) f(Z.mcc + 0x30, "f", v.x, v.y, v.z)
         f(Z.mcc + 0x40, "f", qx, qy, qz, qw) f(Z.mcc + 0x54, "f", fov)
-        f(Z.st, "f", v.x, v.y, v.z) f(Z.st + 0x10, "f", qx, qy, qz, qw)
-        f(Z.st + 0x20, "f", 0, 0, 0) f(Z.st + 0x30, "f", 0, 0, 0, 1)
-        f(Z.st + 0x40, "f", b, a, 0) f(Z.st + 0x50, "f", fov, fov)
-        f(Z.st + 0x60, "f", x1, x2, x3) f(Z.st + 0x70, "f", y1, y2, y3) f(Z.st + 0x80, "f", z1, z2, z3)
-        f(Z.st + 0x90, "f", x1, x2, x3, 0, y1, y2, y3, 0, z1, z2, z3, 0, v.x, v.y, v.z, 1)
+        f(st, "f", v.x, v.y, v.z) f(st + 0x10, "f", qx, qy, qz, qw)
+        f(st + 0x20, "f", 0, 0, 0) f(st + 0x30, "f", 0, 0, 0, 1)
+        f(st + 0x40, "f", b, a, 0) f(st + 0x50, "f", fov, fov, X.get(real + 0x68, "f"), X.get(real + 0x6C, "f"))
+        f(st + 0x190, "f", X.get(real + 0x1A0, "f"))
+        f(st + 0x60, "f", x1, x2, x3) f(st + 0x70, "f", y1, y2, y3) f(st + 0x80, "f", z1, z2, z3)
+        f(st + 0x90, "f", x1, x2, x3, 0, y1, y2, y3, 0, z1, z2, z3, 0, v.x, v.y, v.z, 1)
         local V = { x1, y1, z1, 0, x2, y2, z2, 0, x3, y3, z3, 0, -(v.x * x1 + v.y * x2 + v.z * x3), -(v.x * y1 + v.y * y2 + v.z * y3), -(v.x * z1 + v.y * z2 + v.z * z3), 1 }
-        f(Z.st + 0xD0, "f", table.unpack(V))
+        f(st + 0xD0, "f", table.unpack(V))
         local P, W = {}, {}
-        for i = 0, 15 do P[i + 1] = X.get(r.st + 0x120 + 4 * i, "f") end
+        for i = 0, 15 do P[i + 1] = X.get(real + 0x120 + 4 * i, "f") end
         local z = math.tan(fov1 * pi / 360) / math.tan(fov * pi / 360)
         P[1], P[6] = P[1] * z, P[6] * z
-        f(Z.st + 0x110, "f", table.unpack(P))
+        f(st + 0x110, "f", table.unpack(P))
         for i = 0, 3 do for j = 0, 3 do
             local w = 0
             for n = 0, 3 do w = w + V[i * 4 + n + 1] * P[n * 4 + j + 1] end
             W[i * 4 + j + 1] = w
         end end
-        f(Z.st + 0x150, "f", table.unpack(W))
-        if Z.far then f(Z.far, "f", H.free_part(v.x, v.y, v.z, v.fx * 25, v.fy * 25, v.fz * 25) * 25) end
+        f(st + 0x150, "f", table.unpack(W))
+        if R.mine.far then
+            local d, at = H.free_part(v.x, v.y, v.z, v.fx * 25, v.fy * 25, v.fz * 25) * 25, addr(R.mine.far)
+            f(at + 0x10, "f", d, d) f(at + 0x34, "f", d)
+        end
     end
     local function same_view()                      -- para el informe: las mismas cuentas, hechas para la camara del jugador 1
-        local r = Z.r
-        local function g(at, n) local o = {} for i = 1, n do o[i] = X.get(r.st + at + 4 * (i - 1), "f") end return o end
+        local st = q(Z.r.mcc + 0x58)
+        if st == 0 then return end
+        local function g(at, n) local o = {} for i = 1, n do o[i] = X.get(st + at + 4 * (i - 1), "f") end return o end
         local e, z, w, rot, pos = g(0x50, 3), g(0x90, 3), g(0xA0, 16), g(0x20, 4), g(0x10, 3)
         local a, b = math.atan(z[1], z[3]), -math.asin(max(-1, min(1, z[2])))
         local V, P, W, worst = g(0xE0, 16), g(0x120, 16), g(0x160, 16), 0
@@ -130,7 +154,7 @@ function __jugador(C, H)
             worst = max(worst, abs(v - W[i * 4 + j + 1]) / (1 + abs(v)))
         end end
         told(string.format("camara 1: giro %.3f y calculado %.3f, altura %.3f y calculada %.3f, fila Z %.2f/%.2f, lugar %.2f/%.2f, cuaternion %.3f/%.3f, vista por proyeccion difiere %.4f, fov %.1f y base %.1f", e[2], a, e[1], b, w[9], z[1], w[13], pos[1],
-            rot[2], sin(a / 2) * cos(b / 2), worst, X.get(r.st + 0x60, "f"), X.get(r.st + 0x64, "f")))
+            rot[2], sin(a / 2) * cos(b / 2), worst, X.get(st + 0x60, "f"), X.get(st + 0x64, "f")))
     end
     local function own()                            -- cada cuadro: de quien es cada cosa
         local r = Z.r
@@ -142,6 +166,13 @@ function __jugador(C, H)
         if R.head then give(Z.head, R.head) end
         if R.centre then give(Z.pm + 0x8, R.centre) end
         if Z.at and C.pad then give(Z.at, C.pad) end
+        local m = R.mine                            -- si algo suyo creo otra ficha de camara, vuelve a la propia
+        if m.status and q(Z.st) ~= addr(m.status) then
+            give(Z.st, m.status)
+            R.taken = (R.taken or 0) + 1
+            if R.taken <= 3 then told("el juego le cambio la ficha de camara al jugador 2: vuelve a la suya") end
+        end
+        if m.far then give(Z.far, m.far) end
         view()
     end
 

@@ -43,8 +43,8 @@ test-hook3: re3hook_pc
 	python3 tests/test_hook3.py
 RL3 := payload/lua3.c payload/blob3.S ingame/bridge.S
 RD3 := build/ingame.so ingame/coop3.lua ingame/antes3.lua ingame/dibujo.lua ingame/piezas.lua ingame/jugador.lua $(wildcard payload/*.h ingame/*.h)
-re3coop_pc: $(RL3) tests/sim_lua3.c host/image.c $(RD3)
-	$(CC) $(CFLAGS) -DWAIT_S=$(ESPERA) -DDETACH=1 -DSIN_CAJA_NEGRA -Ihost -Iingame -o $@ $(RL3) tests/sim_lua3.c host/image.c -lpthread -lm -ldl
+re3coop_pc: $(RL3) tests/sim_lua3.c host/image.c core/tdb.c $(RD3)
+	$(CC) $(CFLAGS) -DWAIT_S=$(ESPERA) -DDETACH=1 -DSIN_CAJA_NEGRA -Ihost -Iingame -o $@ $(RL3) tests/sim_lua3.c host/image.c core/tdb.c -lpthread -lm -ldl
 re3coop.elf: $(RL3) payload/plat_ps5.c $(RD3)
 	$(PS5_PAYLOAD_SDK)/bin/prospero-clang -std=gnu11 -O2 -Wall -Wextra -DDIR_CONSOLA='"/data/re3core"' -Icore -Ipayload -Iingame -o $@ $(RL3) payload/plat_ps5.c
 	@llvm-objdump-18 -d $@ --no-show-raw-insn | grep -q '0x14230000' || { echo "ERROR: SDK sin soporte para 14.23"; rm -f $@; exit 1; }

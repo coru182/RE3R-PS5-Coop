@@ -2,9 +2,20 @@
 
 Numbers match the build `re3coop.elf` shows when it starts. There are no releases yet.
 
-## 34
+## 35
 
 Not yet confirmed on console.
+
+- The playable character no longer crashes the game when it takes player 2's place. The game creates its camera record again on every frame and frees the old one, and the mod was writing player 2's camera into it. Player 2 now has a record of its own, and only the pointer is exchanged.
+- Half-open shutters are crossed only with the X icon, from either side, whether or not player 1 has been through. Pushing against them does nothing. The mod asks for the game's animation, and if the game refuses it player 2 walks to the other side instead of jumping there.
+- Magnums are carried like player 2's pistol while not aiming. 34 already meant to do this, but the game picks a character's movement set only when something changes, such as the weapon in hand, and the change came too late.
+- Player 2's walk follows health as soon as it changes. It used to wait for the next weapon change.
+- The report says how the game crosses each kind of passage with player 1, how player 1 carries each weapon, and the recoil of every weapon instead of only the first one used.
+- Both players still get plenty of ammo, for testing.
+
+## 34
+
+On console the playable character loaded, got dressed and took player 2's place, and then the game crashed. Half-open shutters could be crossed again, but player 2 jumped to the other side on getting close, without an animation and only with player 1 already inside. The magnum was still held wrong. Recoil and vibration are not yet confirmed.
 
 - Experimental: player 2 can be one of the game's playable characters instead of a companion, with all of its own movements: dodge, quick turn, strafing, reloads and recoil. **L3 + R3** held for two seconds on the second controller switches between both. The companion is still the one that appears first.
 - Half-open shutters can be crossed again. The X icon appears next to them, and pressing it or pushing against them starts the game's animation. If the game refuses it, player 2 is taken to the other side. Shutters player 1 has used are remembered.
@@ -13,7 +24,7 @@ Not yet confirmed on console.
 - The dodge and strafing orders added in 33 are gone from the companion. It does not have the code that runs them, so they only made it jerk.
 - Player 2's controller no longer vibrates with player 1's shots and reloads. Both controllers were listening to the same vibration channel.
 - Magnum 31 is carried like player 2's own pistol while not aiming.
-- Only in this build: both players get plenty of ammo, for testing. Player 2's real count is kept apart and is the one saved.
+- Both players get plenty of ammo, for testing. Player 2's real count is kept apart and is the one saved.
 
 ## 33
 

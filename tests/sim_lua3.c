@@ -13,6 +13,7 @@
 #include <ucontext.h>
 #include "image.h"
 #include "juego3.h"
+#include "tdb.h"
 static uint8_t *g;
 static const char *mode = "ok";
 static volatile unsigned long calls, bad, blows;
@@ -182,6 +183,19 @@ static void redirect(uint8_t *mt) {
     for (uint32_t i = 0; i < N_TYPES; i++) { all[i] = obj(T_RT, 0x100); w64(all[i] + 0xF0, i); }
     w64(A(g) + 0x95b4ad8, A(all));
 }
+/* Los campos de cada clase empiezan donde termina su parte del motor; el juego lo deja escrito atras de la tabla de metodos. */
+static void bases(void) {
+    static Tdb t; const char *e = tdb_open(&t, g + TDB_AT, TDB_END - TDB_AT);
+    if (e) { printf("bases: %s\n", e); _exit(97); }
+    uint64_t *v = calloc(N_TYPES * 2ull, 8);
+    for (uint32_t i = 1; i < N_TYPES; i++) {
+        uint32_t b = 0x10;
+        for (uint32_t p = i; p; p = tdb_type_parent(&t, p)) if (!strncmp(t.full[p], "via.", 4)) { b = (tdb_type_size(&t, p) + 15) & ~15u; break; }
+        v[2 * i] = b; v[2 * i + 1] = A(types_at) + i * 0x50ull;
+        w64(A(types_at) + i * 0x50ull + 0x48, A(v + 2 * i + 1));
+    }
+    tdb_close(&t);
+}
 static void load_live(const char *p) {
     VivaHeader h; FILE *f = fopen(p, "rb");
     if (!f || fread(&h, sizeof h, 1, f) != 1) { puts("no pude abrir VIVA"); _exit(97); }
@@ -193,6 +207,7 @@ static void load_live(const char *p) {
     for (uint32_t i = 0; i < N_METH; i++) { uint64_t v; memcpy(&v, t + mo + i * 16ull + 8, 8); if (v) { v += A(g) - h.mapbase; memcpy(t + mo + i * 16ull + 8, &v, 8); } }
     for (uint32_t i = 0; i < N_TYPES; i++) memset(t + to + i * 0x50ull + 0x48, 0, 8);
     objects();
+    bases();
     redirect(t + mo);
 }
 static void *loop(void *x) {
