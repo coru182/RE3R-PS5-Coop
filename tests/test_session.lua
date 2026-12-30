@@ -131,7 +131,8 @@ local function frames(n, playing)                       -- n frames; the game ma
 end
 local TOUCH, OPTIONS, L3R3, CROSS, CIRCLE, UP, DOWN, LEFT, RIGHT, L1, R1 = 0x10000, 0x8000, 4096 | 8192, 32, 128, 1, 2, 4, 8, 256, 1024
 local function press(p, b, n) p.b = b frames(n or 3) p.b = 0 frames(3) end
-local function both() C.pad.b = TOUCH frames(5) C.pad.b = TOUCH | OPTIONS frames(5) C.pad.b = 0 frames(1) end
+local function tap() C.pad.b = TOUCH frames(5) C.pad.b = TOUCH | OPTIONS frames(5) C.pad.b = 0 frames(1) end
+local function both() while C.n < (C.session.calm or 0) do frames(1) end tap() end      -- once the last time is over
 local function rang(...) local want, got = table.concat({ ... }, " "), table.concat(W.rung, " ") W.rung = {} return want == got, got end
 local function clean(what) for _, l in ipairs(lines) do if l:find("ERROR", 1, true) then return check(what .. ": no errors", false, l) end end check(what .. ": no errors", #missing == 0, table.concat(missing, " ")) end
 
@@ -169,6 +170,7 @@ frames(4)
 check("also the next one", W.ignore == true)
 
 ---------------------------------------------------------------- out
+frames(120)
 C.pad.b = TOUCH | OPTIONS frames(3)
 local gone = C.p2 or W.npc
 check("the same buttons: out", C.leaving == true or C.session.stage ~= "in")
@@ -204,7 +206,7 @@ frames(20)
 check("right after it", C.p2 == nil and not C.joined)
 world() frames(100) both() frames(60)
 C.menu = true
-C.toggle() frames(2000)
+C.toggle(true) frames(2000)
 check("nor behind the inventory of player 1, however long", C.p2 ~= nil)
 C.menu = nil
 frames(20)
@@ -215,9 +217,11 @@ both() frames(1200)
 check("a grab that never ends does not keep it for ever", C.p2 == nil and not C.joined)
 world() frames(100) both() frames(5)
 check("(it is still being created)", W.coming == true and C.p2 == nil)
-frames(45) world() frames(100) W.empty = true both() W.coming = true frames(60)
+frames(45) world() frames(100) W.empty = true both() W.coming = true frames(200)
 both() frames(60)
-check("while the character is being created it waits", C.leaving == true)
+check("while the character is being created pressing again does nothing", C.leaving == nil and C.joined)
+frames(700) both() frames(60)
+check("unless it takes far too long; and then it waits for it", C.leaving == true)
 W.coming, W.empty = false, nil
 person(0, true) C.made = W.npc
 frames(30)
@@ -268,6 +272,35 @@ world({ npc = 7, file = { old_saves = true } })
 frames(100)
 check("nor another character", W.npc ~= nil and #W.outs == 0)
 
+---------------------------------------------------------------- which character it is
+world() frames(100)
+C.R = { asked = 0, anew = function() C.R.asked = C.R.asked + 1 end }
+both() frames(60)
+check("player 2 is the playable character", C.who == "playable" and C.R.asked == 1)
+C.who = "companion"                                     -- (playable.lua, when it fails twice)
+both() frames(150)
+both() frames(60)
+check("one that failed is tried again the next time", C.joined and C.who == "playable" and C.R.asked == 2)
+world({ file = { companion = true } }) frames(100)
+C.R = { anew = function() end }
+both() frames(60)
+check("with the word in the file, a companion", C.who == "companion")
+S.set.endless = 1 S.save()
+check("and the word stays in the file", files["coop_settings.json"].companion == true)
+clean("which character")
+
+---------------------------------------------------------------- pressing without waiting
+world() frames(100)
+local ins, outs = 0, 0
+local function count() ins, outs = 0, 0 for _, l in ipairs(lines) do if l:find("player 2 joins", 1, true) then ins = ins + 1 elseif l:find("player 2 leaves", 1, true) then outs = outs + 1 end end return ins * 10 + outs end
+for _ = 1, 10 do tap() end                              -- ten times in two seconds
+check("many presses in a row while it loads are only one", count() == 10 and C.p2 ~= nil and C.joined, count())
+frames(200) tap() tap() tap() tap()
+check("the same when leaving", count() == 11 and C.joined == false and C.session.stage == "out", count())
+for _ = 1, 60 do tap() end frames(200)
+check("and pressing for ever never breaks it", (C.session.stage == "in") == (C.p2 ~= nil) and C.leaving == nil and count() // 10 - count() % 10 == (C.joined and 1 or 0), count())
+clean("pressing without waiting")
+
 ---------------------------------------------------------------- nobody to play with
 world() frames(100) W.empty = true both() frames(5)
 C.nobody() C.nobody() frames(2)
@@ -310,17 +343,13 @@ check("player 1 keeps playing", W.mask.f.Bits == 0)
 check("on Play", shows("Player 2 leaves") ~= nil and shows("Resume") ~= nil)
 press(C.pad, R1)
 check("L1 and R1 change the page", shows("Infinite ammo") ~= nil)
-press(C.pad, DOWN) press(C.pad, RIGHT)
+press(C.pad, RIGHT)
 check("an option changes", S.set.endless == 1)
 check("and is saved", files["coop_settings.json"].endless == 1)
 local w = files.writes
 frames(300)
 check("only when something changes", files.writes == w)
-press(C.pad, UP) press(C.pad, RIGHT)
-check("the playable character is chosen here", C.who == "playable")
-check("and never remembered", files["coop_settings.json"].who == nil and files["coop_settings.json"].character == nil)
-press(C.pad, LEFT)
-check("and back", C.who == "companion")
+check("there is only one kind of character: nothing to choose", shows("Character") == nil and shows("Companion") == nil)
 press(C.pad, R1) press(C.pad, RIGHT, 40)
 check("held, a number keeps going", S.set.camera > 110, S.set.camera)
 press(C.pad, UP)

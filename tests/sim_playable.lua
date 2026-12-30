@@ -1,4 +1,5 @@
--- For the simulator (tests/test_coop.py): asks for the playable character, uses it for a while and goes back to the companion.
+-- For the simulator (tests/test_coop.py): player 2 joins, which brings the playable character straight away, uses it for a while,
+-- leaves, comes back and presses the buttons many times in a row.
 -- The pretend game lacks the parts that are read straight from memory, so they are made here.
 local n, stage, held = 0, 0, {}
 local function new(t) local o = sdk.create_instance(t or "System.Object"):add_ref() held[#held + 1] = o return o:get_address() end
@@ -29,19 +30,29 @@ local function memory()
     X.set(cs + 0xF0, "q", mcc) X.set(cs + 0xB8, "q", far)
     renew()
 end
+local seen, asks = {}, 0
 re.on_frame(function()
     local C = __coop
     local R = C and C.R
-    if not R or not C.p2 then return end
-    n = n + 1
-    if mcc and stage < 4 then renew() end
-    if stage == 0 and n > 120 then
+    if not R or not C.p1 then return end
+    if stage == 0 then                              -- before player 2 joins, which in this case happens by itself
         memory()
-        local list = s("offline.SurvivorManager"):call("get_PrefabInfoList")
-        R.list = { { info = list:call("get_Item", 0), ty = 0, path = "sim", how = "pretend" } }
-        C.who, stage = "playable", 1
-        say("asking for the playable")
-    elseif stage == 1 and C.real then stage, n = 2, 0
+        local anew = R.anew
+        R.anew = function()                         -- the list of characters of the pretend game only has companions
+            anew()
+            asks = asks + 1
+            R.list = { { info = s("offline.SurvivorManager"):call("get_PrefabInfoList"):call("get_Item", 0), ty = 0, path = "sim", how = "pretend" } }
+        end
+        stage = 1
+        return say("ready for the playable")
+    end
+    renew()
+    n = n + 1
+    if C.p2 then seen[C.p2:get_type_definition():get_full_name()] = true end
+    if C.real then C.type2 = 13 end                 -- everybody is the same character in the pretend game, and player 2 may not be the same as player 1
+    if stage == 1 and C.real then
+        say(string.format("the first character is the playable one: camera behind them until the screen splits %s", tostring(R.first ~= nil and not C.view2)))
+        stage, n = 2, 0
     elseif stage == 2 and n == 60 then
         local before = R.muted or 0
         R.as(function() s("offline.camera.CameraSystem"):call("exitAllCameraShake") end)
@@ -49,9 +60,9 @@ re.on_frame(function()
         say("requests stopped inside: " .. (R.muted or 0) - before)
         local e, _, own, zones, inside = __ctx.stats()
         say(string.format("objects %d, ranges %d, inside %s, playable character %s", own, zones, tostring(inside), tostring(C.p2:get_type_definition():get_full_name())))
-        local mine, theirs, seen = R.mine.status:get_address(), __ctx.get(mcc + 0x58, "q"), nil
-        R.as(function() seen = __ctx.get(mcc + 0x58, "q") end)
-        say(string.format("camera record: inside their own %s, outside the game's %s, far %.0f", tostring(seen == mine), tostring(__ctx.get(mcc + 0x58, "q") == theirs and theirs ~= mine), __ctx.get(mine + 0x6C, "f")))
+        local mine, theirs, now = R.mine.status:get_address(), __ctx.get(mcc + 0x58, "q"), nil
+        R.as(function() now = __ctx.get(mcc + 0x58, "q") end)
+        say(string.format("camera record: inside their own %s, outside the game's %s, far %.0f", tostring(now == mine), tostring(__ctx.get(mcc + 0x58, "q") == theirs and theirs ~= mine), __ctx.get(mine + 0x6C, "f")))
         -- something the game creates in the place of an old record while player 2 runs has to stay intact
         local broken, NEW = 0, 0x1122334455667788
         R.as(function() for _, o in ipairs(old) do for i = 0x10, 0x1A8, 8 do __ctx.set(o + i, "q", NEW) end end end)
@@ -61,11 +72,23 @@ re.on_frame(function()
         R.lend(C.p1:call("get_GameObject")) R.lend()
     elseif stage == 2 and n == 240 then
         say("pad reads " .. tostring((R.read or 0) > 100) .. ", by hand " .. tostring(R.by_hand))
-        C.who, stage = "companion", 3
-    elseif stage == 3 and not R.stage and not C.real and n > 300 then
+        C.toggle()
+        stage = 3
+    elseif stage == 3 and C.session.stage == "out" then
         local _, _, own, zones = __ctx.stats()
-        say(string.format("the companion is back: %s, objects %d, ranges %d", tostring(C.p2:get_type_definition():get_full_name()), own, zones))
-        say("old camera records written to: " .. touched)
-        stage = 4
+        say(string.format("out: playable %s, objects %d, ranges %d", tostring(C.real), own, zones))
+        stage, n = 4, 0
+    elseif stage == 4 then                          -- whoever presses many times in a row
+        if n % 7 == 0 and n < 400 then C.toggle() end
+        if n == 700 then
+            local _, _, own, zones = __ctx.stats()
+            local one = C.real == true and C.p2 ~= nil and C.session.stage == "in" or not C.real and not C.p2 and C.session.stage == "out"
+            say(string.format("after pressing many times: all or nothing %s, asked %d times", tostring(one and (C.real and zones == 11 or not C.real and own + zones == 0)), asks))
+            local kinds = {}
+            for k in pairs(seen) do kinds[#kinds + 1] = k end
+            say("characters player 2 had: " .. table.concat(kinds, " "))
+            say("old camera records written to: " .. touched)
+            stage = 5
+        end
     end
 end)

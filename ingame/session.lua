@@ -1,6 +1,6 @@
 -- The session of player 2: how it comes in and goes out, what stays in the saved games, the options and their menu.
 -- coop.lua hands over what this needs in __session.start(C, H). Before that, only the texts and the options are used.
-local S = { VERSION = "0.1.0 alpha", BUILD = 36 }
+local S = { VERSION = "0.1.0 alpha", BUILD = 37 }
 __session = S
 local N = "offline."
 local floor, max, min = math.floor, math.max, math.min
@@ -31,6 +31,7 @@ function S.save()                               -- the program outside the game 
     local o = { version = 1 }
     for k in pairs(USUAL) do o[k] = set[k] end
     if set.old_saves then o.old_saves = true end
+    if set.companion then o.companion = true end
     local s = json.dump_string(o)
     if s ~= kept and json.dump_file(FILE, o) ~= false then kept = s end
 end
@@ -47,6 +48,7 @@ local function load_set()
         if type(x) == type(v) then set[k] = l and floor(max(l[1], min(l[2], x))) or x end
     end
     set.old_saves = o.old_saves == true or nil
+    set.companion = o.companion == true or nil      -- not in the menu: player 2 as a companion, if the playable character gives trouble
 end
 do
     local ok, e = pcall(load_set)
@@ -96,9 +98,9 @@ function S.start(C, H)
     local TOUCH, OPTIONS = 0x10000 | 0x4000, 0x8000 -- the touchpad arrives as the middle button and as the one on the left
     local JILL, CARLOS = 2, 0                       -- SurvivorDefine.SurvivorType
     local LEVEL = 4                                 -- SurvivorAssignManager.CastingReason: what a saved game asks for
-    local PLAIN = 900                               -- frames: how long a step may take before going on without it
+    local PLAIN, CALM = 900, 120                    -- frames: how long a step may take before going on without it, and between two presses that count
     local s = { stage = "out", t = 0, logs = 0, arms = {} }
-    C.session, C.set, C.who = s, set, "companion"
+    C.session, C.set, C.who = s, set, set.companion and "companion" or "playable"
     local board                                     -- the menu
     local function told(x) if s.logs < 200 then s.logs = s.logs + 1 log.info("[session] " .. x) end end
     local function go_to(stage) s.stage, s.t = stage, C.n end
@@ -191,6 +193,8 @@ function S.start(C, H)
     ------------------------------------------------ coming in and going out
     local function join()
         if not C.pad then return say("The second controller is missing. Turn it on and sign in with another user.", "Falta el segundo control. Prendelo e iniciá sesión con otro usuario.", 6) end
+        C.who = (set.companion or not C.R) and "companion" or "playable"
+        if C.R then C.R.anew() end
         C.joined, s.none, s.greeted, s.dark = true, nil, nil, true
         go_to("in")
         told("player 2 joins")
@@ -202,9 +206,12 @@ function S.start(C, H)
         board.say(nil) board.say(nil, nil, 2)
         go_to("free")
     end
-    function C.toggle()
-        if C.n < (s.calm or 0) or not C.p1 then return end
-        s.calm = C.n + 45
+    -- Pressed again and again by someone who sees nothing happen yet, it is still one time: the character finishes arriving, and
+    -- stays for a moment. The menu does not wait for that moment.
+    function C.toggle(sure)
+        if not C.p1 or C.n < (s.calm or 0) and not sure then return end
+        if s.stage == "in" and not s.greeted and not s.none and C.n - s.t < PLAIN then return end
+        s.calm = C.n + CALM
         if s.stage == "out" then join() elseif s.stage == "in" then leave() end
     end
     function C.nobody()                             -- this part of the game has no character for player 2
@@ -217,7 +224,7 @@ function S.start(C, H)
     local STEPS = {
         ["in"] = function(t)
             if not here() or s.greeted then return end
-            s.greeted, s.hello = true, (s.hello or 0) + 1
+            s.greeted, s.hello, s.calm = true, (s.hello or 0) + 1, C.n + CALM
             board.say(nil)
             if s.hello <= 2 then say("L3 + R3 for one second: options", "L3 + R3 un segundo: opciones", 6, 2) end
         end,
@@ -329,20 +336,11 @@ function S.start(C, H)
                 { label = { en = "Resume", es = "Continuar" }, help = { en = "Close this menu and keep playing.", es = "Cierra este menú y sigue la partida." }, action = function() end, close = true },
                 { label = function() return C.joined and { en = "Player 2 leaves", es = "Sale el jugador 2" } or { en = "Player 2 joins", es = "Entra el jugador 2" } end,
                     help = { en = "The same as holding the touchpad and pressing Options on the second controller.", es = "Lo mismo que mantener el panel táctil y apretar Options en el segundo control." },
-                    enabled = function() return C.joined or C.pad ~= nil, { en = "There is no second controller.", es = "No hay un segundo control." } end, action = function() C.toggle() end, close = true },
+                    enabled = function() return C.joined or C.pad ~= nil, { en = "There is no second controller.", es = "No hay un segundo control." } end, action = function() C.toggle(true) end, close = true },
                 { label = { en = "Bring player 2 to player 1", es = "Traer al jugador 2 con el 1" },
                     help = { en = "The same as pressing L3 and R3 for a moment on the second controller.", es = "Lo mismo que apretar L3 y R3 un momento en el segundo control." },
                     enabled = function() return here(), ALONE end, action = fetch, close = true } },
             { title = { en = "PLAYER 2", es = "JUGADOR 2" },
-                { label = { en = "Character", es = "Personaje" }, get = function() return C.who end,
-                    set = function(v) C.who = v if C.R then C.R.choose() end end,
-                    values = { { "companion", { en = "Companion", es = "Acompañante" } }, { "playable", { en = "Playable", es = "Jugable" } } },
-                    help = { en = "Playable is experimental: it dodges, strafes and has recoil like player 1, but it may crash the game. This choice is not saved.",
-                        es = "El jugable es experimental: esquiva, camina de costado y tiene retroceso como el jugador 1, pero puede cerrar el juego. No queda guardado." },
-                    enabled = function()
-                        if C.story then return false, { en = "This part of the story needs its own companion.", es = "En esta parte la historia necesita a su acompañante." } end
-                        return here(), ALONE
-                    end },
                 option("endless", { en = "Infinite ammo", es = "Balas infinitas" },
                     { en = "The reserve never runs out. With Both, the ammo player 1 carries is refilled too, and that stays in the saved game.",
                         es = "La reserva no se acaba. Con Los dos, también se llenan las balas que lleva el jugador 1, y así quedan en la partida." },
@@ -366,7 +364,6 @@ function S.start(C, H)
                     action = function()
                         for k, v in pairs(USUAL) do set[k] = v end
                         S.save()
-                        if C.who ~= "companion" then C.who = "companion" if C.R then C.R.choose() end end
                     end } },
         },
     })

@@ -166,11 +166,6 @@ local function list_prefabs(sm)
     log.info("prefabs: " .. k)
     return best
 end
-local function side_of_p1()
-    local t = C.p1:call("get_GameObject"):call("get_Transform")
-    local p, x = t:call("get_Position"), t:call("get_AxisX")
-    return Vector3f.new(p.x + x.x * 0.9, p.y, p.z + x.z * 0.9), t:call("get_Rotation")
-end
 -- What the game does right after creating a companion: tell it who it is and register it. It does not start without this.
 local function enroll(cond)
     if not cond or spawn.done or not spawn.info then return end
@@ -215,7 +210,7 @@ local function spawn_step()
         local s = spawn.info:call("get_Status")
         if s ~= spawn.s then spawn.s = s log.info("loading: status " .. tostring(s)) end
         if s == 3 then
-            local p, q = side_of_p1()
+            local p, q = C.beside()
             local f = sm:call("getInstantiateFolder", 2)
             log.info("asking for the character, folder " .. tostring(f and f:call("get_Path")))
             spawn.stage, spawn.t, spawn.done, spawn.seen = "wait", os.clock(), nil, nil
@@ -2728,7 +2723,7 @@ C.stay_setup = function()
         return id, e and e:call("get_CurrentStep") or -1
     end
     local function floor_at(p) return free_part(p.x, p.y + 1, p.z, 0, -4, 0) < 0.98 end
-    function C.bring()                              -- next to player 1, on the side with room
+    function C.beside()                             -- next to player 1, on the side with room; also how they are turned and where they look
         local t = C.p1:call("get_GameObject"):call("get_Transform")
         local p, x, z = t:call("get_Position"), t:call("get_AxisX"), t:call("get_AxisZ")
         local to
@@ -2738,8 +2733,11 @@ C.stay_setup = function()
             to = to or q                            -- if there is no room on either side, to the right as usual
             if free_part(p.x, p.y + 1, p.z, dx * 1.3, 0, dz * 1.3) >= 0.95 and floor_at(q) then to = q break end
         end
+        return to, t:call("get_Rotation"), z
+    end
+    function C.bring()
         if not C.real then C.loose() end
-        C.p2:call("setPosition", to)
+        C.p2:call("setPosition", (C.beside()))
         s.bad, s.calm = 0, C.n + CALM
     end
     function C.stay()                               -- every 5 frames
@@ -2892,8 +2890,17 @@ C.pass_setup = function()
     -- while the game works on player 2's passage (w.own), what it asks of player 1 does not reach them
     local function class(n) return sdk.find_type_definition(n) end
     local function mute() if w.own or C.real and __ctx.inside() then return sdk.PreHookResult.SKIP_ORIGINAL end end
+    -- Where to face comes from a point of the skeleton of whoever crosses, and the motion is Jill's: in hers that point looks ahead
+    -- and in Carlos's it looks back, so he turned around and went in backwards. Without the point the game turns the whole body.
+    local function facing(param)
+        local p = obj(sdk.to_managed_object(param))
+        local r = p and obj(p:get_field("InterpRot"))
+        if r and r:get_type_definition():get_full_name():find("TargetRotNullOffset", 1, true) then r:set_field("_NullOfs", nil) end
+    end
     sdk.hook(class(N .. "gimmick.action.PlayerJackBase"):get_method("execPlayerJack"), function(args)
-        if w.own and C.p2 then args[4] = sdk.to_ptr(addr(C.p2:call("get_GameObject"))) end
+        if not w.own or not C.p2 then return end
+        args[4] = sdk.to_ptr(addr(C.p2:call("get_GameObject")))
+        if C.real then try("facing", facing, args[3]) end
     end, nil)
     -- where along the width they stand: the game takes it from where player 1 is. The place travels as "there is a value" and three numbers
     sdk.hook(class(KINDS[3][1]):get_method("startJackSub"), function(args)
@@ -4397,7 +4404,7 @@ end
 C.bag_setup()
 function C.forget()                             -- player 2's character is gone, or another one replaces it
     if C.bag_close then C.bag_close() end
-    C.p2, C.ctrl, C.ord, C.tr2, C.ord_addr = nil, nil, nil, nil, nil
+    C.p2, C.ctrl, C.ord, C.tr2, C.ord_addr, C.view2 = nil, nil, nil, nil, nil, nil
     voice.seq, voice.fsm = nil, nil
     heard.at, heard.gun1, heard.hand, heard.tag2, heard.seen, heard.made, heard.wait, heard.asked, heard.mute, heard.last = {}, nil, nil, nil, nil, nil, nil, nil, nil, 0
     hunt.g1, hunt.list, hunt.on2, hunt.zone, hunt.lod, hunt.held = nil, {}, {}, {}, {}, nil
@@ -4426,9 +4433,10 @@ end
 -- The playable character (playable.lua): what it needs from here.
 if __playable then
     try("playable", __playable, C, { try = try, comp = comp, addr = addr, single = single, each = each, alive = alive, obj = obj, B = B, WT = WT, codes = PLAYER, names = NAMES, arsenal = arsenal, moves = moves,
-        free_part = free_part, wounds = wounds, grabbed = grabbed, hit = life.on_hit, busy = busy, side = side_of_p1, gun = function() return gun end,
+        free_part = free_part, wounds = wounds, grabbed = grabbed, hit = life.on_hit, busy = busy, side = C.beside, gun = function() return gun end,
         settle = function() spawn.stage, C.armed = "ready", true end, let_go = let_go })
 end
+if not C.R then C.who = "companion" end
 re.on_pre_application_entry("UpdateBehavior", function()
     C.n = C.n + 1
     local R = C.R
@@ -4446,7 +4454,8 @@ re.on_pre_application_entry("UpdateBehavior", function()
     if C.n % 30 == 0 and ready > 0 then try("controllers", find_pad) end
     try("session", __session.step, ready >= 16 and C.p1 ~= nil)
     if ready >= 16 and C.p1 then
-        if C.joined and not C.sweeping and (C.n % 15 == 0 or spawn.stage == "wait") and not (R and R.stage == "leave") and not try("scene", busy) then try("character", spawn_step) end
+        -- Player 2 is the playable character, which playable.lua brings. A companion is only for when that one fails.
+        if C.joined and C.who == "companion" and not C.sweeping and (C.n % 15 == 0 or spawn.stage == "wait") and not (R and R.stage) and not try("scene", busy) then try("character", spawn_step) end
         if C.p2 and C.n % 240 == 0 and (C.nh or 0) < 6 then C.nh = (C.nh or 0) + 1 try("health", health) end
         try("life", life_step)
         try("control", C.real and R.control or control)

@@ -5,9 +5,9 @@
 function __playable(C, H)
     local X, N = __ctx, "offline."
     local floor, max, min, abs, sin, cos, sqrt, pi = math.floor, math.max, math.min, math.abs, math.sin, math.cos, math.sqrt, math.pi
-    local try, comp, addr, single, each, alive, obj, B, WT = H.try, H.comp, H.addr, H.single, H.each, H.alive, H.obj, H.B, H.WT
+    local try, comp, addr, single, each, obj, WT = H.try, H.comp, H.addr, H.single, H.each, H.obj, H.WT
     local PLAYER = N .. "survivor.player.PlayerCondition"
-    local MOST = 3                                  -- failures in a row before giving up
+    local MOST = 2                                  -- failures in a row before a companion takes their place
     local R = { logs = 0, fails = 0, keep = {} }
     C.R = R
     local function told(s) if R.logs < 300 then R.logs = R.logs + 1 log.info("[playable] " .. s) end end
@@ -15,7 +15,6 @@ function __playable(C, H)
     local function q(a) return a ~= 0 and X.get(a, "q") or 0 end
     local function s(n) return addr(sdk.get_managed_singleton(n)) end
     local function def(n) return sdk.find_type_definition(N .. n) end
-    local function place(c) return c:call("get_GameObject"):call("get_Transform"):call("get_Position") end
 
     ------------------------------------------------ what is swapped while player 2 runs
     -- Each range is a piece of the game's memory with a copy for player 2. The addresses are the ones of this build.
@@ -111,7 +110,7 @@ function __playable(C, H)
         told(string.format("controller 2 in the second place: %s, buttons assigned %s", ok and tostring(addr(obj(u:call("get_Device"))) == C.pad_addr) or tostring(e), tostring(keys and keys:call("get_Count"))))
     end
     local function view()                           -- player 2's camera, written like the game's
-        local v, r, f = C.view2, Z.r, X.set
+        local v, r, f = C.view2 or R.first, Z.r, X.set                              -- until the screen splits, one behind them
         local mine, real = R.mine and R.mine.status, r and q(r.mcc + 0x58) or 0     -- the game's always changes: it is looked up each time
         if not v or not mine or real == 0 then return end
         local st = addr(mine) + 0x10
@@ -414,22 +413,21 @@ function __playable(C, H)
 
     ------------------------------------------------ bringing it in
     local function candidates()                     -- where it can come from, best first
-        local mine, list, same = C.p1:call("get_SurvivorType"), {}, nil
-        local want = mine == 0 and 2 or 0
+        local mine, list, file = C.p1:call("get_SurvivorType"), {}, nil
+        local want = mine == 0 and 2 or 0           -- never the character player 1 is using
         each(single("SurvivorManager"):call("get_PrefabInfoList"), function(i)
             local role, ty, pf = i:call("get_RoleType"), i:call("get_SurvivorType"), obj(i:call("get_Prefab"))
             local path = pf and tostring(pf:call("get_Path")) or ""
-            told(string.format("prefab: role %s, character %s, status %s, %s", tostring(role), tostring(ty), tostring(i:call("get_Status")), path))
+            if role == 1 or not R.listed then told(string.format("prefab: role %s, character %s, status %s, %s", tostring(role), tostring(ty), tostring(i:call("get_Status")), path)) end
             if role ~= 1 or not pf then return end
-            local e = { info = i:add_ref(), ty = ty, path = path, how = "from the game's list" }
-            if ty == mine then same = same or e else list[#list + 1] = e end
+            if ty == mine then file = file or path else list[#list + 1] = { info = i:add_ref(), ty = ty, path = path, how = "from the game's list" } end
         end)
+        R.listed = true
         table.sort(list, function(a, b) return (a.ty == want and -1 or a.ty) < (b.ty == want and -1 or b.ty) end)
-        if same and not (list[1] and list[1].ty == want) then
-            local p = same.path:gsub(string.format("%04d", H.codes[mine] or 0), string.format("%04d", H.codes[want] or 0))
-            if p ~= same.path then table.insert(list, 1, { ty = want, path = p, how = "from its file" }) end
+        if file and not (list[1] and list[1].ty == want) then
+            local p = file:gsub(string.format("%04d", H.codes[mine] or 0), string.format("%04d", H.codes[want] or 0))
+            if p ~= file then table.insert(list, 1, { ty = want, path = p, how = "from its file" }) end
         end
-        if same then same.how = "the same as player 1's" list[#list + 1] = same end
         return list
     end
     local function show(c, on)
@@ -440,23 +438,6 @@ function __playable(C, H)
         local g = a and a:call("get_GameObject")
         if g then g:call("set_DrawSelf", on) end
     end
-    local function bench(on)                        -- the companion waits hidden under the floor
-        local npc = R.npc
-        if not npc or not alive(npc) then R.npc = nil return end
-        local go = npc:call("get_GameObject")
-        if on then
-            local p = place(npc)
-            show(npc, false)
-            npc:call("setPosition", Vector3f.new(p.x, p.y - 30, p.z))
-            go:call("set_UpdateSelf", false)
-        else
-            go:call("set_UpdateSelf", true)
-            local p = R.spot
-            if p then npc:call("setPosition", Vector3f.new(p.x, p.y, p.z)) end
-            show(npc, true)
-            R.npc = nil
-        end
-    end
     local function stop()                           -- nothing is left changed
         X.on(false)
         try("areas", X.clear, true)
@@ -466,16 +447,13 @@ function __playable(C, H)
             if was then R.param:call("set_Inhibit", was) end
             R.param = nil
         end)
-        for _, k in ipairs({ "stage", "cond", "go", "bag", "head", "centre", "set", "lent", "unit", "twirl", "asked", "empty", "hidden", "deaf", "by_hand" }) do R[k] = nil end
+        for _, k in ipairs({ "stage", "cond", "go", "bag", "head", "centre", "set", "lent", "unit", "twirl", "asked", "empty", "hidden", "deaf", "by_hand", "first", "twin" }) do R[k] = nil end
         Z, C.real = {}, nil
     end
-    local function leave(why)
+    local function leave(why, failed)
         told("leaves: " .. why)
-        if C.real then
-            local p = C.tr2:call("get_Position")
-            R.spot = { x = p.x, y = p.y, z = p.z }
-            try("enemies", H.let_go, R.cond)
-        end
+        if not failed then R.list = nil end         -- the next time it looks for it again: what is left of this list are second choices
+        if C.real then try("enemies", H.let_go, R.cond) end
         if R.go and R.go:call("get_Valid") == true then
             local dead, eq = {}, R.cond and obj(R.cond:call("get_Equipment"))
             try("weapons", each, eq and obj(eq:call("get_Arms")), function(a) local g = a:call("get_GameObject") if g then dead[#dead + 1] = g:add_ref() end end)
@@ -492,15 +470,15 @@ function __playable(C, H)
     local function fail(why)
         R.fails = R.fails + 1
         log.info("the playable character could not be used: " .. why)
-        note(C.T("THE PLAYABLE CHARACTER DID NOT WORK HERE", "EL PERSONAJE JUGABLE NO ANDUVO ACÁ"), 240)
-        if R.fails >= MOST or not R.list or #R.list == 0 then C.who = "companion" end
-        leave(why)
+        if R.list and #R.list == 0 then R.list = nil end
+        if R.fails >= MOST then C.who = "companion" told("a companion takes its place") end
+        leave(why, true)
     end
     function R.lost()                               -- gone with the scene
         if not R.stage then return end
         told("it went away with the scene, it was in " .. R.stage)
         stop()
-        R.npc, R.list, R.again = nil, nil, C.n + 240
+        R.list, R.again = nil, C.n + 60
     end
     local function guard()                          -- the game's main character has to stay player 1
         if not Z.r or not C.p1 or not R.cond or q(Z.r.sm + 0x50) ~= addr(R.cond) then return end
@@ -509,14 +487,10 @@ function __playable(C, H)
         told("the game took player 2 as the main one: giving it back")
     end
     local function create(e)
-        local sm, npc = single("SurvivorManager"), R.npc and alive(R.npc) and R.npc:call("get_GameObject") or nil
-        local p, rot, tag
-        if npc then
-            local t = npc:call("get_Transform")
-            p, rot, tag = t:call("get_Position"), t:call("get_Rotation"), npc:call("get_Tag")
-        else p, rot = H.side() end
-        tag = tag and tostring(tag) or "NPC"
-        R.spot = { x = p.x, y = p.y, z = p.z }
+        local sm, tag = single("SurvivorManager"), "NPC"        -- as a player, the game would write it down as player 1's and fire their cameras and areas
+        local p, rot, z = H.side()
+        R.first = { x = p.x - z.x * 1.8, y = p.y + 1.6, z = p.z - z.z * 1.8, fx = z.x, fy = 0, fz = z.z }
+        own()
         local folder, pf = sm:call("getInstantiateFolder", 1), e.info and e.info:call("get_Prefab") or e.pf
         told(string.format("asking for character %d, folder %s, tag %s", e.ty, tostring(folder and folder:call("get_Path")), tag))
         X.run(function()
@@ -536,16 +510,12 @@ function __playable(C, H)
         told(string.format("created: %s, already started %s, tag %s, the main one is still 1: %s", tostring(R.go:call("get_Name")), tostring(R.cond:call("get_isStarted")), tostring(R.go:call("get_Tag")), tostring(q(Z.r.sm + 0x50) == addr(C.p1))))
     end
     local function ready()                          -- becomes player 2
-        local c, at = R.cond, R.npc and alive(R.npc) and place(R.npc) or R.spot
-        at = { x = at.x, y = at.y, z = at.z }
-        local yaw, pitch = C.yaw, C.pitch
-        try("enemies", H.let_go, R.npc)
+        local c = R.cond
         C.forget()
         C.real, C.p2, C.type2, C.tr2 = true, c, c:call("get_SurvivorType"), R.go:call("get_Transform"):add_ref()
-        C.yaw, C.pitch = yaw, pitch
+        C.yaw = nil                                 -- they start looking where player 1 looks
         H.settle()
-        try("bank", bench, true)
-        c:call("setPosition", Vector3f.new(at.x, at.y, at.z))
+        c:call("setPosition", (H.side()))
         R.head, R.bag = obj(c:call("get_HeadJoint")), obj(c:call("get_Inventory")):add_ref()
         if R.head then R.head:add_ref() end
         try("center", function()
@@ -559,38 +529,37 @@ function __playable(C, H)
         local h, name = c:call("get_HitPointController"), H.names[C.type2] or "Character"
         told(string.format("is player 2: controller %s, health %s of %s, camera %s, motions %s", tostring(obj(c:call("get_Controller")) ~= nil), tostring(h and h:call("get_CurrentHitPoint")), tostring(h and h:call("get_DefaultHitPoint")), tostring(C.view2 ~= nil), H.moves()))
         log.info(name .. " (playable) is player 2.")
-        note(C.T("PLAYABLE CHARACTER READY", "PERSONAJE JUGABLE LISTO"), 180)
-        R.stage, R.t, R.fails = "ready", C.n, 0
+        R.stage, R.t, R.fails, R.list = "ready", C.n, 0, nil
     end
     function R.step()                               -- every frame, with player 1 in the game
         if C.menu then R.t = R.t and R.t + 1 return end
         R.busy = H.busy()
-        R.want = C.joined and not C.leaving and C.who == "playable" and not C.story or nil
+        R.want = C.joined and not C.leaving and C.who == "playable" or nil
         local st, t = R.stage, C.n - (R.t or 0)
         if not st then
-            if not C.p2 then R.seen = nil return end
-            R.seen = R.seen or C.n
-            if not R.want or C.real or C.n < (R.again or 0) or C.n - R.seen < 60 or C.down or R.busy then return end
+            if not R.want or C.p2 or C.sweeping or R.busy or C.n < (R.again or 0) then return end
             R.stage, R.t = "hooks", C.n
-            note(C.T("CHANGING CHARACTER...", "CAMBIANDO DE PERSONAJE..."), 600)
             told("starts")
             install()
         elseif st == "leave" then                    -- what breaks from the character still runs as player 2
             if t < 12 then return end
             stop()
-            try("bank", bench, false)
-            R.again = C.n + 60
+            R.again = C.n + 30
         elseif st == "ready" then
             if not R.want then return leave("on request") end
             guard()
             if R.busy ~= (R.hidden == true) then R.hidden = R.busy show(R.cond, not R.busy) end      -- there are no two Carlos in a scene
+            if C.n % 30 == 0 then                   -- the story went on with the character player 2 has: they take the other one
+                R.twin = not R.busy and C.p1:call("get_SurvivorType") == C.type2 and (R.twin or 0) + 1 or nil
+                if R.twin == 4 then return leave("player 1 has that character now") end
+            end
         elseif R.busy then return leave("a scene started")
         elseif not R.want then return leave("on request")
         elseif st == "hooks" then
             local ok, bad = installed()
-            if ok and t >= 30 then
-                told(string.format("hooks in place after %d frames, %d missing", t, bad))
-                R.npc, R.list = C.p2, R.list or candidates()
+            if ok and (t >= 30 or R.hooked) then    -- the first time, a moment for the game to go through them
+                if not R.hooked then R.hooked = true told(string.format("hooks in place after %d frames, %d missing", t, bad)) end
+                R.list = R.list or candidates()
                 R.stage, R.t = "choose", C.n
             elseif t > 900 then fail("the hooks could not be placed") end
         elseif st == "choose" then
@@ -654,9 +623,8 @@ function __playable(C, H)
         if R.by_hand then local u = unit(2) if u then u:call("update") end end
     end
     function R.after() if C.real and Z.r then view() end end     -- camera 2 has already moved
-    function R.choose()                             -- the character was changed in the menu
-        R.list, R.fails, R.again = nil, 0, 0
-        told("asks for " .. C.who)
+    function R.anew()                               -- player 2 joins: what failed before counts no more
+        R.list, R.fails = nil, 0
     end
 
     ------------------------------------------------ driving it

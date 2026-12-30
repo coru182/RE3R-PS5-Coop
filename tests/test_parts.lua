@@ -802,7 +802,13 @@ do  -- passages with an animation, and health
     local life = { now = 1200, full = 1200 }
     local gun, loaded = { ok = true, ty = 31 }, {}
     local dm = { call = function(_, m, w) if m == "addMotionResource" then loaded[w] = true end return loaded[w] == true end }
-    local sdk = { PreHookResult = { SKIP_ORIGINAL = 1 }, to_ptr = function(v) return v end, to_int64 = function(v) return v end, typeof = function(n) return n end, to_managed_object = function(v) return { get_field = function() return { id = v == 500 and 12 or 11 } end } end }
+    local sdk = { PreHookResult = { SKIP_ORIGINAL = 1 }, to_ptr = function(v) return v end, to_int64 = function(v) return v end, typeof = function(n) return n end, to_managed_object = function(v)
+        if v ~= 77 then return { get_field = function() return { id = v == 500 and 12 or 11 } end } end
+        return { get_field = function(_, n)         -- what the game prepares for the animation: where to stand and where to face
+            local kind = n == "InterpRot" and (st.flat and "TargetRotSet" or "TargetRotNullOffset") or n == "InterpPos" and "TargetPosNullOffset"
+            return kind and { get_type_definition = function() return { get_full_name = function() return "offline.gimmick.action.InterpolationUtil." .. kind end } end, set_field = function(_, f, x) st.point = kind .. f .. tostring(x) end }
+        end }
+    end }
     sdk.hook = function(m, a, b) hooks[m] = { a, b } end
     sdk.find_type_definition = function() return { get_method = function(_, m) if m:find("getHitPointVital") then return { call = function(_, _, v) return v > 800 and 0 or v > 400 and 1 or 2 end } end return m end } end
     local scene = { call = function(_, _, n) return n:find(st.scene or "Creep") and { get_elements = function() return { gim } end } or nil end }
@@ -847,10 +853,15 @@ do  -- passages with an animation, and health
     p2.x, p2.z = 20, 0 p1.x, p1.z, p1.y = 20, 0.3, 0 C.dir = nil run(1) st.on1 = true run(50) p1.y, p1.z = 4, 1 st.on1 = false run(1) p1.x = 60
     C.dir = vec(0, 0, 1) run(200) check(p2.y < 1 and C.gate, "against the ladder the X comes up, and it does not climb by itself") push() run(80) check(p2.y > 3.9, "where player 1 went through, player 2 goes later")
     C.dir = vec(0, 0, -1) run(200) check(p2.y > 3.9 and C.gate, "pushing does not take them down") push() run(80) check(p2.y < 1, "the X does")
+    check(not st.point, "with Jill's skeleton or a companion the game turns them as it wants")
     local lent2 = { real = true, R = { lend = function(g) st.lent = g or false end, as = function(f, ...) st.as = true return f(...) end } }
     for k, v in pairs(lent2) do C[k] = v end
     st.scene, gim.side, p2.x, p2.y, p2.z, st.lane = "Creep", nil, 0.2, 0, -0.4, nil clean() C.dir = vec(0, 0, 1) run(100) push()
     check(gim.side == 0 and st.lent == gg and st.as and gim.who == 2 and not st.lane, "with the playable character the mechanism runs as theirs") p2.z = 3.4 st.jack = false run(80) check(st.lent == false, "and at the end it is given back")
+    check(st.point == "TargetRotNullOffset_NullOfsnil", "and faces the way it is crossed, without the point of the skeleton that looks back in Carlos's")
+    st.point = nil fire("execPlayerJack", 9, 77, 0) check(not st.point, "player 1 turns as always")
+    st.flat, gim.side, C.dir = true, nil, vec(0, 0, -1) run(80) push() check(gim.side == 1 and gim.who == 2 and not st.point, "a passage that says by itself where to face is left alone")
+    st.flat, st.jack = nil, false p2.z = -0.4 run(80)
     C.real, C.R, __ctx, st.scene = nil, nil, nil, "none" clean() run(130)
     -- salud
     local bank = "onUpdateTargetBankType"

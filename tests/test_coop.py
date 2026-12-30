@@ -14,7 +14,8 @@ CASES=(("ok",6,("Player 2 has a weapon","fires: weapon 21","asking the weapon"),
  ("ok",6,("There is no character available","there is no character for player 2 here"),empty),("nomem",3,("no free memory",),F),("lowmem",5,("too little memory for the type database",),F),
  ("other",1,("this version of RE3 is not supported. Nothing was modified",),F),("dirty",1,("already loaded",),F),("nofunc",1,("missing 'strtod'",),F),("noplayer",6,("no player appeared",),F),
  ("ok",6,(SWITCH,"hooks in place after 30 frames, 0 missing","areas ready: 11","Carlos (playable) is player 2","requests stopped inside: 1","objects 1, ranges 11, inside 0, playable character offline.survivor.player.PlayerCondition",
-  "camera record: inside their own true, outside the game's true, far 1000","damage to what took the place of an old record: 0","pad reads true, by hand true","the companion is back: offline.survivor.npc.NpcCondition, objects 0, ranges 0","old camera records written to: 0"),os.environ["PLAYABLE"]),
+  "camera record: inside their own true, outside the game's true, far 1000","damage to what took the place of an old record: 0","pad reads true, by hand true","the first character is the playable one: camera behind them until the screen splits true","out: playable nil, objects 0, ranges 0",
+  "after pressing many times: all or nothing true","characters player 2 had: offline.survivor.player.PlayerCondition\n","old camera records written to: 0"),os.environ["PLAYABLE"]),
  ("ok",6,(SESSION,"session: 23 good, 0 bad"),os.environ["WEAPONS"]))
 HERE=os.path.dirname(os.path.abspath(__file__))
 def one(c):
@@ -23,9 +24,10 @@ def one(c):
     with tempfile.TemporaryDirectory() as d:
         shutil.copy(os.environ["WRAPPERS"],d+"/wrappers.bin")
         if mod: os.mkdir(d+"/mod"); shutil.copy(os.path.join(HERE,mod),d+"/mod/")
-        if mod!="sim_session.lua":
-            # half of the cases read them from the folder used by the builds before the first release
-            f=d+("/data" if CASES.index(c)%2 else "/datos"); os.mkdir(f); open(f+"/coop_settings.json","w").write('{"auto":true}')
+        # The pretend game only has what the playable character needs in its own case; in the others player 2 is a companion.
+        # Half of the cases read the options from the folder used by the builds before the first release.
+        o={"auto":mod!="sim_session.lua","companion":mod!="sim_playable.lua"}
+        f=d+("/data" if mod or CASES.index(c)%2 else "/datos"); os.mkdir(f); json.dump(o,open(f+"/coop_settings.json","w"))
         r=subprocess.run([exe],env={**os.environ,"MODE":c[0],"OUT":d,"FIXED":c[3]},capture_output=True,text=True)
         r.saved=json.load(open(d+"/data/coop_settings.json")) if mod=="sim_session.lua" and os.path.exists(d+"/data/coop_settings.json") else None
         return r
