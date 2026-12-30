@@ -39,7 +39,7 @@ re.on_frame(function()
         memory()
         local list = s("offline.SurvivorManager"):call("get_PrefabInfoList")
         R.list = { { info = list:call("get_Item", 0), ty = 0, path = "sim", how = "de mentira" } }
-        R.want, stage = true, 1
+        C.who, stage = "playable", 1
         say("pide el jugable")
     elseif stage == 1 and C.real then stage, n = 2, 0
     elseif stage == 2 and n == 60 then
@@ -61,7 +61,7 @@ re.on_frame(function()
         R.lend(C.p1:call("get_GameObject")) R.lend()
     elseif stage == 2 and n == 240 then
         say("lecturas del control " .. tostring((R.read or 0) > 100) .. ", a mano " .. tostring(R.by_hand))
-        R.want, stage = nil, 3
+        C.who, stage = "companion", 3
     elseif stage == 3 and not R.stage and not C.real and n > 300 then
         local _, _, own, zones = __ctx.stats()
         say(string.format("volvio el de antes: %s, objetos %d, zonas %d", tostring(C.p2:get_type_definition():get_full_name()), own, zones))

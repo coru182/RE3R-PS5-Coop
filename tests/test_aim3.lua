@@ -1,6 +1,7 @@
 -- Fuego automatico, pies y lugar de escucha de ingame/coop3.lua contra objetos de mentira.
 -- Uso: lua tests/test_aim3.lua ingame/coop3.lua
-local src = io.open(arg[1]):read("a")
+local src = io.open(arg[1]):read("a"):gsub("C%.T%(", "__T(")
+function __T(en, es) return es or en end                -- los textos del jugador, en castellano
 local function cut(from, to) local a = assert(src:find(from, 1, true), from) return src:sub(a, assert(src:find(to, a, true), to) - 1) end
 local CODE = "local C, gun, B, log, max, min, moves = ...\n" .. cut("local RIFLE = 2", "-- Para el informe: que le hace") .. "\nreturn trigger"
 local BODY = "local C, gun, N, log, sdk, comp, addr, alive, try, settings, obj, native, main_camera, cam, Vector3f, max, min, abs, sqrt, thread = ...\n"
@@ -641,7 +642,7 @@ do  -- puertas
     p.z = 4 C.dir = { x = 0, z = 1 } run(40) a.keep, a.rno = 0, 4 run(200) check(a.v == 1, "si se empezo a cerrar a mitad de camino, la vuelve a abrir")
     a.v, a.rno = 0, 1 run(60) check(a.asks > 2, "si quedo cerrada con el al lado, la puede volver a empujar enseguida")
     p.x, one.x = 20, 20 run(30) check(b.asks == 0 and C.note and C.note.s == "CERRADA", "una trabada queda cerrada y avisa")
-    p.x, one.x = 40, -20 run(90) check(c.asks == 0 and C.note.s == "JILL ESTA LEJOS", "lejos del jugador 1 no abre")
+    p.x, one.x = 40, -20 run(90) check(c.asks == 0 and C.note.s == "JILL ESTÁ LEJOS", "lejos del jugador 1 no abre")
 end
 do  -- luz, gatillos y vibracion del control del jugador 2
     local FEEL = "local C, N, log, sdk, ValueType, gun, life, mine, each, single, obj, addr = ...\n" .. cut("C.feel_setup = function()", "local ready = 0")
@@ -1038,6 +1039,15 @@ do  -- municion y objetos
     tap(NO) check(not bag.open, "Circulo sale") gun.ty = 11 local _, q = 0, nil keys(0) nb, nd = keys(LEFT) check(gun.ty == 21 and nb == 0 and nd == 0, "afuera la flecha saca el arma asignada") show()
     keys(0) nb, nd = keys(256 | DOWN) check(nb & DOWN ~= 0 and nd & DOWN ~= 0, "con L1 la cruceta hace lo de siempre") keys(0)
     C.keep() C.keep() check(disk.n == 1, "guarda lo que tiene solo cuando cambia")
+    do                                              -- balas infinitas, del menu
+        local l, n34 = bag.left, bag.left[34]
+        local function kept(id) for _, x in ipairs(disk["player2.json"].left) do if x[1] == id then return x[2] end end return 0 end
+        C.plenty(0) check(l[34] == n34 and bag.saved == nil, "sin balas infinitas no cambia nada")
+        C.plenty(1) C.plenty(1) check(l[34] == 990 and l[32] == 990 and l[31] == 990, "con balas infinitas la reserva de cada arma esta llena")
+        l[34] = 700 C.plenty(1) check(l[34] == 990, "y se vuelve a llenar")
+        C.keep() check(kept(34) == n34, "en la partida quedan las que tenia de verdad")
+        C.plenty(0) check(l[34] == n34 and bag.saved == nil, "y al apagarlas vuelven esas")
+    end
     do local old, m, l = C.bag, C.bag.mag[21], C.bag.left[34] start() check(C.bag ~= old and C.bag.mag[21] == m and C.bag.left[34] == l and C.bag.first[34] and #C.bag.heal == 1, "y al volver a cargar lo tiene igual")
         local good = disk["player2.json"] disk["player2.json"] = { version = 1, left = 5 } start() check(next(C.bag.left) == nil and #C.bag.heal == 0, "un archivo roto no molesta") disk["player2.json"] = good start() bag = C.bag end
     tap(16) keys(0) keys(512) check(not bag.open and C.keys_down & 512 ~= 0, "apuntar lo cierra")

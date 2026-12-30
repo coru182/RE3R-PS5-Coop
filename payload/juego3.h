@@ -31,16 +31,16 @@ static inline int same_game(int pid, uint64_t base, const char *title) {
     if (!rd64(pid, base + TDB_AT + 0x70, &tab)) return 0;
     if (tab < base) tab += base + TDB_AT;
     for (size_t i = 0; i < sizeof target / sizeof *target; i++)
-        if (!rd64(pid, tab + target[i].method * 16ull + 8, &fn) || fn != base + target[i].at) { say("  %s no esta donde se esperaba", target[i].name); return 0; }
+        if (!rd64(pid, tab + target[i].method * 16ull + 8, &fn) || fn != base + target[i].at) { say("  %s is not where it was expected", target[i].name); return 0; }
     /* La identidad en memoria no alcanza: el HEN le pone a los descifrados una que podria ser igual a la de un original.
      * El archivo instalado si lo dice: en un original los segmentos figuran cifrados. */
-    say("  identidad del programa: 0x%llx", (unsigned long long)plat_authid(pid));
+    say("  program identity: 0x%llx", (unsigned long long)plat_authid(pid));
     long long size = plat_exe_file(title, b, sizeof b);
     if (size < 0) return 3;
     for (size_t i = 0; i < sizeof b; i++) x = (x ^ b[i]) * 0x100000001b3ull;
     ns = b[0x18] | b[0x19] << 8;
     for (unsigned i = 0; i < ns && 0x20 + i * 0x20 + 8 <= sizeof b; i++) enc += b[0x20 + i * 0x20] >> 1 & 1;
-    say("  segmentos %u, cifrados %u, huella 0x%llx", ns, enc, (unsigned long long)x);
+    say("  segments %u, encrypted %u, hash 0x%llx", ns, enc, (unsigned long long)x);
     if (enc) return 2;
     return size == EXE_SIZE && x == EXE_HASH ? 1 : 4;
 }

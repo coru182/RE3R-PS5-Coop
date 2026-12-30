@@ -7,8 +7,8 @@ function __jugador(C, H)
     local floor, max, min, abs, sin, cos, sqrt, pi = math.floor, math.max, math.min, math.abs, math.sin, math.cos, math.sqrt, math.pi
     local try, comp, addr, single, each, alive, obj, B, WT = H.try, H.comp, H.addr, H.single, H.each, H.alive, H.obj, H.B, H.WT
     local PLAYER = N .. "survivor.player.PlayerCondition"
-    local BOTH, HOLD_KEYS, MOST = B.L3 | B.R3, 120, 3   -- L3 y R3 apretados esos cuadros cambian de personaje; fallas seguidas antes de dejarlo
-    local R = { logs = 0, fails = 0, held = 0, keep = {} }
+    local MOST = 3                                  -- fallas seguidas antes de dejarlo
+    local R = { logs = 0, fails = 0, keep = {} }
     C.R = R
     local function told(s) if R.logs < 300 then R.logs = R.logs + 1 log.info("[jugable] " .. s) end end
     local function note(s, n) C.note = { s = s, t = C.n + (n or 150) } end
@@ -91,6 +91,16 @@ function __jugador(C, H)
         local u = unit(2)
         if not u then return end
         R.unit = addr(u)
+        -- Los dos lugares miran la misma lista de botones prohibidos. Con el menu abierto se le prohiben todos al jugador 1: el
+        -- 2 mira una propia, con lo que prohibe el juego.
+        try("botones prohibidos", function()
+            local p = obj(u:call("get_Param"))
+            if not p then return end
+            R.mask = R.mask or make("InputSystem.ButtonMaskBit")
+            if not R.mask then return end
+            R.mask:set_field("Bits", C.mask or 0)
+            if addr(obj(p:call("get_Inhibit"))) ~= addr(R.mask) then p:call("set_Inhibit", R.mask) R.param = p:add_ref() end
+        end)
         if not C.pad or addr(obj(u:call("get_Device"))) == C.pad_addr then return end
         C.pass_pad = true
         local ok, e = pcall(u.call, u, "changeDevice", C.pad)
@@ -158,7 +168,7 @@ function __jugador(C, H)
     end
     local function own()                            -- cada cuadro: de quien es cada cosa
         local r = Z.r
-        local kind = (C.menu or C.down or R.busy or not C.p1 or not C.pad) and 4 or 2      -- el cuarto lugar no tiene ningun control
+        local kind = (C.menu or C.off2 or C.down or R.busy or not C.p1 or not C.pad) and 4 or 2      -- el cuarto lugar no tiene ningun control
         X.set(Z.kind, "i", kind)
         X.set(Z.unit, "q", q(r.units + 0x20 + 8 * kind))
         give(Z.player, R.cond)
@@ -206,7 +216,7 @@ function __jugador(C, H)
     end
     local function unit_mine(args) return R.unit ~= nil and sdk.to_int64(args[2]) == R.unit end
     -- Del control 2, lo que abre el inventario, la pausa o el mapa y los accesos rapidos los atiende el inventario del mod.
-    local BITS = ~(1 << 17 | 1 << 18 | 1 << 19 | 1 << 20 | 0xF << 34)
+    local BITS, WALK = ~(1 << 17 | 1 << 18 | 1 << 19 | 1 << 20 | 0xF << 34), 0x1F      -- WALK: las palancas, caminar y trotar
     local function install()
         if R.points then return end
         R.points = {}
@@ -239,11 +249,14 @@ function __jugador(C, H)
                 return SKIP
             end, nil)
         end)
+        for _, m in ipairs(sdk.find_type_definition("hikako.AdaptiveTriggerManager"):get_methods()) do      -- los gatillos, si se dejaron prendidos en el menu
+            if m:get_name():find("^setAdaptiveTrigger") then sdk.hook(m, function() if X.inside() and C.set and C.set.triggers == false then return SKIP end end, nil) end
+        end
         methods("InputUnit", "updateLightBarColor", function(m) sdk.hook(m, function(args) if unit_mine(args) then return SKIP end end, nil) end)
         methods("InputUnit", "update", function(m)
             sdk.hook(m, function(args) thread.get_hook_storage().mine = unit_mine(args) end, function(ret)
                 if not thread.get_hook_storage().mine then return ret end
-                local k, keep = q(R.unit + 0x70), C.bag and C.bag.open and 0 or BITS      -- con el inventario abierto solo camina
+                local k, keep = q(R.unit + 0x70), C.bag and C.bag.open and WALK or BITS      -- con el inventario abierto solo camina
                 if k ~= 0 then for i = 0x10, 0x20, 8 do X.set(k + i, "q", q(k + i) & keep) end end
                 R.read = (R.read or 0) + 1
                 return ret
@@ -378,7 +391,7 @@ function __jugador(C, H)
                 return
             end
         end
-        note("ESA NO LA PUEDE LLEVAR", 90)
+        note(C.T("IT CANNOT CARRY THAT ONE", "ESA NO LA PUEDE LLEVAR"), 90)
     end
     local function hands()                          -- lo que tiene en la mano, para el resto del mod
         local gun, eq = H.gun(), obj(R.cond:call("get_Equipment"))
@@ -448,6 +461,11 @@ function __jugador(C, H)
         X.on(false)
         try("zonas", X.clear, true)
         try("hilos", single_file, false)
+        try("botones prohibidos", function()
+            local was = R.param and obj(single("InputSystem"):get_field("Inhibit"))
+            if was then R.param:call("set_Inhibit", was) end
+            R.param = nil
+        end)
         for _, k in ipairs({ "stage", "cond", "go", "bag", "head", "centre", "set", "lent", "unit", "twirl", "asked", "empty", "hidden", "deaf", "by_hand" }) do R[k] = nil end
         Z, C.real = {}, nil
     end
@@ -467,15 +485,15 @@ function __jugador(C, H)
         end
         if C.real then
             C.forget()
-            C.tr2 = C.p1 and C.p1:call("get_GameObject"):call("get_Transform"):add_ref() or nil
+            if not C.leaving then C.tr2 = C.p1 and C.p1:call("get_GameObject"):call("get_Transform"):add_ref() or nil end      -- la pantalla sigue dividida
         end
         R.stage, R.t = "irse", C.n
     end
     local function fail(why)
         R.fails = R.fails + 1
-        log.info("@El Carlos jugable no se pudo usar: " .. why .. ". Sigue el de antes.")
-        note("NO SE PUDO: SIGUE EL DE ANTES", 240)
-        R.want = R.fails < MOST and R.list ~= nil and #R.list > 0 or nil
+        log.info("no se pudo usar el personaje jugable: " .. why)
+        note(C.T("THE PLAYABLE CHARACTER DID NOT WORK HERE", "EL PERSONAJE JUGABLE NO ANDUVO ACÁ"), 240)
+        if R.fails >= MOST or not R.list or #R.list == 0 then C.who = "companion" end
         leave(why)
     end
     function R.lost()                               -- se fue con la escena
@@ -541,21 +559,21 @@ function __jugador(C, H)
         if arms.guns[1] then R.pick(arms.guns[1].i) end
         local h, name = c:call("get_HitPointController"), H.names[C.type2] or "Personaje"
         told(string.format("es el jugador 2: control %s, vida %s de %s, camara %s, movimientos %s", tostring(obj(c:call("get_Controller")) ~= nil), tostring(h and h:call("get_CurrentHitPoint")), tostring(h and h:call("get_DefaultHitPoint")), tostring(C.view2 ~= nil), H.moves()))
-        log.info("@" .. name .. " jugable: es el jugador 2.")
-        note(name:upper() .. " NUEVO. L3 + R3: VOLVER AL DE ANTES", 300)
+        log.info(name .. " jugable: es el jugador 2.")
+        note(C.T("PLAYABLE CHARACTER READY", "PERSONAJE JUGABLE LISTO"), 180)
         R.stage, R.t, R.fails = "listo", C.n, 0
     end
     function R.step()                               -- cada cuadro, con el jugador 1 en la partida
         if C.menu then R.t = R.t and R.t + 1 return end
         R.busy = H.busy()
+        R.want = C.joined and not C.leaving and C.who == "playable" and not C.story or nil
         local st, t = R.stage, C.n - (R.t or 0)
         if not st then
             if not C.p2 then R.seen = nil return end
             R.seen = R.seen or C.n
-            if not R.shown and C.n - R.seen > 240 and not R.busy and not C.note then R.shown = true note("L3 + R3 DOS SEGUNDOS: CARLOS NUEVO", 420) end
             if not R.want or C.real or C.n < (R.again or 0) or C.n - R.seen < 60 or C.down or R.busy then return end
             R.stage, R.t = "enganches", C.n
-            note("TRAYENDO AL CARLOS NUEVO", 600)
+            note(C.T("CHANGING CHARACTER...", "CAMBIANDO DE PERSONAJE..."), 600)
             told("empieza")
             install()
         elseif st == "irse" then                    -- lo que se rompe del personaje todavia corre como el jugador 2
@@ -637,13 +655,9 @@ function __jugador(C, H)
         if R.by_hand then local u = unit(2) if u then u:call("update") end end
     end
     function R.after() if C.real and Z.r then view() end end     -- la camara 2 ya se movio
-    function R.toggle(b)                            -- L3 y R3 juntos por dos segundos
-        R.held = b & BOTH == BOTH and R.held + 1 or 0
-        if R.held ~= HOLD_KEYS or R.stage == "irse" then return end
-        R.want = not R.want or nil
+    function R.choose()                             -- se cambio de personaje en el menu
         R.list, R.fails, R.again = nil, 0, 0
-        told("pide " .. (R.want and "el jugable" or "el de antes"))
-        if not R.want then note("VUELVE EL DE ANTES", 150) end
+        told("pide " .. C.who)
     end
 
     ------------------------------------------------ manejarlo
@@ -653,11 +667,10 @@ function __jugador(C, H)
         local c = C.p2
         if not c then return end                    -- se esta yendo
         local b, lx, ly, rx, ry = 0, 0, 0, 0, 0
-        if C.pad and not C.menu then
+        if C.pad and not C.menu and not C.off2 then
             b = C.pad:call("get_Button") or 0
             local l, r = C.pad:call("get_AxisL"), C.pad:call("get_AxisR")
-            lx, ly, rx, ry = l.x, l.y, r.x, r.y
-            R.toggle(b)
+            lx, ly, rx, ry = l.x, l.y, r.x, __session.tilt(r.y)
             if C.down then b, lx, ly = 0, 0, 0 end
         end
         local down = b & ~prev
@@ -672,7 +685,7 @@ function __jugador(C, H)
         C.order = C.jog and 8 or 1
         rx, ry = abs(rx) < 0.18 and 0 or rx, abs(ry) < 0.18 and 0 or ry
         if C.yaw then
-            local k = C.hold and 1.3 or 2.6
+            local k = __session.turn(C.hold and 1.3 or 2.6, C.hold)
             local up, side = C.jump_step(rx ~= 0 or ry ~= 0)
             local w = R.twirl                       -- la media vuelta la pide su animacion: a donde tiene que quedar y en cuanto
             if w then
@@ -701,7 +714,6 @@ function __jugador(C, H)
         try("golpes", H.wounds)
         if C.n % 10 == 0 then try("atrapado", H.grabbed) end
         try("movimientos del agarre", C.held_moves, held)
-        if down & B.DOWN ~= 0 then try("traer", C.bring) end
         -- para el informe: que el control le llegue, y como se mueve
         if m > 0.6 and not held and R.unit and not C.menu then
             local st = q(R.unit + 0x60)

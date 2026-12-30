@@ -1,0 +1,70 @@
+-- For the simulator (tests/test_coop3.py): player 2 comes in with the buttons, uses the menu and goes out, with the functions of the
+-- game behind it. tests/test_session.lua checks what is decided; this one, that every name exists and nothing breaks on the way.
+local C, H, good, bad = nil, nil, 0, 0
+local function say(x) log.info("[sim] " .. x) end
+local function check(what, ok) if ok then good = good + 1 else bad = bad + 1 say("MAL " .. what) end end
+local hold = { 0, 0 }
+local function wrap(p, i)                               -- the same controller, pressing what this test wants
+    if not p or type(p) == "table" then return p end
+    return { get_address = function() return p:get_address() end, add_ref = function(o) return o end, get_type_definition = function() return p:get_type_definition() end,
+        call = function(_, k, ...) if k == "get_Button" then return hold[i] elseif k == "get_AxisL" or k == "get_AxisR" then return { x = 0, y = 0 } end return p:call(k, ...) end }
+end
+local function wait(n) for _ = 1, n do coroutine.yield() end end
+local function till(what, f, most)
+    for _ = 1, most or 900 do if f() then return check(what, true) end coroutine.yield() end
+    check(what, false)
+end
+local function press(i, b, n) hold[i] = b wait(n or 4) hold[i] = 0 wait(4) end
+local TOUCH, OPTIONS, STICKS, CROSS, CIRCLE, DOWN, RIGHT, R1 = 0x4000, 0x8000, 4096 | 8192, 32, 128, 2, 8, 1024
+local plan = coroutine.wrap(function()
+    local S, s = __session, C.session
+    local mask = sdk.create_instance("offline.InputSystem.ButtonMaskBit"):add_ref()
+    sdk.get_managed_singleton("offline.InputSystem"):set_field("Inhibit", mask)
+    wait(120)
+    check("alone until asked", s.stage == "out" and not C.joined and not C.p2 and not C.view)
+    press(2, TOUCH | OPTIONS)
+    till("comes in", function() return C.p2 ~= nil and C.view end)
+    check("made by the mod", C.made ~= nil and not C.story)
+    wait(200)
+    hold[2] = STICKS
+    till("its menu opens", function() return C.board.open == 2 end)
+    hold[2] = 0 wait(30)
+    check("over the interface of the game", __dibujo.high == 2 and C.off2 == true)
+    press(2, R1) press(2, DOWN) press(2, RIGHT) wait(150)
+    check("endless ammunition for player 2", S.set.endless == 1)
+    press(2, DOWN) press(2, RIGHT)
+    check("damage", S.set.damage == 1)
+    press(2, CIRCLE)
+    till("it closes", function() return not C.board.open and C.off2 == false end, 60)
+    hold[1] = STICKS
+    till("the menu of player 1", function() return C.board.open == 1 end)
+    hold[1] = 0 wait(4)
+    check("the game gets no buttons", mask:get_field("Bits") == -1)
+    press(1, CIRCLE)
+    check("and gets them back", mask:get_field("Bits") == 0)
+    press(2, TOUCH | OPTIONS)
+    till("goes out", function() return s.stage == "out" end)
+    check("without leaving anything", not C.p2 and not C.joined and not C.view and not C.made and not C.leaving)
+    wait(200)
+    check("and stays out", not C.p2 and not C.view)
+    press(2, TOUCH | OPTIONS)
+    till("comes in again", function() return C.p2 ~= nil and C.view end)
+    wait(100)
+    say(string.format("session: %d good, %d bad", good, bad))
+    while true do wait(1) end
+end)
+local start = __session.start
+function __session.start(c, h)
+    C, H = c, h
+    local r = start(c, h)
+    local step = __session.step
+    function __session.step(ready)
+        if ready then
+            C.pad1 = wrap(C.pad1 or C.pad, 1) C.pad = wrap(C.pad, 2)
+            local ok, e = pcall(plan)
+            if not ok then say("MAL " .. tostring(e)) end
+        end
+        return step(ready)
+    end
+    return r
+end

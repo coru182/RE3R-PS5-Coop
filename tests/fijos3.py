@@ -53,7 +53,7 @@ if __import__('sys').argv[2:] in (['armas'],['jugable']):
      f"{M[J+'::get_AxisZ()']}:w0",f"{M[J+'::get_Position()']}:w0",f"{M['via.Joint::get_Position()']}:w0"]
     L[-1:-1]=[o('offline.RopewaySingletonBehaviorRoot`1<offline.gamemastering.NpcManager>::get_Instance()','offline.gamemastering.NpcManager')]
     L[-1:-1]=[v('via.gui.GUI::get_RenderOutputID()',1),f"{M['offline.escape.gimmick.action.EsGimmickDoorBase::get_Center()']}:w0"]
-    for c in ('EquipmentManager','EnemyManager'): L[-1:-1]=[o(f'offline.RopewaySingletonBehaviorRoot`1<offline.{c}>::get_Instance()','offline.'+c)]
+    for c in ('EquipmentManager','EnemyManager','SurvivorAssignManager'): L[-1:-1]=[o(f'offline.RopewaySingletonBehaviorRoot`1<offline.{c}>::get_Instance()','offline.'+c)]
 if __import__('sys').argv[2:]==['jugable']:
     I='offline.survivor.Inventory'; SL='offline.inventory.Slot'; PI='offline.PrefabInfo::'
     for c in ('PlayerManager','gamemastering.InventoryManager'): L[-1:-1]=[o(f'offline.RopewaySingletonBehaviorRoot`1<offline.{c}>::get_Instance()','offline.'+c)]

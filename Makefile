@@ -42,7 +42,7 @@ re3hook.elf: payload/prueba3.c payload/plat_ps5.c $(wildcard payload/*.h)
 test-hook3: re3hook_pc
 	python3 tests/test_hook3.py
 RL3 := payload/lua3.c payload/blob3.S ingame/bridge.S
-RD3 := build/ingame.so ingame/coop3.lua ingame/antes3.lua ingame/dibujo.lua ingame/piezas.lua ingame/jugador.lua $(wildcard payload/*.h ingame/*.h)
+RD3 := build/ingame.so ingame/coop3.lua ingame/antes3.lua ingame/dibujo.lua ingame/piezas.lua ingame/jugador.lua ingame/menu.lua ingame/session.lua $(wildcard payload/*.h ingame/*.h)
 re3coop_pc: $(RL3) tests/sim_lua3.c host/image.c core/tdb.c $(RD3)
 	$(CC) $(CFLAGS) -DWAIT_S=$(ESPERA) -DDETACH=1 -DSIN_CAJA_NEGRA -Ihost -Iingame -o $@ $(RL3) tests/sim_lua3.c host/image.c core/tdb.c -lpthread -lm -ldl
 re3coop.elf: $(RL3) payload/plat_ps5.c $(RD3)
@@ -61,4 +61,8 @@ test-bag:
 	$(LUA_BIN) tests/test_bag.lua
 test-aim3:
 	$(LUA_BIN) tests/test_aim3.lua ingame/coop3.lua
-.PHONY: clean test3 test-hook3 test-coop3 test-ctx test-aim3 test-pieces test-bag
+test-menu:
+	$(LUA_BIN) tests/test_menu.lua
+test-session:
+	$(LUA_BIN) tests/test_session.lua
+.PHONY: clean test3 test-hook3 test-coop3 test-ctx test-aim3 test-pieces test-bag test-menu test-session

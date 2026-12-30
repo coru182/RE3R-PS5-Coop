@@ -1,6 +1,7 @@
 -- El inventario del jugador 2: que cada cosa se quede en su casillero, mover, combinar, y asignar o borrar accesos. El codigo sale
 -- de coop3.lua tal cual; lo de alrededor es de mentira.
-local src=io.open("ingame/coop3.lua"):read("a")
+local src=io.open("ingame/coop3.lua"):read("a"):gsub("C%.T%(","__T(")
+function __T(en,es) return es or en end
 local function cut(a,b) local i=src:find(a,1,true) local j=src:find(b,i,true) return src:sub(i,j-1) end
 draw,imgui={},{} Vector2f={new=function(x,y) return {x=x,y=y} end}
 log={info=function() end} local fr re={on_frame=function(f) fr=f end} sdk={}

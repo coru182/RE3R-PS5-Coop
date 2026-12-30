@@ -45,7 +45,7 @@ int plat_games(Proc *out, int max) {
         size_t sz = 0;
         int total = 0;
         char *b = query(kinds[q], 0, &sz);
-        if (!b) { say("no pude listar procesos (error %d)", errno); continue; }
+        if (!b) { say("could not list processes (error %d)", errno); continue; }
         for (char *p = b; p + offsetof(struct kinfo_proc, ki_comm) + COMMLEN < b + sz; ) {
             struct kinfo_proc *k = (struct kinfo_proc *)p;
             if (k->ki_structsize <= 0) break;
@@ -62,12 +62,12 @@ int plat_games(Proc *out, int max) {
             bool dup = false;
             for (int i = 0; i < n; i++) dup |= out[i].pid == k->ki_pid;
             if ((!app && !boot) || dup || n == max) continue;
-            say("  proceso %d '%.19s' id '%s' (%x)", k->ki_pid, k->ki_comm, a.title_id, e);
+            say("  process %d '%.19s' id '%s' (%x)", k->ki_pid, k->ki_comm, a.title_id, e);
             out[n].pid = k->ki_pid;
-            snprintf(out[n].title, sizeof out[n].title, "%s", a.title_id[0] ? a.title_id : "sin id");
+            snprintf(out[n].title, sizeof out[n].title, "%s", a.title_id[0] ? a.title_id : "no id");
             n++;
         }
-        say("procesos revisados: %d (%zu bytes)", total, sz);
+        say("processes checked: %d (%zu bytes)", total, sz);
         free(b);
     }
     return n;
@@ -142,13 +142,13 @@ static int mdbg_put(int pid, uint64_t addr, const void *buf, size_t n) {
         errno = 0;
         long k = __crt_syscall(SYS_mdbg_call, &cmd, &a, &r);
         if (k == -1 || !r.len || r.len > a.len) {
-            say("    mdbg: llamada %ld, errno %d, estado %d, escritos %llu", k, errno, r.status, (unsigned long long)r.len);
+            say("    mdbg: call %ld, errno %d, status %d, written %llu", k, errno, r.status, (unsigned long long)r.len);
             err = k == -1 ? -102 : r.status ? r.status : -103;
             break;
         }
         a.src += r.len; a.dst += r.len; a.len -= r.len;
     }
-    if (kernel_set_ucred_authid(me, auth) || kernel_set_ucred_caps(me, caps)) say("  aviso: no pude devolver los permisos del payload");
+    if (kernel_set_ucred_authid(me, auth) || kernel_set_ucred_caps(me, caps)) say("  warning: could not give back the payload's permissions");
     return err;
 }
 /* No cruza de pagina: el que llama solo escribe tramos cortos y alineados. */
@@ -165,7 +165,7 @@ int plat_write(int how, int pid, uint64_t addr, const void *buf, size_t n) {
     if (old < 0) return -120;
     if (kernel_set_vmem_protection(pid, (intptr_t)addr, n, old | 3)) return -121;
     int e = mdbg_put(pid, addr, buf, n);
-    if (kernel_set_vmem_protection(pid, (intptr_t)addr, n, old)) say("  aviso: no pude devolver los permisos de la zona");
+    if (kernel_set_vmem_protection(pid, (intptr_t)addr, n, old)) say("  warning: could not give back the permissions of the area");
     return e;
 }
 uint64_t plat_sym(int pid, const char *name) {
@@ -176,7 +176,7 @@ uint64_t plat_sym(int pid, const char *name) {
         who = pid;
         for (int i = 0; i < 6; i++) {
             have[i] = !kernel_dynlib_handle(pid, lib[i], &handle[i]);
-            if (have[i]) say("  biblioteca %s: 0x%x", lib[i], handle[i]);
+            if (have[i]) say("  library %s: 0x%x", lib[i], handle[i]);
         }
     }
     for (int i = 0; i < 6; i++) {
@@ -188,7 +188,7 @@ uint64_t plat_sym(int pid, const char *name) {
 int plat_exec(int pid, uint64_t addr, size_t n) {
     if (kernel_set_vmem_protection(pid, (intptr_t)addr, n, 7)) return -1;
     int p = plat_protection(pid, addr), q = plat_protection(pid, addr + n - 1);
-    say("  permisos de la memoria nueva: %d y %d", p, q);
+    say("  permissions of the new memory: %d and %d", p, q);
     return p == 7 && q == 7 ? 0 : -2;
 }
 bool plat_peek(int pid, uint64_t addr, void *buf, size_t n) { return by_kernel(pid, addr, buf, n); }
@@ -209,15 +209,15 @@ int plat_protection(int pid, uint64_t addr) { return kernel_get_vmem_protection(
 long long plat_exe_file(const char *title, void *head, size_t n) {
     DIR *d = opendir("/mnt/sandbox");
     long long size = -1;
-    if (!d) { say("  no pude abrir /mnt/sandbox (error %d)", errno); return -1; }
+    if (!d) { say("  could not open /mnt/sandbox (error %d)", errno); return -1; }
     for (struct dirent *e; size < 0 && (e = readdir(d)); ) {
         char p[512]; struct stat st;
         if (strncmp(e->d_name, title, strlen(title))) continue;
         snprintf(p, sizeof p, "/mnt/sandbox/%s/app0/eboot.bin", e->d_name);
         int f = open(p, O_RDONLY);
-        if (f < 0) { say("  no pude abrir %s (error %d)", p, errno); continue; }
-        if (!fstat(f, &st) && read(f, head, n) == (ssize_t)n) { size = st.st_size; say("  archivo instalado: %s, %lld bytes", p, size); }
-        else say("  no pude leer %s (error %d)", p, errno);
+        if (f < 0) { say("  could not open %s (error %d)", p, errno); continue; }
+        if (!fstat(f, &st) && read(f, head, n) == (ssize_t)n) { size = st.st_size; say("  installed file: %s, %lld bytes", p, size); }
+        else say("  could not read %s (error %d)", p, errno);
         close(f);
     }
     closedir(d);

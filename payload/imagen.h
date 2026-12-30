@@ -25,26 +25,26 @@ static const uint8_t *at_va(const uint8_t *so, uint64_t va) {
 /* Busca todas las funciones externas. NULL = todo bien; si no, lo que falta. */
 static const char *image_check(const uint8_t *so, size_t n, int pid, size_t room) {
     const Eh *e = (const Eh *)so; const Ph *p = (const Ph *)(so + e->phoff);
-    if (n < sizeof *e || memcmp(so, "\x7f" "ELF", 4)) return "nucleo valido";
-    for (int i = 0; i < e->phn; i++) if (p[i].type == 1 && (p[i].off + p[i].fsz > n || p[i].va + p[i].msz > room)) return "espacio para el nucleo";
+    if (n < sizeof *e || memcmp(so, "\x7f" "ELF", 4)) return "a valid core";
+    for (int i = 0; i < e->phn; i++) if (p[i].type == 1 && (p[i].off + p[i].fsz > n || p[i].va + p[i].msz > room)) return "room for the core";
     const Re *r = (const Re *)at_va(so, dyn(so, 7)); size_t c = dyn(so, 8) / sizeof *r;
     const Sy *s = (const Sy *)at_va(so, dyn(so, 6)); const char *st = (const char *)at_va(so, dyn(so, 5));
-    if (!r || !s || !st || dyn(so, 23)) return "tablas del nucleo";
+    if (!r || !s || !st || dyn(so, 23)) return "the tables of the core";
     for (size_t i = 0; i < c; i++) {
         if (r[i].type == 8) continue;
-        if (r[i].type != 6 && r[i].type != 1) return "tipo de relocacion conocido";
+        if (r[i].type != 6 && r[i].type != 1) return "a known relocation type";
         const Sy *y = s + r[i].sym;
         if (y->shndx) continue;
         const char *name = st + y->name;
         int k = 0;
         while (k < nimp && strcmp(imp[k].name, name)) k++;
         if (k < nimp) continue;
-        if (nimp == 64) return "lugar para funciones";
+        if (nimp == 64) return "room for functions";
         imp[nimp].name = name;
         if (!(imp[nimp].at = plat_sym(pid, name))) return name;
         nimp++;
     }
-    say("  %d funciones del sistema encontradas", nimp);
+    say("  %d system functions found", nimp);
     return NULL;
 }
 /* Copia a dst (que en el juego sera `to`) y devuelve la direccion de entrada. */

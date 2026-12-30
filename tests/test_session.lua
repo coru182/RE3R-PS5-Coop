@@ -1,0 +1,393 @@
+-- The session of player 2 (ingame/session.lua) against a pretend game: coming in, going out, whose the companion is, the options
+-- and their file, the messages in both languages and the buttons that must not reach the game. Run it from the repository.
+local bad, good = 0, 0
+local function check(what, ok, more)
+    if ok then good = good + 1 print("OK   " .. what) else bad = bad + 1 print("MAL  " .. what .. (more and "  -> " .. tostring(more) or "")) end
+end
+
+---------------------------------------------------------------- the pretend game
+local now, lines, missing, files, language = 0, {}, {}, {}, 1
+os.clock = function() return now end
+log = { info = function(s) lines[#lines + 1] = s end }
+local function said(s) for _, l in ipairs(lines) do if l:find(s, 1, true) then return true end end return false end
+json = {
+    load_file = function(n) return files[n] end,
+    dump_file = function(n, o) local c = {} for k, v in pairs(o) do c[k] = v end files[n] = c files.writes = (files.writes or 0) + 1 return true end,
+    dump_string = function(o) local k = {} for n, v in pairs(o) do k[#k + 1] = n .. "=" .. tostring(v) end table.sort(k) return table.concat(k, ",") end,
+}
+local screen = {}                                       -- what was drawn in this frame
+imgui = { push_font_size = function() end, pop_font_size = function() end, calc_text_size = function(s) return { x = #s * 10, y = 20 } end }
+draw = setmetatable({ text = function(s, x) screen[#screen + 1] = { s = s, x = x } end }, { __index = function() return function() end end })
+local function shows(s) for _, l in ipairs(screen) do if l.s:find(s, 1, true) then return l.x end end return nil end
+
+local last = 0x1000
+local ARE = { ["via.hid.DualSenseDevice"] = { ["via.hid.PSGamePadDevice"] = true } }
+local function make(ty, m, f)                           -- a managed object
+    last = last + 0x100
+    local o = { m = m or {}, f = f or {}, a = last, alive = true }
+    function o:call(n, ...)
+        local k = self.m[n:match("^[%w_]+")]
+        if k == nil then missing[#missing + 1] = ty .. ":" .. n return nil end
+        if type(k) == "function" then return k(self, ...) end
+        return k
+    end
+    function o:get_field(n) return self.f[n] end
+    function o:set_field(n, v) self.f[n] = v end
+    function o:get_address() return self.a end
+    function o:add_ref() return self end
+    function o:get_type_definition() return { is_a = function(_, n) return ty == n or (ARE[ty] or {})[n] == true end, get_full_name = function() return ty end } end
+    return o
+end
+local singles, killed = {}, {}
+sdk = {
+    find_type_definition = function(n) return { get_method = function(_, k) return { call = function(_, _, g) killed[#killed + 1] = g g.alive = false if g.owner then g.owner.alive = false end end } end, name = n } end,
+    call_native_func = function() return language end,
+}
+
+---------------------------------------------------------------- one world for each group of tests
+local C, H, S, W
+local function person(ty, in_world)                     -- a character with its companion things
+    local go = make("via.GameObject", { get_Valid = function(o) return o.alive end, get_Name = "go" })
+    local arm = make("Arm", { get_GameObject = make("via.GameObject", { get_Valid = function(o) return o.alive end, get_Name = "wp0000" }) })
+    local tree, ctrl = make("Tree", { set_Enabled = function(o, v) o.on = v end }), make("NpcController", {})
+    ctrl.m.set_IsOverrideMoveDir = function(o, v) o.move = v end
+    ctrl.m.set_IsOverrideCharDir = function(o, v) o.char = v end
+    local hp = make("HitPoint", { get_DefaultHitPoint = 1200, set_CurrentHitPoint = function(o, v) o.now = v end })
+    local jack = make("Jack", { set_ForbitJack = function(o, v) o.no = v end })
+    local c = make("offline.survivor.npc.NpcCondition", { get_SurvivorType = ty, get_GameObject = go, get_IsJack = false, get_NpcController = ctrl, get_HitPointController = hp, get_JackDominator = jack,
+        get_Think = make("Think", { get_BehaviorTree = tree }), get_Equipment = make("Equipment", { get_Arms = { arm } }) })
+    c.go, c.arm, c.tree, c.ctrl, c.hp, c.jack = go, arm, tree, ctrl, hp, jack
+    go.owner = c
+    if in_world then W.npc = c end
+    return c
+end
+local function pad(ty)
+    local p = make(ty or "via.hid.DualSenseDevice", { get_Button = function(o) return o.b or 0 end, get_AxisL = function(o) return { x = o.x or 0, y = o.y or 0 } end })
+    p.motor, p.reset, p.light = {}, 0, 0
+    p.m.setMotorPower = function(o, i, v) o.motor[i] = v end
+    p.m.resetAdaptiveTriggerFeedback = function(o) o.reset = o.reset + 1 end
+    p.m.resetLightBarColor = function(o) o.light = o.light + 1 end
+    return p
+end
+local function world(o)                                 -- o: file (options), items (player2.json), npc, jill, tongue, pad
+    o = o or {}
+    lines, missing, files, killed, screen, language = {}, {}, { ["coop_settings.json"] = o.file, ["player2.json"] = o.items }, {}, {}, o.tongue or 1
+    W = { busy = false, coming = false, prefabs = {}, outs = {}, removed = {}, let = {}, kept = 0, rays = 0, brought = 0, forgot = 0, chosen = 0 }
+    dofile("ingame/menu.lua") dofile("ingame/session.lua")
+    __dibujo = {}
+    S = __session
+    singles["SurvivorManager"] = make("SurvivorManager", {
+        get_Npc = function() return W.npc end, get_PrefabInfoList = function() return W.prefabs end,
+        destroyPrefab = function(_, i) W.through = i i.go.alive = false i.npc.alive = false W.npc = nil end,
+        onRemoveNpc = function(_, ty) W.removed[#W.removed + 1] = ty W.npc = nil end })
+    singles["gamemastering.NpcManager"] = make("NpcManager", { get_ActivePartnerCondition = function() return W.npc end, set_IsRequestSaveIgnoreNpc = function(_, v) W.ignore = v end })
+    singles["SurvivorAssignManager"] = make("SurvivorAssignManager", { sceneOut = function(_, ty, why, mode) W.outs[#W.outs + 1] = { ty, why, mode } W.out_at = C.n end })
+    W.mask = make("ButtonMaskBit", {}, { Bits = 0 })
+    singles["InputSystem"] = make("InputSystem", {}, { Inhibit = W.mask })
+    C = { n = 1000, p1 = nil, pad = o.pad ~= false and pad(o.pad) or nil, pad1 = pad() }
+    C.keep = function() W.kept = W.kept + 1 end
+    C.rays_back = function() W.rays = W.rays + 1 end
+    C.bring = function() W.brought = W.brought + 1 end
+    C.forget = function() W.forgot = W.forgot + 1 C.p2, C.tr2, C.view, C.story = nil, nil, nil, nil end
+    H = { try = function(what, f, ...) local ok, e = pcall(f, ...) if not ok then log.info("ERROR " .. what .. ": " .. tostring(e)) end return ok and e ~= false end,
+        alive = function(x) return x ~= nil and x.alive == true end, single = function(n) return singles[n] end,
+        each = function(l, f) for _, x in ipairs(l or {}) do if f(x) then return end end end, addr = function(x) return x and x:get_address() or 0 end, obj = function(x) return x end,
+        let_go = function(c) W.let[#W.let + 1] = c end, busy = function() return W.busy end, coming = function() return W.coming end }
+    if o.npc then person(o.npc, true) end
+    S.start(C, H)
+    W.p1 = make("PlayerCondition", { get_SurvivorType = o.jill == false and 0 or 2 })
+end
+local function frames(n, playing)                       -- n frames; the game makes the character some frames after player 2 joins
+    for _ = 1, n or 1 do
+        C.n, now = C.n + 1, now + 1 / 60
+        C.p1 = playing ~= false and W.p1 or nil
+        if W.out_at and W.npc and C.n - W.out_at > (W.slow or 3) then W.npc.alive = false W.npc = nil W.out_at = nil end
+        S.step(playing ~= false)
+        if playing ~= false and C.joined and not C.leaving and not C.sweeping and not C.p2 and not W.empty then
+            if W.npc then C.claim(W.npc, false) C.p2, C.tr2, C.view = W.npc, {}, true
+            else
+                W.coming = true
+                W.wait = (W.wait or 0) + 1
+                if W.wait > 20 then
+                    W.wait, W.coming = nil, false
+                    local c = person(0, true)
+                    local i = make("PrefabInfo", { get_RoleType = 2, get_GameObject = c.go }) i.go, i.npc = c.go, c
+                    W.prefabs = { make("PrefabInfo", { get_RoleType = 1, get_GameObject = c.go }), i }
+                    C.claim(c, true) C.p2, C.tr2, C.view = c, {}, true
+                end
+            end
+        end
+        screen = {}
+        C.board.draw()
+    end
+end
+local TOUCH, OPTIONS, L3R3, CROSS, CIRCLE, UP, DOWN, LEFT, RIGHT, L1, R1 = 0x10000, 0x8000, 4096 | 8192, 32, 128, 1, 2, 4, 8, 256, 1024
+local function press(p, b, n) p.b = b frames(n or 3) p.b = 0 frames(3) end
+local function both() C.pad.b = TOUCH frames(5) C.pad.b = TOUCH | OPTIONS frames(5) C.pad.b = 0 frames(1) end
+local function clean(what) for _, l in ipairs(lines) do if l:find("ERROR", 1, true) then return check(what .. ": no errors", false, l) end end check(what .. ": no errors", #missing == 0, table.concat(missing, " ")) end
+
+---------------------------------------------------------------- nothing happens until player 2 asks
+world()
+frames(30, false)
+check("in the main menu nothing is asked", not C.joined and W.npc == nil and #lines <= 1, table.concat(lines, " / "))
+frames(200)
+check("a loaded game goes on alone", not C.joined and not C.p2 and C.session.stage == "out")
+check("it says how to join, once", said("@Save loaded. Player 2: hold the touchpad and press Options."))
+check("nothing on the screen", #screen == 0)
+check("the request about the saved games is not touched", W.ignore == nil)
+frames(150)
+C.pad.b = OPTIONS frames(5) C.pad.b = 0 frames(5)
+check("Options alone does not join", not C.joined)
+check("whoever touches the second controller reads how to join", shows("hold the touchpad and press Options to join") ~= nil)
+C.pad.b = TOUCH frames(5) C.pad.b = 0 frames(5)
+check("the touchpad alone does not join", not C.joined)
+C.pad1.b = TOUCH | OPTIONS frames(5) C.pad1.b = 0 frames(5)
+check("player 1 does not make player 2 join by accident", not C.joined)
+
+---------------------------------------------------------------- in
+both()
+check("touchpad and Options: player 2 joins", C.joined == true and C.session.stage == "in")
+check("it says so while it loads", shows("Player 2 is joining...") ~= nil)
+frames(60)
+check("the character is of the mod", C.p2 ~= nil and C.made == C.p2 and C.story == nil and said("made for player 2"))
+check("the message goes away", shows("joining") == nil)
+check("and the options are explained, on the half of player 2", (shows("L3 + R3 for one second: options") or 0) > 960)
+check("the saved game will not have it", W.ignore == true)
+W.ignore = false                                        -- the game clears it when it saves
+frames(4)
+check("also the next one", W.ignore == true)
+
+---------------------------------------------------------------- out
+C.pad.b = TOUCH | OPTIONS frames(3)
+local gone = C.p2 or W.npc
+check("the same buttons: out", C.leaving == true or C.session.stage ~= "in")
+frames(60) C.pad.b = 0 frames(30)
+check("held for a while it is still only one press", C.joined == false and C.session.stage == "out", C.session.stage)
+check("the items are saved first", W.kept == 1)
+check("the enemies let go", #W.let == 1)
+check("removed through its prefab, as the game does", W.through ~= nil and W.through.m.get_RoleType == 2 and W.removed[1] == 0)
+check("a weapon left on the floor is removed", #killed == 1 and killed[1].m.get_Name == "wp0000")
+check("the second controller is as it was", C.pad.motor[0] == 0 and C.pad.motor[1] == 0 and C.pad.reset == 1 and C.pad.light == 1)
+check("nobody is left", C.p2 == nil and C.made == nil and C.leaving == nil and W.npc == nil)
+check("it says that player 2 left", said("player 2 leaves") and shows("Player 2 left") ~= nil)
+check("the saved games are the ones of the game again", W.ignore == false)
+frames(130)
+check("ray tracing comes back once the screen is whole", W.rays == 1)
+frames(300)
+check("it does not come back by itself", not C.joined and W.rays == 1)
+both() frames(60)
+check("in again", C.p2 ~= nil and C.joined)
+both() frames(60)
+check("and out again", C.p2 == nil and not C.joined and C.session.stage == "out")
+both() frames(60)
+check("the third time it no longer explains the options", C.p2 ~= nil and shows("L3 + R3") == nil)
+clean("in and out")
+
+---------------------------------------------------------------- going out waits for the right moment
+world() frames(100) both() frames(60)
+C.p2.m.get_IsJack = true
+both() frames(120)
+check("not in the middle of a grab", C.leaving == true and C.p2 ~= nil and C.p2.alive)
+C.p2.m.get_IsJack = false
+frames(20)
+check("right after it", C.p2 == nil and not C.joined)
+world() frames(100) both() frames(60)
+C.menu = true
+C.toggle() frames(2000)
+check("nor behind the inventory of player 1, however long", C.p2 ~= nil)
+C.menu = nil
+frames(20)
+check("when it closes, yes", C.p2 == nil and not C.joined)
+world() frames(100) both() frames(60)
+C.p2.m.get_IsJack = true
+both() frames(1200)
+check("a grab that never ends does not keep it for ever", C.p2 == nil and not C.joined)
+world() frames(100) both() frames(5)
+check("(it is still being created)", W.coming == true and C.p2 == nil)
+frames(45) world() frames(100) W.empty = true both() W.coming = true frames(60)
+both() frames(60)
+check("while the character is being created it waits", C.leaving == true)
+W.coming, W.empty = false, nil
+person(0, true) C.made = W.npc
+frames(30)
+check("and takes away the one that had just arrived", W.npc == nil and not C.joined and C.session.stage == "out", C.session.stage)
+clean("the right moment")
+
+---------------------------------------------------------------- the companion of the story
+world({ npc = 0, jill = true })
+frames(700)
+local story = W.npc
+check("without old saves, nobody touches the companion of the story", W.npc == story and story.alive and #W.outs == 0 and W.ignore == nil)
+both() frames(60)
+check("player 2 plays with it", C.p2 == story and C.story == true and C.made == nil and said("the one of the story"))
+check("and it stays in the saved game", W.ignore == nil)
+both() frames(60)
+check("on leaving it is given back, not removed", C.p2 == nil and not C.joined and story.alive and W.npc == story and W.through == nil and #killed == 0 and #W.outs == 0)
+check("with its own head, health and grabs", story.tree.on == true and story.ctrl.move == false and story.ctrl.char == false and story.hp.now == 1200 and story.jack.no == false)
+clean("the companion of the story")
+
+---------------------------------------------------------------- the one that earlier versions left in the saved games
+world({ npc = 0, items = { version = 1 } })
+check("the first time it notes that there were test versions here", files["coop_settings.json"].old_saves == true)
+local stray = W.npc
+frames(20)
+check("the character left in the saved game is taken out", W.npc == nil and not stray.alive and #W.outs == 1 and W.outs[1][1] == 0 and W.outs[1][2] == 4 and W.outs[1][3] == 0)
+frames(10)
+check("and then player 2 may join", C.sweeping == nil)
+both() frames(60)
+check("with a new one", C.p2 ~= nil and C.made == C.p2)
+clean("left in the saved game")
+world({ npc = 0, file = { old_saves = true } }) W.slow = 1e9
+frames(10)
+check("while it goes, nobody is adopted", C.sweeping == true)
+frames(130)
+check("if the game does not take it out, it is removed", W.npc == nil and W.removed[1] == 0 and said("did not take it out"))
+frames(10)
+check("and that ends", C.sweeping == nil)
+clean("left in the saved game, by hand")
+world({ npc = 0, jill = false, file = { old_saves = true } })
+frames(100)
+check("playing as Carlos it is not touched", W.npc ~= nil and #W.outs == 0)
+world({ file = { old_saves = true } })
+frames(700) person(0, true) frames(100)
+check("a Carlos that arrives with the story is not touched", W.npc ~= nil and #W.outs == 0)
+world({ npc = 7, file = { old_saves = true } })
+frames(100)
+check("nor another character", W.npc ~= nil and #W.outs == 0)
+
+---------------------------------------------------------------- nobody to play with
+world() frames(100) W.empty = true both() frames(5)
+C.nobody() C.nobody() frames(2)
+check("no character here: it says so", shows("There is no character for player 2 in this part") ~= nil)
+frames(60)
+both() frames(30)
+check("and it can leave", not C.joined and C.session.stage == "out", C.session.stage)
+clean("nobody to play with")
+
+---------------------------------------------------------------- controllers
+world({ pad = false })
+frames(20)
+check("without the second controller it asks for it", said("@Save loaded. Second controller missing"))
+C.toggle() frames(3)
+check("and does not join", not C.joined and shows("The second controller is missing") ~= nil)
+C.pad = pad() frames(3)
+check("when it appears, it says how", said("@Second controller ready"))
+frames(60)
+both() frames(60)
+local was = C.pad
+C.pad = nil frames(3)
+check("if it turns off while playing, player 2 is told", (shows("The second controller is missing") or 0) > 960)
+C.pad = was frames(3)
+check("and when it comes back the message goes", shows("missing") == nil)
+clean("controllers")
+world({ pad = "via.hid.GamePadDevice" }) frames(100) both() frames(60) both() frames(60)
+check("a plain controller has no triggers and no light to give back", C.pad.reset == 0 and C.pad.light == 0 and C.pad.motor[0] == 0)
+clean("a plain controller")
+
+---------------------------------------------------------------- the menu and the options
+world() frames(100) both() frames(400)
+C.pad.b = L3R3 frames(30) C.pad.b = 0 frames(3)
+check("a short L3 + R3 brings player 2, without the menu", W.brought == 1 and not C.board.open)
+C.pad.b = L3R3 frames(70)
+check("one second: the menu", C.board.open == 2 and C.off2 == true)
+C.pad.b = 0 frames(5)
+check("on the half of player 2, over everything", (shows("RESIDENT EVIL 3") or 0) > 960 and __dibujo.high == 2)
+check("with its version", shows(S.VERSION) ~= nil)
+check("player 1 keeps playing", W.mask.f.Bits == 0)
+check("on Play", shows("Player 2 leaves") ~= nil and shows("Resume") ~= nil)
+press(C.pad, R1)
+check("L1 and R1 change the page", shows("Infinite ammo") ~= nil)
+press(C.pad, DOWN) press(C.pad, RIGHT)
+check("an option changes", S.set.endless == 1)
+check("and is saved", files["coop_settings.json"].endless == 1)
+local w = files.writes
+frames(300)
+check("only when something changes", files.writes == w)
+press(C.pad, UP) press(C.pad, RIGHT)
+check("the playable character is chosen here", C.who == "playable")
+check("and never remembered", files["coop_settings.json"].who == nil and files["coop_settings.json"].character == nil)
+press(C.pad, LEFT)
+check("and back", C.who == "companion")
+press(C.pad, R1) press(C.pad, RIGHT, 40)
+check("held, a number keeps going", S.set.camera > 110, S.set.camera)
+press(C.pad, UP)
+check("up from the first goes round to the last", shows("its original value") ~= nil)
+press(C.pad, CROSS)
+check("back to the usual", S.set.camera == 100 and S.set.endless == 0 and files["coop_settings.json"].camera == 100)
+C.pad.b = CIRCLE frames(3)
+check("Circle closes it, and the game does not get that Circle", not C.board.open and C.off2 == true)
+C.pad.b = 0 frames(2)
+check("afterwards it does", C.off2 == false and __dibujo.high == nil)
+C.pad.b = L3R3 frames(70) C.pad.b = 0 frames(5) press(C.pad, DOWN) press(C.pad, CROSS) frames(60)
+check("player 2 leaves from the menu", not C.joined and not C.board.open)
+C.pad.b = L3R3 frames(70) C.pad.b = 0 frames(5)
+check("without player 2 the menu takes the middle of the screen", C.board.open == 2 and (shows("RESIDENT EVIL 3") or 0) < 960 and __dibujo.high == 1)
+press(C.pad, DOWN)
+check("and offers to join", shows("Player 2 joins") ~= nil)
+press(C.pad, DOWN)
+check("what cannot be done says why", shows("Player 2 is not playing.") ~= nil)
+press(C.pad, UP) press(C.pad, CROSS) frames(60)
+check("player 2 joins from the menu", C.joined and C.p2 ~= nil)
+clean("the menu")
+
+---------------------------------------------------------------- the menu of player 1: the game must not get the buttons
+world() frames(100)
+W.mask.f.Bits = 0x30                                    -- the story is blocking two of them
+C.pad1.b = L3R3 frames(70)
+check("player 1 opens it too", C.board.open == 1 and shows("CO-OP OPTIONS") ~= nil)
+check("and the game gets no buttons", W.mask.f.Bits == -1)
+check("player 2 is not affected", C.mask == 0x30 and C.off2 == false)
+C.pad1.b = 0 frames(5)
+W.mask.f.Bits = 0x70                                    -- the story blocks another one meanwhile
+frames(2)
+check("still none", W.mask.f.Bits == -1 and C.mask == 0x70)
+press(C.pad1, CIRCLE)
+check("afterwards, the ones the story had blocked are still blocked", W.mask.f.Bits == 0x70 and C.board.open == nil)
+C.pad1.b = L3R3 frames(70) C.pad1.b = 0 frames(5)
+W.busy = true frames(3)
+check("a scene closes it", C.board.open == nil and W.mask.f.Bits == 0x70)
+C.pad1.b = L3R3 frames(70) C.pad1.b = 0 frames(5)
+check("and it does not open during one", C.board.open == nil)
+W.busy = false
+C.pad1.b = L3R3 frames(70) C.pad1.b = 0 frames(5)
+check("(open)", C.board.open == 1)
+frames(5, false)
+check("going to the title closes it and gives the buttons back", C.board.open == nil and W.mask.f.Bits == 0x70)
+clean("the menu of player 1")
+
+---------------------------------------------------------------- the file
+world({ file = { version = 1, camera = 9000, aim = 10, invert = true, vibration = false, triggers = "yes", endless = 7, damage = 1, auto = false, another = 3 } })
+check("numbers out of range are brought back into it", S.set.camera == 250 and S.set.aim == 40 and S.set.endless == 2)
+check("values of another kind are ignored", S.set.triggers == true)
+check("the others are read", S.set.invert == true and S.set.vibration == false and S.set.damage == 1)
+check("turning and tilting follow them", S.turn(2, false) == 5 and S.turn(2, true) == 0.8 and S.tilt(0.5) == -0.5)
+check("half the damage, rounded up", S.wound(7) == 4 and S.wound(0) == 0 and S.wound(-5) == -5)
+S.set.damage = 0
+check("none", S.wound(500) == 0)
+S.set.damage = 2
+check("all of it", S.wound(500) == 500)
+check("a new installation has no old saves to clean", (function() world() return files["coop_settings.json"].old_saves == nil and files["coop_settings.json"].camera == 100 end)())
+world({ file = { auto = true } })
+frames(40)
+check("joining by itself waits a moment", not C.joined)
+frames(100)
+check("and then joins", C.joined and C.p2 ~= nil)
+both() frames(400)
+check("if player 2 leaves it does not come back by itself", not C.joined)
+frames(10, false) frames(200)
+check("until another game is loaded", C.joined)
+clean("the file")
+
+---------------------------------------------------------------- Spanish
+world({ tongue = 5 })
+frames(100)
+check("the game in Spanish: the messages too", said("@Partida cargada. Jugador 2: mantené el panel táctil y apretá Options."))
+both() frames(2)
+check("also on the screen", shows("Entrando el jugador 2") ~= nil)
+world({ tongue = 32 })
+check("and in the Spanish of Latin America", S.lang() == "es")
+world({ tongue = 2 })
+check("any other language gets English", S.lang() == "en")
+
+print(string.format("%d good, %d bad", good, bad))
+os.exit(bad == 0)

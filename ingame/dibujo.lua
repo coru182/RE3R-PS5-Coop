@@ -302,10 +302,11 @@ local function build(i, out)
     local gui = go:call("createComponent(System.Type)", sdk.typeof(GUI))
     if not gui then return nil end
     gui = gui:add_ref()
-    gui:call("set_Segment", M(GUI, "get_Segment"):call(sgui) or 0)
+    local seg = M(GUI, "get_Segment"):call(sgui) or 0
+    gui:call("set_Segment", seg)
     gui:call("set_RenderOutputID", out)
     gui:call("set_Asset", M(GUI, "get_Asset"):call(sgui))
-    return { go = go, gui = gui, r = {}, c = {}, t = {}, i = {}, src = UI.donor, age = 0 }
+    return { go = go, gui = gui, r = {}, c = {}, t = {}, i = {}, src = UI.donor, age = 0, seg = seg, now = seg }
 end
 local function prepare(h)                                -- cuando cargo: esconde lo que traia y queda la vista vacia
     if h.view then return true end
@@ -327,7 +328,7 @@ local function inside(h, k, v)
 end
 -- Que queda arriba lo decide la prioridad (mayor = mas arriba; el juego usa hasta 8191). Se conserva la
 -- que cada elemento ya tenia mientras siga creciendo, para tocar lo menos posible.
-local TOP, GAP = 8000, 4
+local TOP, GAP, FRONT = 8000, 4, 60              -- FRONT: el ultimo segmento de via.gui, el que se dibuja despues de todos
 local function flush(list)
     for _, h in ipairs(hosts) do
         if h.use and h.view then
@@ -391,6 +392,8 @@ local function layers()
             h.sx, h.sy = 1 / (w[4] - w[2]), 1 / (w[5] - w[3])
             h.use, h.out = true, w[1]
             if h.gui:call("get_RenderOutputID") ~= w[1] then h.gui:call("set_RenderOutputID", w[1]) end
+            local seg = UI.high == i and FRONT or h.seg      -- la mitad que tiene el menu abierto va arriba de la interfaz del juego
+            if h.now ~= seg then h.gui:call("set_Segment", seg) h.now = seg end
             prepare(h)
             if h.view and h.shown ~= true then h.go:call("set_DrawSelf", true) h.shown = true end
         elseif h then
@@ -428,7 +431,7 @@ re.on_frame(function()
     if #list.k == 0 and not hosts[1] and not UI.play then return end
     local ok, e = pcall(function()
         local half = __coop and __coop.view
-        if n % 5 == 0 or not UI.ready or UI.half ~= half then UI.half, UI.ready = half, layers() end
+        if n % 5 == 0 or not UI.ready or UI.half ~= half or UI.was ~= UI.high then UI.half, UI.was, UI.ready = half, UI.high, layers() end
         if not UI.ready then wait = n + 30 return end
         flush(list)
     end)

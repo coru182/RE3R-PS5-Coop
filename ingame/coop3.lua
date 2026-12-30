@@ -9,6 +9,7 @@ local B = { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, TRIANGLE = 16, SQUARE = 64, R
 local NAMES = { [0] = "Carlos", [2] = "Jill", [4] = "Jill", [6] = "Nicholai", [7] = "Mikhail", [13] = "Tyrell", [14] = "Murphy" }
 local C = { n = 0, p1 = nil, p2 = nil, pad = nil, order = IDLE, act = 0 }      -- estado
 __coop = C
+C.T = __session and __session.text or function(en) return en end               -- lo que leen los jugadores, en ingles y en castellano (session.lua)
 
 ---------------------------------------------------------------- utiles
 local told = {}
@@ -47,7 +48,7 @@ local PADS = sdk.find_type_definition("via.hid.GamePad")
 local function find_pad()
     local is = single("InputSystem")
     local active = is and addr(is:call("get_ActiveUserDevice")) or 0
-    local devs, pick, seen = sdk.call_native_func(nil, PADS, "get_ConnectingDevices"), nil, {}
+    local devs, pick, seen, one = sdk.call_native_func(nil, PADS, "get_ConnectingDevices"), nil, {}, nil
     for i = 0, (devs and devs:call("get_Count") or 0) - 1 do
         local d = devs:call("get_Item", i)
         if d and d:call("get_DeviceKind") == 1 and d:call("get_Merged") ~= true and d:call("get_DeviceKindDetails") > 4 then
@@ -55,6 +56,7 @@ local function find_pad()
             seen[#seen + 1] = tostring(id) .. (addr(d) == active and " (activo)" or "")
             if C.pad_id then if id == C.pad_id then pick = d end
             elseif addr(d) ~= active and active ~= 0 then pick = pick or d end
+            if d ~= pick and (addr(d) == active or not one) then one = d end
         end
     end
     local s = table.concat(seen, ", ")
@@ -64,6 +66,7 @@ local function find_pad()
         log.info("control del jugador 2: " .. tostring(C.pad_id))
     end
     C.pad = C.pad_id and pick and pick:add_ref() or nil
+    C.pad1 = one and one:add_ref() or nil
     C.pad_addr = C.pad and addr(C.pad) or -1
     if C.pad then try("vibracion", C.own_shake, active, devs) try("canal", C.own_wave) end
 end
@@ -116,6 +119,7 @@ end
 local NPC = N .. "survivor.npc.NpcCondition"
 local spawn = { stage = "elegir", t = 0 }
 local function adopt(cond, how)
+    if C.claim then C.claim(cond, how == "creado" and spawn.info ~= nil) end      -- session.lua: de quien es ese personaje
     C.p2 = cond:add_ref()
     C.type2 = cond:call("get_SurvivorType")
     C.ctrl = cond:call("get_NpcController") C.ctrl = C.ctrl and C.ctrl:add_ref()
@@ -133,9 +137,10 @@ local function adopt(cond, how)
     log.info("Aparecio " .. (NAMES[C.type2] or "el acompanante") .. ". Movelo con el segundo control.")
     spawn.stage = "listo"
 end
-local function nothing(why)
-    log.info((C.warned and "" or "@") .. why .. " Pruebo solo la pantalla dividida.")
+local function nothing(why)                     -- no hay a quien traer: se avisa una vez y se sigue probando
+    if not C.warned then log.info(why) end
     C.warned = true
+    if C.nobody then C.nobody() end
     spawn.stage, spawn.t, spawn.tries = "nada", os.clock(), (spawn.tries or 0) + 1
 end
 local function list_prefabs(sm)
@@ -189,13 +194,12 @@ end
 local function spawn_step()
     local sm = single("SurvivorManager")
     if not sm or spawn.stage == "listo" then return end
-    if spawn.stage == "nada" then               -- sin personaje: la camara 2 sigue al jugador 1, y se vuelve a buscar
-        C.tr2 = C.p1:call("get_GameObject"):call("get_Transform"):add_ref()
-        if os.clock() - spawn.t < 30 or spawn.tries >= 20 then return end
+    if spawn.stage == "nada" then
+        if os.clock() - spawn.t < min(30, 5 * spawn.tries) then return end
         spawn = { stage = "elegir", t = 0, tries = spawn.tries }
     end
     local npc = sm:call("get_Npc")
-    if alive(npc) and spawn.stage ~= "esperar" then return adopt(npc, spawn.stage == "elegir" and "ya estaba en la partida" or "creado") end
+    if alive(npc) and spawn.stage ~= "esperar" then return adopt(npc, "ya estaba en la partida") end
     if spawn.stage == "elegir" then
         local i = list_prefabs(sm)
         if not i then nothing("En esta parte del juego no hay un personaje disponible.") return end
@@ -917,11 +921,10 @@ C.stick_setup()
 local function control()
     if not C.p2 then return end
     local b, lx, ly, rx, ry = 0, 0, 0, 0, 0
-    if C.pad and not C.menu then
+    if C.pad and not C.menu and not C.off2 then
         b = C.pad:call("get_Button") or 0
         local l, r = C.pad:call("get_AxisL"), C.pad:call("get_AxisR")
-        lx, ly, rx, ry = l.x, l.y, r.x, r.y
-        if C.R then C.R.toggle(b) end
+        lx, ly, rx, ry = l.x, l.y, r.x, __session.tilt(r.y)
         if C.down then b, lx, ly = 0, 0, 0 end         -- caido: solo puede mover la camara
     end
     local down = b & ~prev
@@ -936,7 +939,8 @@ local function control()
     lx, ly = C.stick(lx, ly)
     rx, ry = abs(rx) < 0.18 and 0 or rx, abs(ry) < 0.18 and 0 or ry
     if C.yaw then
-        local k = (b & B.L2 ~= 0) and 1.3 or 2.6
+        local aims = b & B.L2 ~= 0
+        local k = __session.turn(aims and 1.3 or 2.6, aims)
         C.yaw = (C.yaw - rx * k * dt) % (2 * pi)
         local up, side = C.jump_step(rx ~= 0 or ry ~= 0)
         C.yaw = (C.yaw + side) % (2 * pi)
@@ -947,7 +951,10 @@ local function control()
     -- Mientras cambia de arma baja los brazos: si sigue apuntando se queda con los movimientos del arma anterior.
     C.tap = down                                    -- lo recien apretado, para los pasos con la X
     -- Esquivar, caminar de costado y la media vuelta los tiene solo un personaje de los que se manejan (jugador.lua).
-    if down & B.R1 ~= 0 and C.R and not C.R.stage then C.note = { s = "ESQUIVAR: L3 + R3 DOS SEGUNDOS", t = C.n + 150 } end
+    if down & B.R1 ~= 0 and not C.real and (C.dodges or 0) < 2 then
+        C.dodges = (C.dodges or 0) + 1
+        C.note = { s = C.T("ONLY THE PLAYABLE CHARACTER CAN DODGE (L3 + R3: OPTIONS)", "SOLO EL PERSONAJE JUGABLE ESQUIVA (L3 + R3: OPCIONES)"), t = C.n + 180 }
+    end
     local hold = b & B.L2 ~= 0 and not (gun.ty and not gun.ok) and C.n >= (gun.calm or 0)
     C.hold = hold
     try("medida", measure)
@@ -988,7 +995,6 @@ local function control()
     try("golpes", wounds)
     if C.n % 10 == 0 then try("atrapado", grabbed) end
     try("movimientos del agarre", C.held_moves, held)
-    if down & B.DOWN ~= 0 then try("traer", C.bring) end
     local p = C.tr2:call("get_Position")
     try("caminar", C.walk, p, m > 0.5 and not hold and not jack and not C.down, dt)
     if C.n % 150 == 0 and (m > 0 or b ~= 0) and (C.nt or 0) < 80 then
@@ -1131,10 +1137,16 @@ local function rays_off()                       -- true cuando el trazado de ray
             m:call("set_IsRayTracingOn", false)
         elseif not rays.told then
             rays.told = true
-            log.info("@Apaga el trazado de rayos en Opciones, Graficos. Con eso prendido no divido la pantalla.")
+            log.info("@" .. C.T("Turn ray tracing off in Options, Graphics. The screen cannot be split with it on.", "Apaga el trazado de rayos en Opciones, Graficos. Con eso prendido no divido la pantalla."))
         end
     end
     return not on and (rays.n == 0 or C.n - rays.t > 45)
+end
+function C.rays_back()                          -- sin jugador 2 y ya sin su camara: como lo tenia el juego
+    if rays.n == 0 then return end
+    local m = sdk.get_managed_singleton("hikako.raytracing.RayTracingManager")
+    if m and m:call("get_IsRayTracingOn") ~= true then m:call("set_IsRayTracingOn", true) log.info("vuelvo a prender el trazado de rayos") end
+    rays = { t = 0, n = 0 }
 end
 local function interfaces()                     -- el juego reparte su interfaz entre las salidas 1 y 2: con la pantalla dividida va toda al jugador 1
     local sc = native("get_CurrentScene")
@@ -1486,7 +1498,7 @@ local function split(on, menu)
             if not ok then
                 cam.fail = true
                 log.info("ERROR camara 2: " .. tostring(e))
-                log.info("@No pude armar la segunda camara. Se puede seguir con pantalla completa.")
+                log.info("@" .. C.T("The second camera could not be made. Please report it with the log.", "No pude armar la segunda camara. Avisame con el informe."))
                 if cam.go then cam.go:call("set_DrawSelf", false) end
                 return
             end
@@ -2369,6 +2381,7 @@ local function life_step()                      -- cada cuadro
     -- lo que el juego si le baja (fuego, veneno) tambien cuenta, sin sumarlo dos veces
     local loss = max(life.hit, life.base - h:call("get_CurrentHitPoint"))
     life.hit = 0
+    local easy = __session and __session.wound      -- cuanto le sacan los golpes, segun el menu
     local grab = C.p2:call("get_IsJackFromEnemy") == true
     if C.down then life.grab = nil          -- lo que pasa mientras esta caido no se le cobra al levantarse
     elseif grab then life.grab = life.grab or max(C.n, life.safe)
@@ -2376,6 +2389,7 @@ local function life_step()                      -- cada cuadro
         if C.n - life.grab > 90 and (life.last or -1) < life.grab and loss <= 0 then loss = floor(life.full / 6) told_life("agarre sin aviso de dano: le saco " .. loss) end
         life.grab = nil
     end
+    if easy then loss = easy(loss) end
     if loss > 0 and not C.down and C.n >= life.safe then
         life.now = max(0, life.now - loss)
         if life.now == 0 then
@@ -2523,11 +2537,11 @@ local function hud_setup()       -- en una funcion aparte: Lua admite 200 locale
         local k = life.raise / RAISE
         draw.filled_rect(960, 0, 960, 1080, tone(0, 0.3))
         edge(0x1818B0, 0.4)
-        words("FUERA DE COMBATE", 1440, 470, RED, 1, 44, true)
-        words(k > 0 and name1 .. " te levanta" or name1 .. " tiene que venir a tu lado", 1440, 530, WHITE, 0.9, 26, true)
+        words(C.T("DOWN", "FUERA DE COMBATE"), 1440, 470, RED, 1, 44, true)
+        words((k > 0 and C.T("%s is helping you up", "%s te levanta") or C.T("%s has to come next to you", "%s tiene que venir a tu lado")):format(name1), 1440, 530, WHITE, 0.9, 26, true)
         gauge(1290, 578, 300, 6, k, WHITE, 1)
         -- en la mitad del jugador 1, que es quien lo puede levantar
-        words(life.close and "LEVANTANDO A " .. name2 or string.format("%s FUERA DE COMBATE  %d m", name2, floor((life.away or 0) + 0.5)), 480, 150, life.close and WHITE or RED, 1, 28, true)
+        words(life.close and C.T("HELPING %s UP", "LEVANTANDO A %s"):format(name2) or C.T("%s IS DOWN  %d m", "%s FUERA DE COMBATE  %d m"):format(name2, floor((life.away or 0) + 0.5)), 480, 150, life.close and WHITE or RED, 1, 28, true)
         if k > 0 or life.close then gauge(330, 192, 300, 6, k, WHITE, 1) end
     end
     local function cross()                          -- mira del jugador 2, en el centro de su mitad
@@ -2579,8 +2593,8 @@ C.door_setup = function()
         local latch, own = d:call("isValidTriggerUnlock", side) == true, d:get_field("_bCustomJackPremise") == true
         w.calm = C.n + 60
         local did = "no"
-        if locked or latch then note("CERRADA")
-        elseif away > FAR then note(C.name1 and C.name1 .. " ESTA LEJOS" or "MUY LEJOS")
+        if locked or latch then note(C.T("LOCKED", "CERRADA"))
+        elseif away > FAR then note(C.T("%s IS FAR AWAY", "%s ESTÁ LEJOS"):format(C.name1 or C.T("PLAYER 1", "EL JUGADOR 1")))
         elseif not busy and not asleep and not own then
             did = tostring(d:call("requestForceOpen", side))
             w.now = { e = e, t = C.n }
@@ -2742,7 +2756,7 @@ C.stay_setup = function()
         if s.bad < WAIT then return end
         told(string.format("vuelve con el jugador 1: %s, a %.1f m, mapa %d paso %s, jugador 1 en el mapa %d", why, far, id, tostring(at), id1))
         C.bring()
-        C.note = { s = C.name1 and "VUELVE CON " .. C.name1 or "VUELVE", t = C.n + 120 }
+        C.note = { s = C.T("BACK WITH %s", "VUELVE CON %s"):format(C.name1 or C.T("PLAYER 1", "EL JUGADOR 1")), t = C.n + 120 }
     end
 end
 C.stay_setup()
@@ -3347,6 +3361,8 @@ C.feel_setup = function()
         end
         if C.n % 60 == 0 or f.free == nil then
             f.free, f.still = setting("hikako.AdaptiveTriggerManager", "get_isOptionSettingAdaptiveTriggerOff"), setting("offline.VibrationManager", "get_isOptionSettingVibrationOff")
+            local o = C.set                         -- y lo que se eligio en el menu para este control
+            if o then f.free, f.still = f.free or o.triggers == false, f.still or o.vibration == false end
         end
         local play = C.p2 ~= nil and life.now ~= nil and not C.menu
         if play then
@@ -3435,15 +3451,19 @@ C.bag_setup = function()
         if not hand then return end
         local id = kinds(hand)[1]
         bag.left[id] = (bag.left[id] or 0) + bag.size[hand]
-        note("SIN BALAS: UN CARGADOR DE PISTOLA")
+        note(C.T("NO AMMUNITION: ONE HANDGUN MAGAZINE", "SIN BALAS: UN CARGADOR DE PISTOLA"))
         told("sin balas en ninguna arma: recibe " .. bag.size[hand] .. " de pistola")
         return true
     end
     bag.meet, bag.kinds_of = meet, kinds            -- para el personaje jugable, que tiene su propio inventario
-    -- SOLO PARA ESTA PRUEBA: balas de sobra para los dos. Las de verdad se recuerdan aparte y son las que se guardan.
+    -- Balas infinitas, del menu: las de verdad se recuerdan aparte (bag.saved), son las que se guardan y vuelven al apagarlo.
     local PLENTY = 990
-    function C.plenty()                             -- cada segundo
-        if not bag.saved then bag.saved = {} for id, n in pairs(bag.left) do bag.saved[id] = n end end
+    function C.plenty(how)                          -- cada segundo; 0: no, 1: el jugador 2, 2: los dos
+        if how == 0 then
+            if bag.saved then for id, n in pairs(bag.saved) do bag.left[id] = n end bag.saved = nil end
+            return
+        end
+        if not bag.saved then bag.saved = {} end
         for _, a in ipairs(gun.list or {}) do
             meet(a.w)
             for _, id in ipairs(kinds(a.w)) do
@@ -3451,6 +3471,7 @@ C.bag_setup = function()
                 if (bag.left[id] or 0) < PLENTY then bag.left[id] = PLENTY end
             end
         end
+        if how < 2 then return end
         local inv = C.p1 and C.p1:call("get_Inventory")
         local main = inv and inv:call("get_MainSlot")
         if not main or main:call("get_IsWeapon") ~= true then return end
@@ -3524,7 +3545,7 @@ C.bag_setup = function()
                 rel = { ty = ty, t = C.n }
                 C.loading = true
                 return RELOAD
-            elseif down & (B.SQUARE | B.R2) ~= 0 and not gift then note("SIN BALAS") end
+            elseif down & (B.SQUARE | B.R2) ~= 0 and not gift then note(C.T("NO AMMUNITION", "SIN BALAS")) end
         end
         if empty and pull then return 0 end
     end
@@ -3547,7 +3568,10 @@ C.bag_setup = function()
     local function gain(id, n)                      -- le entra algo al inventario
         local v = value(id)
         if v then for _ = 1, min(n, 9) do bag.heal[#bag.heal + 1] = { v = v, id = id } end
-        else bag.left[id] = (bag.left[id] or 0) + n end
+        else
+            bag.left[id] = (bag.left[id] or 0) + n
+            if bag.saved and bag.saved[id] then bag.saved[id] = bag.saved[id] + n end
+        end
     end
     -- Que sale de mezclar dos cosas lo dice la lista del juego: plantas entre si y polvoras entre si.
     local function mix(a, b)
@@ -3622,15 +3646,15 @@ C.bag_setup = function()
         w.check = { t = C.n, e = e }
     end
     local function drink(id)                        -- id: esa cura; sin id, la que mejor viene
-        if #bag.heal == 0 then note("SIN CURAS") return end
-        if life.now >= life.full then note("VIDA COMPLETA") return end
+        if #bag.heal == 0 then note(C.T("NOTHING TO HEAL WITH", "SIN CURAS")) return end
+        if life.now >= life.full then note(C.T("FULL HEALTH", "VIDA COMPLETA")) return end
         table.sort(bag.heal, function(x, y) return x.v < y.v end)
         local need, k = life.full - life.now, nil           -- la mas chica que alcance; si ninguna alcanza, la mas grande
         for i, h in ipairs(bag.heal) do if id == nil and h.v >= need or h.id == id then k = i break end end
         local v = table.remove(bag.heal, k or #bag.heal).v
         life.now = floor(min(life.full, life.now + v))
         told(string.format("el jugador 2 se cura %d, le quedan %d", v, #bag.heal))
-        note("CURADO")
+        note(C.T("HEALED", "CURADO"))
     end
     -- Al jugador 1, si esta al lado: del otro lado, lo que lo cura a el tambien cura a los dos; esto no, por eso se corrige life.heal.
     local function give(id)
@@ -3638,16 +3662,16 @@ C.bag_setup = function()
         local h = C.p1:call("get_HitPointController")
         local now, full = h:call("get_CurrentHitPoint"), h:call("get_DefaultHitPoint")
         local a, b = C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
-        local who = C.name1 or "EL JUGADOR 1"
-        if (a.x - b.x) ^ 2 + (a.z - b.z) ^ 2 > 9 or abs(a.y - b.y) > 2 then note(who .. " ESTA LEJOS") return end
-        if now <= 0 or now >= full then note(who .. " NO LO NECESITA") return end
+        local who = C.name1 or C.T("PLAYER 1", "EL JUGADOR 1")
+        if (a.x - b.x) ^ 2 + (a.z - b.z) ^ 2 > 9 or abs(a.y - b.y) > 2 then note(C.T("%s IS FAR AWAY", "%s ESTÁ LEJOS"):format(who)) return end
+        if now <= 0 or now >= full then note(C.T("%s DOES NOT NEED IT", "%s NO LO NECESITA"):format(who)) return end
         for i, q in ipairs(bag.heal) do
             if q.id == id then
                 table.remove(bag.heal, i)
                 local to = floor(min(full, now + q.v))
                 h:call("set_CurrentHitPoint", to)
                 life.heal = to
-                note("CURASTE A " .. who)
+                note(C.T("YOU HEALED %s", "CURASTE A %s"):format(who))
                 told(string.format("el jugador 2 cura al 1: de %d a %d, le quedan %d", now, to, #bag.heal))
                 return
             end
@@ -3659,7 +3683,10 @@ C.bag_setup = function()
     local FILE = "player2.json"
     local function pack()
         local o = { version = 1, left = {}, mag = {}, first = {}, heal = {} }
-        for id, n in pairs(bag.saved or bag.left) do if n > 0 then o.left[#o.left + 1] = { id, floor(n) } end end
+        for id, n in pairs(bag.left) do
+            n = bag.saved and bag.saved[id] or n        -- con balas infinitas, las que tenia de verdad
+            if n > 0 then o.left[#o.left + 1] = { id, floor(n) } end
+        end
         for ty, n in pairs(bag.mag) do o.mag[#o.mag + 1] = { ty, floor(n), floor(bag.size[ty] or 0) } end
         for id in pairs(bag.first) do o.first[#o.first + 1] = id end
         for _, l in ipairs({ o.left, o.mag }) do table.sort(l, function(x, y) return x[1] < y[1] end) end
@@ -3709,7 +3736,7 @@ C.bag_setup = function()
     local function arm_name(ty)
         local ok, s = pcall(function() return single("gamemastering.ItemManager"):call("getWeaponName", ty, 0) end)
         s = ok and s and tostring(s) or ""
-        return #s > 0 and #s < 60 and s or "arma " .. ty
+        return #s > 0 and #s < 60 and s or C.T("weapon ", "arma ") .. ty
     end
     local function plain(s)                         -- textos del juego: sin marcas ni saltos de linea
         return (s:gsub("<[^>]*>", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
@@ -3958,14 +3985,14 @@ C.bag_setup = function()
     local function commands(q)
         local o = {}
         local function put(s, what, help, pic) o[#o + 1] = { s, what, help, pic = pic } end     -- pic: el dibujo de esa orden en el juego
-        if q.arm and q.ty ~= gun.ty then put(say("equip", "Equipar"), "equipar", say("equip_help", "La toma en la mano."), 3) end
+        if q.arm and q.ty ~= gun.ty then put(say("equip", C.T("Equip", "Equipar")), "equipar", say("equip_help", C.T("Takes it in the hand.", "La toma en la mano.")), 3) end
         if q.heal then
-            local use = say("use", "Usar")
-            put(use, "usar", say("use_help", "Se cura."), 2)
-            put(use .. ": " .. (C.name1 or "JUGADOR 1"), "dar", q.s .. ": " .. (C.name1 or "JUGADOR 1"), 2)
+            local use, one = say("use", C.T("Use", "Usar")), C.name1 or C.T("PLAYER 1", "JUGADOR 1")
+            put(use, "usar", say("use_help", C.T("Heals.", "Se cura.")), 2)
+            put(use .. ": " .. one, "dar", q.s .. ": " .. one, 2)
         end
-        put(say("mix", "Combinar"), "mezclar", say("mix_help", "Con sus balas, su arma u otra planta."), 6)
-        if q.arm or q.heal then put(say("pad", "Acceso rapido"), "cruceta", say("pad_help", "Queda en una flecha de la cruceta."), 5) end
+        put(say("mix", C.T("Combine", "Combinar")), "mezclar", say("mix_help", C.T("With its ammunition, its weapon or another herb.", "Con sus balas, su arma u otra planta.")), 6)
+        if q.arm or q.heal then put(say("pad", C.T("Shortcut", "Acceso rápido")), "cruceta", say("pad_help", C.T("Goes on one arrow of the D-pad.", "Queda en una flecha de la cruceta.")), 5) end
         return o
     end
     local function press(down)                      -- X y Circulo segun en que se esta
@@ -3989,7 +4016,7 @@ C.bag_setup = function()
             elseif yes then
                 if bag.cur == bag.from then bag.mode = nil
                 elseif combine(bag.grid[bag.from], q) then bag.mode = nil
-                else note("NO SE PUEDEN COMBINAR") end
+                else note(C.T("THEY CANNOT BE COMBINED", "NO SE PUEDEN COMBINAR")) end
             elseif down & PADS ~= 0 then move(down) end
         elseif bag.mode == "cruceta" then           -- la flecha elige el lugar; X lo asigna, y lo que habia pasa al lugar viejo
             for i = 1, 4 do if down & DIR[i] ~= 0 then bag.to = i end end
@@ -4040,10 +4067,6 @@ C.bag_setup = function()
             return b & mask
         end
         layout()
-        if down & L3 ~= 0 and pieces() then         -- para comparar: las piezas del juego, o lo dibujado aca
-            pieces().on = not pieces().on
-            told("inventario " .. (pieces().on and "con las piezas del juego" or "dibujado"))
-        end
         press(down)
         C.keys_down = down & ~KEYS
         return b & ~KEYS
@@ -4162,7 +4185,7 @@ C.bag_setup = function()
         if mixing then for i = 0, n - 1 do fits[i] = i + from ~= bag.from and match(bag.grid[bag.from], bag.grid[i + from]) ~= nil end end
         local flash = bag.flash and C.n - bag.flash_t < 40 and bag.flash - from or nil
         draw.filled_rect(960, 0, 960, 1080, hud.tone(0x080808, a * 0.62))
-        hud.words(say("title", "INVENTARIO"), X0 + 187, 84, hud.WHITE, a, 32, true)
+        hud.words(say("title", C.T("INVENTORY", "INVENTARIO")), X0 + 187, 84, hud.WHITE, a, 32, true)
         rule(X0 - 12, 134, 400, a * 0.7)
         local moving = bag.mode == "mover"
         local view = {}
@@ -4187,8 +4210,8 @@ C.bag_setup = function()
         if set and on() then                        -- que va a pasar con esa flecha, con las palabras del juego
             local key, other = on().key, false
             for i = 1, 4 do other = other or bag.pads[i] == key end
-            if bag.pads[bag.to] == key then label = say("pad_erase", "Borrar") elseif other then label = say("pad_move", "Cambiar")
-            elseif list[bag.to] then label = say("pad_swap", "Reemplazar") else label = say("pad_new", "Asignar") end
+            if bag.pads[bag.to] == key then label = say("pad_erase", C.T("Remove", "Borrar")) elseif other then label = say("pad_move", C.T("Change", "Cambiar"))
+            elseif list[bag.to] then label = say("pad_swap", C.T("Replace", "Reemplazar")) else label = say("pad_new", C.T("Assign", "Asignar")) end
         end
         local done = not set and bag.done and C.n - bag.done_t < 20 and bag.done or nil
         if not (p and p.quick({ list = list, here = set and bag.to or nil, set = set, done = done, label = label })) then cross(list, set and bag.to, set, a, 1700, 330) end
@@ -4202,17 +4225,17 @@ C.bag_setup = function()
             rule(1448, 800, 440, a * 0.7)
             for i, s in ipairs(wrap(short, 21, 420)) do if i <= 5 then hud.words(s, 1460, 784 + i * 27, 0xD0D0D0, a, 21) end end
         end
-        local help = C.note and C.note.s or bag.mode == "menu" and bag.menu.list[bag.menu.at][3] or mixing and say("mixing", "Elegi con que combinarlo.")
-            or moving and say("moving", "Elegi a donde moverlo.") or set and say("padding", "Elegi una flecha y confirma.") or nil
+        local help = C.note and C.note.s or bag.mode == "menu" and bag.menu.list[bag.menu.at][3] or mixing and say("mixing", C.T("Choose what to combine it with.", "Elegí con qué combinarlo."))
+            or moving and say("moving", C.T("Choose where to move it.", "Elegí a dónde moverlo.")) or set and say("padding", C.T("Choose an arrow and confirm.", "Elegí una flecha y confirmá.")) or nil
         local keys
         if bag.mode then keys = buttons("ok", "back") elseif q then keys = buttons("move", "ok", "close") else keys = buttons("close") end
         if keys and p and p.guide(help, keys) then return end
         if help then hud.words(help, 1440, 944, 0xD8D8D8, a, 23, true) end
         local x = 1880                              -- los botones, de derecha a izquierda
         local function key(s, f) x = x - hud.wide(s, 24) hud.words(s, x, 1000, hud.WHITE, a, 24) x = x - 26 f(x, 1016, 0.62, a) x = x - 40 end
-        key(bag.mode and say("back", "Cancelar") or say("close", "Cerrar"), hud.ring)
-        if q or bag.mode then key(say("ok", "Confirmar"), hud.button) end
-        if q and not bag.mode then key(say("move", "Mover"), hud.square) end
+        key(bag.mode and say("back", C.T("Cancel", "Cancelar")) or say("close", C.T("Close", "Cerrar")), hud.ring)
+        if q or bag.mode then key(say("ok", C.T("Confirm", "Confirmar")), hud.button) end
+        if q and not bag.mode then key(say("move", C.T("Move", "Mover")), hud.square) end
     end
     function C.items(down)                          -- cada cuadro
         C.near, C.seen = nil, nil
@@ -4244,7 +4267,7 @@ C.bag_setup = function()
             if best.ok then take(best)
             else
                 w.calm = C.n + 60
-                note(C.name1 and "LO TIENE QUE LEVANTAR " .. C.name1 or "NO LO PODES LEVANTAR")
+                note(C.T("%s HAS TO TAKE IT", "LO TIENE QUE LEVANTAR %s"):format(C.name1 or C.T("PLAYER 1", "EL JUGADOR 1")))
                 told(string.format("no lo levanta: objeto %d x%d, arma %s, otro adentro %s, con lugar %s, avisa al juego %s", best.id, best.n, tostring(best.o:get_field("WeaponType")),
                     tostring(best.o:get_field("AdditionalItemId")), tostring(best.pos ~= nil), tostring(best.pos ~= nil and best.pos:call("get_AccessItemCallback") ~= nil)))
             end
@@ -4350,6 +4373,7 @@ function C.forget()                             -- el personaje del jugador 2 ya
     heard.at, heard.gun1, heard.hand, heard.tag2, heard.seen, heard.made, heard.wait, heard.asked, heard.mute, heard.last = {}, nil, nil, nil, nil, nil, nil, nil, nil, 0
     hunt.g1, hunt.list, hunt.on2, hunt.zone, hunt.lod, hunt.held = nil, {}, {}, {}, {}, nil
     life.me, life.hp_addr, life.now, C.down = nil, nil, nil, nil
+    C.story = nil
     C.fight, C.hold, C.loading, C.dir, C.jog, C.act, C.order = nil, false, nil, nil, false, 0, IDLE
     spawn = { stage = "elegir", t = 0 }
     C.warned, C.armed, C.left, C.auto_set = nil, nil, nil, nil
@@ -4357,19 +4381,24 @@ function C.forget()                             -- el personaje del jugador 2 ya
     kick.full, kick.set, kick.low, kick.shot = nil, nil, nil, nil
     step = { t = 0, k = 0 }
 end
+local function let_go(c)                       -- nadie sigue mirando ni persiguiendo a ese personaje
+    C.hold = false
+    point_at()
+    local g, em = c and c:call("get_GameObject"), single("EnemyManager")
+    hunt.own = true
+    try("soltar", each, g and em and em:call("get_ActiveEnemyList"), function(e) local h = obj(e:call("get_HateController")) if h then h:call("lose", g) end end)
+    hunt.own = nil
+end
+-- La sesion (session.lua): entrar y salir, las opciones y su menu.
+if __session then
+    try("sesion", __session.start, C, { try = try, alive = alive, single = single, each = each, addr = addr, obj = obj, let_go = let_go,
+        busy = function() return C.p1 ~= nil and busy() end, coming = function() return spawn.stage == "esperar" end })
+end
 -- El personaje jugable (jugador.lua): lo que necesita de aca.
 if __jugador then
     try("jugable", __jugador, C, { try = try, comp = comp, addr = addr, single = single, each = each, alive = alive, obj = obj, B = B, WT = WT, codes = PLAYER, names = NAMES, arsenal = arsenal, moves = moves,
         free_part = free_part, wounds = wounds, grabbed = grabbed, hit = life.on_hit, busy = busy, side = side_of_p1, gun = function() return gun end,
-        settle = function() spawn.stage, C.armed = "listo", true end,
-        let_go = function(c)                        -- nadie sigue mirando ni persiguiendo a ese personaje
-            C.hold = false
-            point_at()
-            local g = c and c:call("get_GameObject")
-            hunt.own = true
-            try("soltar", each, g and single("EnemyManager"):call("get_ActiveEnemyList"), function(e) local h = obj(e:call("get_HateController")) if h then h:call("lose", g) end end)
-            hunt.own = nil
-        end })
+        settle = function() spawn.stage, C.armed = "listo", true end, let_go = let_go })
 end
 re.on_pre_application_entry("UpdateBehavior", function()
     C.n = C.n + 1
@@ -4386,8 +4415,9 @@ re.on_pre_application_entry("UpdateBehavior", function()
         if ready == 12 then __partida() __dibujo.play = true end
     end
     if C.n % 30 == 0 and ready > 0 then try("controles", find_pad) end
+    try("sesion", __session.step, ready >= 16 and C.p1 ~= nil)
     if ready >= 16 and C.p1 then
-        if (C.n % 15 == 0 or spawn.stage == "esperar") and not (R and R.stage == "irse") and not try("escena", busy) then try("personaje", spawn_step) end
+        if C.joined and not C.sweeping and (C.n % 15 == 0 or spawn.stage == "esperar") and not (R and R.stage == "irse") and not try("escena", busy) then try("personaje", spawn_step) end
         if C.p2 and C.n % 240 == 0 and (C.nh or 0) < 6 then C.nh = (C.nh or 0) + 1 try("salud", health) end
         try("vida", life_step)
         try("control", C.real and R.control or control)
@@ -4397,7 +4427,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
         try("postura", C.posture)
         try("paso", C.gait)
         if C.n % 5 == 1 then try("zona", C.stay) end
-        if C.p2 and gun.list and C.n % 60 == 3 then try("balas de sobra", C.plenty) end
+        if C.p2 and gun.list and C.n % 60 == 3 then try("balas de sobra", C.plenty, C.set.endless) end
         if C.n % 300 == 7 and C.p2 and gun.list then try("guardar", C.keep) end
         try("pensar", think)
         if R then try("jugable", R.step) end
@@ -4428,7 +4458,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@Coop RE3, prueba 35. Carga una partida que no te importe y no la guardes.") end
+    if C.n == 1 then log.info("@" .. C.T("Mod ready. Load your save.", "Mod listo. Carga tu partida.")) end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __estado()
         local now = os.clock()
@@ -4437,15 +4467,14 @@ re.on_frame(function()
         log.info(string.format("pulso: cuadro %d, %.0f por segundo, coop %.2f ms (max %.1f), hooks %d, esperas %d, memoria %d KB", C.n, fps, a, x, h, m, k))
     end
     if __piezas then try("piezas", __piezas.step, cam.on == true and C.p2 ~= nil and not C.menu) end
+    if C.board then try("menu coop", C.board.draw) end
     if not cam.on then return end
     if not cam.since or C.n - cam.since < 12 then return end   -- al dividir, el dibujo tarda unos cuadros en acomodarse a las mitades
     try("interfaz", function()
         local ty = C.p1 and C.p1:call("get_SurvivorType")
-        C.name1, C.name2 = (NAMES[ty] or "Jugador 1"):upper(), (NAMES[C.type2] or "Jugador 2"):upper()
+        C.name1, C.name2 = (NAMES[ty] or C.T("Player 1", "Jugador 1")):upper(), (NAMES[C.type2] or C.T("Player 2", "Jugador 2")):upper()
         if not C.menu and menu_open() then C.menu = true end    -- al abrir la pausa, lo dibujado se va en ese mismo cuadro
         hud.life(C.name1, C.name2)
-        if not C.pad then hud.words("Falta el segundo control", 1440, 60, hud.AMBER, 1, 28, true)
-        end
         C.bag_draw()
         if C.hold and not C.menu then hud.cross() end
     end)
