@@ -2115,8 +2115,9 @@ local hunt = { list = {}, k = 0, logs = 0 }
 -- away player 1 is (EnemyDefine.LOD). For the ones after player 2, neither depends on where player 1 is.
 -- Distance also decides how often an enemy is animated: the ones far from player 1 look choppy. The ones near
 -- player 2 (hunt.lod) are always treated as if they were close, no matter who they chase.
-hunt.on2, hunt.zone, hunt.lod = {}, {}, {}
+hunt.on2, hunt.zone, hunt.lod, hunt.mind, hunt.roam, hunt.crowd = {}, {}, {}, {}, {}, {}
 hunt.FLUID = 62                                 -- metres: a little more than how far player 2 can go (C.stay_setup)
+hunt.SIGHT, hunt.LEAVE = 24, 34                 -- metres: from how far they notice player 2, and when they give up on them
 sdk.hook(sdk.find_type_definition(N .. "EnemyManager"):get_method("getLOD"), function(args)
     thread.get_hook_storage().e = hunt.lod[sdk.to_int64(args[3])]
 end, function(ret)
@@ -2143,7 +2144,114 @@ end, function(ret)
     end
     return ret
 end)
-local function told_hunt(s) if hunt.logs < 30 then hunt.logs = hunt.logs + 1 log.info(s) end end
+local function told_hunt(s) if hunt.logs < 60 then hunt.logs = hunt.logs + 1 log.info(s) end end
+-- Player 1's place also decides who is awake. The game keeps one position for all the enemies (EnemyManager.LastPlayerPosition):
+-- with it they know if someone walked into the zone that gets up the ones leaning on a car, eating or sitting (they play a
+-- "role" until then), and if someone is in the zone they guard. With nobody in that one they do not think, forget who
+-- they were after and go back to their place. Both zones are looked at again here with player 2's position.
+-- Besides, nobody attacks while player 1 is in a safe room, and the ones that are only part of the scenery (Em0000FeatherBody)
+-- are animated less often the further they are from player 1's camera.
+do
+    local ROLE, PINNED = 0x200, 0x100               -- ConditionStateBitFlag: PLAYING_ROLE and TRANSFIX_PLAY_SE (stuck to something)
+    local QUIET = { [0] = true, [1] = true, [6] = true, [7] = true, [16] = true, [17] = true }      -- RolePattern: idle, loitering, lounge, eating, pose, preparation
+    local ZONES = { { "ActionStartZone", "ForceActionStartFlag" }, { "ActionEndZone", "ForceActionEndFlag" } }
+    local HOME = "<IsInsideTerritory>k__BackingField"
+    local CLOSE, PATIENCE, CROWD = 6, 120, 26       -- metres and frames next to one that is not waiting for anything else; metres for the scenery
+    local function inside(zone, at) return zone ~= nil and zone:call("isInside", at) == true end
+    local function chosen(z) z = obj(z) return z and z:call("get_Valid") == true and obj(z:call("get_Value")) or nil end
+    function hunt.meet(h, e, t)                     -- what is needed of each one, only once
+        local p, own, roam = obj(e:call("get_CommonParam")), t and obj(t:call("get_UniqueBaseParam")), obj(e:call("get_LoiteringController"))
+        local c = p and obj(p:get_field("CommonContextParam"))
+        h.o, h.param, h.ctx, h.own = e:add_ref(), p and p:add_ref(), c and c:add_ref(), own and own:add_ref()
+        if t then h.t = addr(t) hunt.mind[h.t] = h end
+        if roam then h.r = addr(roam) hunt.roam[h.r] = h end
+    end
+    local function set(h, i, on)                    -- the game's own mark for "enough waiting"; it goes back to how it was
+        h[i] = on or nil
+        h.ctx:set_field(ZONES[i][2], on)
+    end
+    function hunt.part(h)                           -- that enemy is no longer followed
+        for i = 1, 2 do if h[i] then set(h, i, false) end end
+        if h.t and hunt.mind[h.t] == h then hunt.mind[h.t] = nil end
+        if h.r and hunt.roam[h.r] == h then hunt.roam[h.r] = nil end
+    end
+    function hunt.wake(h, v, at, want, d2)          -- gets up the ones in a role as player 1 would
+        if not h.ctx then return end
+        local role = v & ROLE ~= 0
+        local bored = role and want == 2 and d2 < CLOSE and v & PINNED == 0 and QUIET[h.own and h.own:call("get_RolePattern") or -1] or false
+        h.next = bored and (h.next or C.n) or nil
+        for i, z in ipairs(ZONES) do
+            local why = role and (inside(chosen(h.ctx:get_field(z[1])), at) and "player 2 is in its zone"
+                or i == 2 and want == 2 and h.ctx:get_field("ActionEndOnFinded") == true and "it has found player 2"
+                or h.next and C.n - h.next >= PATIENCE and "player 2 is right next to it")
+            if why and not h[i] and h.ctx:get_field(z[2]) ~= true then
+                set(h, i, true)
+                hunt.woken, h.alert = (hunt.woken or 0) + 1, C.n + 900
+                told_hunt(string.format("%s %s its role: %s, at %.1f m", h.kind, i == 1 and "starts" or "ends", why, d2))
+            elseif h[i] and not why then set(h, i, false) end
+        end
+    end
+    function hunt.guard(h, at)                      -- h.home: true or false if player 2 is in the zone it guards or not; nil: it guards none
+        h.home = nil
+        if not h.param or h.param:call("get_UseTerritoryZone") ~= true then return end
+        local all = h.param:call("get_TerritoryZone")
+        h.home = false
+        for _, z in ipairs(all and all:get_elements() or {}) do if inside(obj(z), at) then h.home = true break end end
+    end
+    function hunt.about(h, at)                      -- for the log: what the ones in a role are waiting for
+        if not h.ctx then return "" end
+        local function zone(n) local z = chosen(h.ctx:get_field(n)) return z == nil and "none" or inside(z, at) and "inside" or "outside" end
+        return string.format(", role %s, start zone %s, end zone %s, ends when it finds %s, when hit %s, guards %s, memory %s/%s",
+            tostring(h.own and h.own:call("get_RolePattern")), zone("ActionStartZone"), zone("ActionEndZone"), tostring(h.ctx:get_field("ActionEndOnFinded")),
+            tostring(h.ctx:get_field("ActionEndOnDamage")), tostring(h.home), tostring(h.hc and h.hc:call("get_FindState")), tostring(h.hc and h.hc:call("get_Enabled")))
+    end
+    sdk.hook(sdk.find_type_definition(N .. "EnemyController"):get_method("lateUpdate"), function(args)
+        thread.get_hook_storage().e = hunt.on2[sdk.to_int64(args[2])]
+    end, function(ret)
+        local h = thread.get_hook_storage().e
+        if h and h.who == 2 and h.home and h.o:get_field(HOME) == false then hunt.kept = (hunt.kept or 0) + 1 h.o:set_field(HOME, true) end
+        return ret
+    end)
+    local resting = sdk.find_type_definition(N .. "EnemyManager"):get_method("get_PlayerInSafeRoom")
+    function hunt.room()                            -- player 1 is in a safe room and player 2 is not
+        hunt.safe = false
+        if resting:call(nil) ~= true then return end
+        local a, m = obj(C.p2:call("get_StayArea")), single("MansionManager")
+        hunt.safe = a ~= nil and m ~= nil and m:call("isSafeRoom", a:call("get_StaySceneMapID"), a:call("get_StaySceneMapArea")) ~= true
+    end
+    local function after2(map, args) local h = hunt.safe and map[sdk.to_int64(args[2])] return h and h.who == 2 and h or nil end
+    sdk.hook(sdk.find_type_definition(N .. "enemy.em0000.Em0000ThinkBase"):get_method("isValidAttackTarget"), function(args)
+        thread.get_hook_storage().e = after2(hunt.mind, args)
+    end, function(ret)
+        local h = thread.get_hook_storage().e
+        if h and h.hc and h.hc:call("get_IsFindTarget") == true then return sdk.to_ptr(1) end
+        return ret
+    end)
+    sdk.hook(sdk.find_type_definition(N .. "EnemyLoiteringController"):get_method("onChangePlayerSafeRoom"), function(args)
+        if after2(hunt.roam, args) then return sdk.PreHookResult.SKIP_ORIGINAL end
+    end, nil)
+    sdk.hook(sdk.find_type_definition(N .. "enemy.em0000.Em0000FeatherBody"):get_method("calcDistanceLevel"), function(args)
+        thread.get_hook_storage().f = args[2]
+    end, function(ret)
+        local at = hunt.at
+        if not at or sdk.to_int64(ret) & 0xFF == 0 then return ret end
+        local f = thread.get_hook_storage().f
+        local id = sdk.to_int64(f)
+        local s = hunt.crowd[id]
+        if not s or C.n >= s.n then
+            local p = sdk.to_managed_object(f):call("get_GameObject"):call("get_Transform"):call("get_Position")
+            s = { n = C.n + 20 + id // 16 % 10, near = (p.x - at.x) ^ 2 + (p.y - at.y) ^ 2 + (p.z - at.z) ^ 2 < CROWD ^ 2 }
+            hunt.crowd[id] = s
+        end
+        if s.near then return sdk.to_ptr(0) end
+        return ret
+    end)
+    function hunt.forget()                          -- player 2 is gone: everything goes back to player 1
+        for _, h in pairs(hunt.list) do hunt.part(h) end
+        hunt.g1, hunt.at, hunt.safe = nil, nil, false
+        hunt.list, hunt.on2, hunt.zone, hunt.lod, hunt.mind, hunt.roam, hunt.crowd = {}, {}, {}, {}, {}, {}, {}
+    end
+end
 sdk.hook(sdk.find_type_definition(N .. "EnemyHateController"):get_method("find"), function(args)
     local h = hunt.list[sdk.to_int64(args[2])]
     if not h or hunt.own or not hunt.g1 then return end
@@ -2159,16 +2267,18 @@ end)
 local function choose(h, d1, d2, seen)          -- which of the two: the closest, without changing all the time
     if C.down then return 1 end                 -- nobody chases a player who is down
     if h.lock and C.n < h.lock then return h.want end
-    if h.who == 2 then return (d2 > 26 or d1 < d2 * 0.7) and 1 or 2 end
-    return d2 < 22 and d2 < d1 * 0.8 and seen() and 2 or 1
+    if h.home == false then return 1 end        -- player 2 is not in the zone it guards
+    if h.who == 2 then return (d2 > hunt.LEAVE or d1 < d2 * 0.7) and 1 or 2 end
+    return d2 < hunt.SIGHT and d2 < d1 * 0.8 and seen() and 2 or 1
 end
 local function hunting()                        -- every 10 frames, a third of the enemies at a time
-    if not C.p2 or not C.p1 or C.p2:call("get_isStarted") ~= true then hunt.g1, hunt.list, hunt.on2, hunt.zone, hunt.lod = nil, {}, {}, {}, {} return end
+    if not C.p2 or not C.p1 or C.p2:call("get_isStarted") ~= true then hunt.forget() return end
     local g1, g2 = C.p1:call("get_GameObject"), C.p2:call("get_GameObject")
     hunt.g1, hunt.g2, hunt.a1, hunt.a2 = g1:add_ref(), g2:add_ref(), addr(g1), addr(g2)
     local a, b = g1:call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
     local busy1, busy2 = C.p1:call("get_IsJack") == true, C.p2:call("get_IsJack") == true
-    hunt.k = (hunt.k + 1) % 3
+    hunt.k, hunt.at = (hunt.k + 1) % 3, b
+    try("the safe room", hunt.room)
     local on2, all, fluid = 0, 0, 0
     local live = {}
     each(single("EnemyManager"):call("get_ActiveEnemyList"), function(e, i)
@@ -2181,9 +2291,10 @@ local function hunting()                        -- every 10 frames, a third of t
             local kind = t and t:get_type_definition():get_full_name() or ""
             h = { who = 1, kind = kind:match("[^.]+$") or "?", boss = kind:find("Em[79]%d%d%d") ~= nil }     -- Nemesis and the bosses stay with player 1
             h.flags = obj(e:call("get_ConditionFlagsField")) h.flags = h.flags and h.flags:add_ref()
-            h.e = addr(e)
+            h.e, h.hc = addr(e), hc:add_ref()
             hunt.list[id] = h
             if not h.boss then
+                try("meeting an enemy", hunt.meet, h, e, t)
                 hunt.on2[h.e] = h
                 h.area = t and obj(t:call("get_AreaRestricter")) or nil
                 if h.area then h.area = h.area:add_ref() h.z = addr(h.area) hunt.zone[h.z] = h end
@@ -2196,17 +2307,19 @@ local function hunting()                        -- every 10 frames, a third of t
         hunt.lod[h.e] = (p.x - b.x) ^ 2 + (p.y - b.y) ^ 2 + (p.z - b.z) ^ 2 < hunt.FLUID ^ 2 and h or nil
         if hunt.lod[h.e] then fluid = fluid + 1 end
         if h.boss or i % 3 ~= hunt.k then return end
-        if abs(p.y - b.y) > 2.5 and h.who == 1 then return end
         local d1, d2 = sqrt((p.x - a.x) ^ 2 + (p.z - a.z) ^ 2), sqrt((p.x - b.x) ^ 2 + (p.z - b.z) ^ 2)
+        local marks = h.flags and h.flags:read_dword(0x10) or 0
+        try("the zone it guards", hunt.guard, h, b)
+        if abs(p.y - b.y) > 2.5 and h.who == 1 then try("its role", hunt.wake, h, marks, b, 1, d2) return end
         if (busy1 and d1 < 2) or (busy2 and d2 < 2) then return end      -- nothing is touched in the middle of a grab
         local awake = hc:call("get_IsFindTarget") == true
         local why = "chooses player 1"
         local want = choose(h, d1, d2, function()
             local z = tr:call("get_AxisZ")
             local front = ((b.x - p.x) * z.x + (b.z - p.z) * z.z) / max(0.1, d2)
-            if not awake then                   -- it notices them when next to it, when it sees them, or when it hears them: jogging or shooting
-                local ear = C.n - (C.shot_at or -999) < 90 and 15 or C.order == 8 and 6 or 3
-                if d2 > ear and (front < 0.2 or d2 > 15) then why = string.format("does not notice, facing %.1f", front) return false end
+            if not awake and C.n >= (h.alert or 0) then     -- it notices them when next to it, when it sees them, or when it hears them: jogging or shooting
+                local ear = C.n - (C.shot_at or -999) < 90 and hunt.SIGHT or C.order == 8 and 8 or 3
+                if d2 > ear and (front < 0.2 or d2 > 20) then why = string.format("does not notice, facing %.1f", front) return false end
                 if d2 <= 1.8 then return true end
             end
             local x, y, dz = b.x - p.x, b.y - p.y, b.z - p.z
@@ -2214,17 +2327,18 @@ local function hunting()                        -- every 10 frames, a third of t
             why = "something is in between"
             return false
         end)
-        if d2 < 9 and C.n >= (h.told or 0) and (hunt.near or 0) < 60 then       -- for the log: why the one nearby does not react
+        try("its role", hunt.wake, h, marks, b, want, d2)
+        if d2 < 12 and C.n >= (h.told or 0) and (hunt.near or 0) < 90 then      -- for the log: why the one nearby does not react
             hunt.near, h.told = (hunt.near or 0) + 1, C.n + 600
             local r = h.area
-            log.info(string.format("near player 2: %s at %.1f m (%.1f from 1), goes after %d%s, seeks %s, marks %x, distance level %s, in place %s, area %s/%s/%s/%s", h.kind, d2, d1, want, want == 1 and " because it " .. why or "",
-                tostring(awake), h.flags and h.flags:read_dword(0x10) or 0, tostring(e:call("get_LOD")), tostring(e:call("get_IsInsideTerritory")), tostring(r and r:call("get_EnemyRestrictArea")), tostring(r and r:call("get_EnemyLimitedArea")),
+            log.info(string.format("near player 2: %s at %.1f m (%.1f from 1), goes after %d%s, seeks %s, marks %x%s, distance level %s, in place %s, area %s/%s/%s/%s", h.kind, d2, d1, want, want == 1 and " because it " .. why or "",
+                tostring(awake), marks, try("about its role", hunt.about, h, b) or "", tostring(e:call("get_LOD")), tostring(e:call("get_IsInsideTerritory")), tostring(r and r:call("get_EnemyRestrictArea")), tostring(r and r:call("get_EnemyLimitedArea")),
                 tostring(r and r:get_field(BAN)), tostring(r and r:get_field(LET))))
         end
         if want == h.who and (want == 1 or C.n < (h.again or 0)) then return end
         hunt.own = true
         local ok, err = pcall(function()
-            hc:call("find", want == 2 and g2 or g1, SIGHT)
+            if want == 2 or d1 < hunt.SIGHT then hc:call("find", want == 2 and g2 or g1, SIGHT) end     -- far from player 1 it just stops looking
             if want ~= h.who then hc:call("lose", want == 2 and g1 or g2) end
         end)
         hunt.own = nil
@@ -2235,10 +2349,21 @@ local function hunting()                        -- every 10 frames, a third of t
             h.who = want
         end
     end)
-    for id, h in pairs(hunt.list) do if not live[id] then hunt.list[id] = nil if hunt.lod[h.e] == h then hunt.lod[h.e] = nil end if hunt.on2[h.e] == h then hunt.on2[h.e] = nil end if h.z and hunt.zone[h.z] == h then hunt.zone[h.z] = nil end end end
+    for id, h in pairs(hunt.list) do
+        if not live[id] then
+            hunt.list[id] = nil
+            try("an enemy that is gone", hunt.part, h)
+            if hunt.lod[h.e] == h then hunt.lod[h.e] = nil end
+            if hunt.on2[h.e] == h then hunt.on2[h.e] = nil end
+            if h.z and hunt.zone[h.z] == h then hunt.zone[h.z] = nil end
+        end
+    end
     if C.n % 600 < 10 and all > 0 and (hunt.sums or 0) < 60 then
         hunt.sums = (hunt.sums or 0) + 1
-        log.info(string.format("enemies: %d, after player 2 %d, requests redirected %d, area marks set %d, areas freed %d, smooth %d", all, on2, hunt.turned or 0, hunt.marked or 0, hunt.freed or 0, fluid))
+        local near, total = 0, 0
+        for id, s in pairs(hunt.crowd) do if C.n > s.n + 300 then hunt.crowd[id] = nil else total = total + 1 if s.near then near = near + 1 end end end
+        log.info(string.format("enemies: %d, after player 2 %d, requests redirected %d, area marks set %d, areas freed %d, smooth %d, got up %d, kept awake %d, scenery %d of %d%s",
+            all, on2, hunt.turned or 0, hunt.marked or 0, hunt.freed or 0, fluid, hunt.woken or 0, hunt.kept or 0, near, total, hunt.safe and ", player 1 in a safe room" or ""))
     end
 end
 local function free_grab()                      -- if a grab on player 2 does not end by itself, they are let go
@@ -4438,7 +4563,8 @@ function C.forget()                             -- player 2's character is gone,
     C.p2, C.ctrl, C.ord, C.tr2, C.ord_addr, C.view2 = nil, nil, nil, nil, nil, nil
     voice.seq, voice.fsm = nil, nil
     heard.at, heard.gun1, heard.hand, heard.tag2, heard.seen, heard.made, heard.wait, heard.asked, heard.mute, heard.last = {}, nil, nil, nil, nil, nil, nil, nil, nil, 0
-    hunt.g1, hunt.list, hunt.on2, hunt.zone, hunt.lod, hunt.held = nil, {}, {}, {}, {}, nil
+    try("the enemies", hunt.forget)
+    hunt.held = nil
     life.me, life.hp_addr, life.now, C.down = nil, nil, nil, nil
     C.story, C.immune = nil, nil
     C.fight, C.hold, C.loading, C.dir, C.jog, C.act, C.order = nil, false, nil, nil, false, 0, IDLE

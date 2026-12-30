@@ -3,14 +3,14 @@
 #   FIXED              python3 tests/sim_setup.py listing.txt
 #   WEAPONS, PLAYABLE  the same with "weapons" or "playable" after listing.txt
 #   WRAPPERS           wrappers.bin
-# Build with: make re3coop_pc WAIT=18
-import json, subprocess, tempfile, os, re, shutil
+# Build with: make re3coop_pc WAIT=18. With arguments it only runs the cases whose name has one of them.
+import json, subprocess, sys, tempfile, os, re, shutil
 from concurrent.futures import ThreadPoolExecutor
 exe=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","re3coop_pc")
 F=os.environ["FIXED"]; empty=re.sub(r"(\d+:o\d+,)(\d+):v1,(\d+:o71930)",r"\1\2:v0,\3",F); assert empty!=F
 rays=re.sub(r"v0$","v1",F); assert rays!=F
 SWITCH,SESSION="the playable character comes and goes","the session: join, use the menu, leave"
-CASES=(("ok",6,("Player 2 has a weapon","fires: weapon 21","asking the weapon"),os.environ["WEAPONS"]),("ok",6,("turning ray tracing off","@Turn ray tracing off"),rays),("ok",6,("Player 2 is Carlos","ray tracing: off","registered as character 13","picture 1: full","active","camera 2: position",": started false, orders","camera 2: ToneMapping, settings","screen split","P2 1.25","(order 8)","35 installed (35 through a pointer","player 2 joins","made for player 2"),F),
+CASES=(("ok",6,("Player 2 has a weapon","fires: weapon 21","asking the weapon"),os.environ["WEAPONS"]),("ok",6,("turning ray tracing off","@Turn ray tracing off"),rays),("ok",6,("Player 2 is Carlos","ray tracing: off","registered as character 13","picture 1: full","active","camera 2: position",": started false, orders","camera 2: ToneMapping, settings","screen split","P2 1.25","(order 8)","43 installed (43 through a pointer","player 2 joins","made for player 2"),F),
  ("ok",6,("There is no character available","there is no character for player 2 here"),empty),("nomem",3,("no free memory",),F),("lowmem",5,("too little memory for the type database",),F),
  ("other",1,("this version of RE3 is not supported. Nothing was modified",),F),("dirty",1,("already loaded",),F),("nofunc",1,("missing 'strtod'",),F),("noplayer",6,("no player appeared",),F),
  ("ok",6,(SWITCH,"hooks in place after 30 frames, 0 missing","areas ready: 11","Carlos (playable) is player 2","requests stopped inside: 1","objects 1, ranges 11, inside 0, playable character offline.survivor.player.PlayerCondition",
@@ -34,7 +34,8 @@ def one(c):
 WHOLE=("turning ray tracing off","There is no character")            # in these the screen is not split
 ok=True
 with ThreadPoolExecutor(12) as p:
-    for (m,rc,txt,_),r in zip(CASES,p.map(one,CASES)):
+    CHOSEN=[c for c in CASES if len(sys.argv)<2 or any(a in c[2][0] for a in sys.argv[1:])]
+    for (m,rc,txt,_),r in zip(CHOSEN,p.map(one,CHOSEN)):
         texts=txt[1:] if txt[0] in (SWITCH,SESSION) else txt
         g=r.returncode==rc and all(t in r.stdout for t in texts) and "OVER-RELEASED" not in r.stdout
         e=[l for l in r.stdout.split("\n") if "ERROR" in l and "data camera 2" not in l and "FATAL" not in l]

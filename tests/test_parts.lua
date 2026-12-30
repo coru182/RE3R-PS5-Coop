@@ -7,7 +7,7 @@ local CODE = "local C, gun, B, log, max, min, moves = ...\n" .. cut("local RIFLE
 local BODY = "local C, gun, N, log, sdk, comp, addr, alive, try, settings, obj, native, main_camera, cam, Vector3f, max, min, abs, sqrt, thread = ...\n"
     .. cut("local LEGS = {", "---------------------------------------------------------------- noise of the shot") .. "\nreturn feet, measure_feet, listen, voices"
 local NOISE = "local C, gun, heard, N, log, sdk, comp, addr, try, each, obj, mine = ...\n" .. cut("local HAND, TAG = ", "---------------------------------------------------------------- who they chase") .. "\nreturn bang, ears_on"
-local HUNT = "local C, N, log, sdk, addr, each, obj, free_part, single, abs, sqrt, max = ...\n" .. cut("local SIGHT, DAMAGE = ", "---------------------------------------------------------------- player 1's aim") .. "\nreturn hunting, free_grab, hunt"
+local HUNT = "local C, N, log, sdk, addr, each, obj, free_part, single, abs, sqrt, max, try = ...\n" .. cut("local SIGHT, DAMAGE = ", "---------------------------------------------------------------- player 1's aim") .. "\nreturn hunting, free_grab, hunt"
 local ORDER = "local C, ATTACK = ...\nlocal PET, PRE = 'pet', 'pre'\n" .. cut("local function insist()", "local prev = 0") .. "\nreturn insist"
 local RECOIL = "local C, gun, log, obj, abs, min, straight, max, pi, N, try = ...\n" .. cut("local SHOT_LAYER, SHOTGUN", "---------------------------------------------------------------- the weapon in the hand") .. "\nreturn kick_step"
 local LENS = "local abs = ...\n" .. cut("local zoom = ", "local function split(") .. "\nreturn lens"
@@ -280,12 +280,13 @@ local function street(foes)
         return go
     end
     local g1, g2 = body(1, 0, 0), body(2, 10, 0)
-    local function person(g) return { jack = false, call = function(p, m) if m == "get_GameObject" then return g elseif m == "get_IsJack" or m == "get_IsJackFromEnemy" then return p.jack elseif m == "get_JackDominator" then return { call = function() p.jack = false p.freed = true end } end return true end } end
+    local function person(g) return { jack = false, call = function(p, m) if m == "get_GameObject" then return g elseif m == "get_IsJack" or m == "get_IsJackFromEnemy" then return p.jack elseif m == "get_JackDominator" then return { call = function() p.jack = false p.freed = true end }
+        elseif m == "get_StayArea" then return { call = function() return 7 end } end return true end } end
     C.p1, C.p2, C.tr2 = person(g1), person(g2), g2.tr
     local list = {}
     for i, f in ipairs(foes) do
         local g = body(10 + i, f.x, f.z or 0) g.tr.zx, g.tr.zz = f.zx, f.zz
-        local hc = { id = 100 + i } f.hc = hc
+        local hc = { id = 100 + i, add_ref = function(o) return o end } f.hc = hc
         function hc.call(_, m, who, why)
             if m == "get_IsFindTarget" then return f.target ~= nil end
             if m == "find" then
@@ -300,20 +301,58 @@ local function street(foes)
         function f.area.get_field(o, n) return o[n:find("Restrict") and "ban" or "let"] end
         function f.area.set_field(o, n, v) o[n:find("Restrict") and "ban" or "let"] = v end
         local flags = { add_ref = function(s) return s end, read_dword = function() return f.flag end, write_dword = function(_, at, v) assert(at == 0x10) f.flag = v end }
-        list[i] = { id = f.e, call = function(_, m) if m == "get_ConditionFlagsField" then return flags elseif m == "get_HateController" then return hc elseif m == "get_GameObject" then return g elseif m == "get_Think" then return { call = function() return f.area end, get_type_definition = function() return { get_full_name = function() return f.kind or "offline.enemy.em0000.Em0000Think" end } end } end return true end }
+        -- its placement: the zones that start and end its role, the ones it guards, and whether seeing someone is enough to end it
+        local function keep(o) o.add_ref = function() return o end return o end
+        local function zone(z) return z and { call = function(_, m, at) assert(m == "isInside") return (at.x - z[1]) ^ 2 + at.z ^ 2 < z[2] ^ 2 end } end
+        local function optional(z) return { call = function(_, m) if m == "get_Valid" then return z ~= nil end return zone(z) end } end
+        f.ctx = keep({ ActionStartZone = optional(f.begins), ActionEndZone = optional(f.ends), ActionEndOnFinded = f.finded == true, ForceActionStartFlag = false, ForceActionEndFlag = f.forced == true })
+        function f.ctx.get_field(o, n) return o[n] end
+        function f.ctx.set_field(o, n, v) assert(o[n] ~= nil) o[n] = v end
+        local param = keep({ get_field = function(_, n) return n == "CommonContextParam" and f.ctx or nil end })
+        function param.call(_, m)
+            if m == "get_UseTerritoryZone" then return f.guards ~= nil end
+            return { get_elements = function() local all = {} for k, z in ipairs(f.guards) do all[k] = zone(z) end return all end }
+        end
+        local own = keep({ call = function() return f.pattern or 16 end })
+        local think = { id = 800 + i, get_type_definition = function() return { get_full_name = function() return f.kind or "offline.enemy.em0000.Em0000Think" end } end }
+        function think.call(_, m) return m == "get_UniqueBaseParam" and own or f.area end
+        local roam = { id = 900 + i }
+        list[i] = keep({ id = f.e, home = true })
+        list[i].call = function(_, m)
+            if m == "get_ConditionFlagsField" then return flags elseif m == "get_HateController" then return hc elseif m == "get_GameObject" then return g
+            elseif m == "get_Think" then return think elseif m == "get_CommonParam" then return param elseif m == "get_LoiteringController" then return roam end
+            return true
+        end
+        list[i].get_field = function(o) return o.home end
+        list[i].set_field = function(o, _, v) o.home = v end
+        f.o = list[i]
     end
     local up, down, kept
     thread = { get_hook_storage = function() return kept end }
-    local sdk = { hook = function(m, f, g) if m == "update" then up, down = f, g elseif m == "getLOD" then C.lod = { f, g } elseif m == "updateRestrictArea()" then C.zone = { f, g } else pre = f end end, to_int64 = function(v) return v end, to_ptr = function(v) return v end, find_type_definition = function() return { get_method = function(_, m) return m == "getCategory" and { call = function() return C.cat() end } or m end } end }
+    local hooks, scenery = {}, {}
+    C.hooks, C.scenery, C.rooms = hooks, scenery, {}      -- C.rooms: who is in a safe room
+    local sdk = { hook = function(m, f, g) if m == "update" then up, down = f, g elseif m == "getLOD" then C.lod = { f, g } elseif m == "updateRestrictArea()" then C.zone = { f, g } elseif m == "find" then pre = f else hooks[m] = { f, g } end end, to_int64 = function(v) return v end, to_ptr = function(v) return v end,
+        PreHookResult = { SKIP_ORIGINAL = "skipped" }, to_managed_object = function(v) return scenery[v] end,
+        find_type_definition = function() return { get_method = function(_, m) return m == "getCategory" and { call = function() return C.cat() end } or m == "get_PlayerInSafeRoom" and { call = function() return C.rooms[1] == true end } or m end } end }
+    function C.ask(m, ret, ...) kept = {} local skip = hooks[m][1]({ 0, ... }) return skip or hooks[m][2] and hooks[m][2](ret) end       -- the game calls that method and gets this answer
     local wall = {}
     local step, grab, hunt = assert(load(HUNT, "persecucion"))(C, "offline.", { info = function(l) lines[#lines + 1] = l end }, sdk, function(v) return v and v.id or 0 end,
-        function(l, f) for i, v in ipairs(l) do if f(v, i - 1) then return v end end end, function(v) return type(v) == "table" and v or nil end, function() return wall.on and 0.3 or 1 end, function() return { call = function() return list end } end, math.abs, math.sqrt, math.max)
+        function(l, f) for i, v in ipairs(l) do if f(v, i - 1) then return v end end end, function(v) return type(v) == "table" and v or nil end, function() return wall.on and 0.3 or 1 end, function(n) return { call = function(_, m) if m == "isSafeRoom" then return C.rooms[2] == true end return list end } end, math.abs, math.sqrt, math.max,
+        function(name, f, ...) local ok, v = pcall(f, ...) if ok then return v end lines[#lines + 1] = "ERROR " .. name .. ": " .. tostring(v) end)
     local function run(n, forced)               -- forced: the game makes them look for player 1 on every frame
         for _ = 1, n do
             C.n = C.n + 1
             if forced then for _, f in ipairs(foes) do f.hc:call("find", g1, 5) end end
             if C.n % 10 == 5 then step() grab() end
-            for _, f in ipairs(foes) do kept = {} up({ 0, f.e }) f.flag = 4 down() end       -- the game clears their area flag on every frame
+            for _, f in ipairs(foes) do
+                kept = {} up({ 0, f.e }) f.flag = 4 | (f.role or 0) down()       -- the game clears their area flag on every frame
+                if f.guards then
+                    f.o.home = false                                             -- and only looks for player 1 in the zone it guards
+                    C.ask("lateUpdate", nil, f.e)
+                    if not f.o.home then f.target = nil end
+                end
+                if f.role and (f.role & 0x200) ~= 0 and f.ctx.ForceActionEndFlag then f.role, f.up = f.role & ~0x200, C.n end
+            end
         end
     end
     return run, g1, g2, wall, C, lines, hunt
@@ -338,6 +377,77 @@ do
     g2.tr.x = -30
     run(60, true)
     check(f[2].target == 1 and f[5].target == 1, "if player 2 walks away they go back to player 1")
+end
+do                                              -- the ones in a role: leaning on a car, eating, sitting
+    local f = { { x = 30, role = 0x200, ends = { 12, 5 } }, { x = 30, role = 0x200, ends = { 40, 5 } }, { x = 17, zx = -1, zz = 0, role = 0x200, finded = true },
+        { x = 14, zx = -1, zz = 0, role = 0x200 }, { x = 14, zx = -1, zz = 0, role = 0x300 }, { x = 14, zx = -1, zz = 0, role = 0x200, pattern = 8 }, { x = 30, role = 0x200, begins = { 12, 5 } } }
+    local run, _, g2, _, C, lines, hunt = street(f)
+    run(60)
+    check(f[1].up ~= nil and f[1].ctx.ForceActionEndFlag == false, "one in a role gets up when player 2 walks into its zone, and its mark goes back to how it was")
+    check(f[2].up == nil and f[2].ctx.ForceActionEndFlag == false, "if they are out of its zone it stays as it is")
+    check(f[3].up ~= nil and f[3].target == 2, "one that waits until it sees someone gets up when it sees player 2, and chases them")
+    check(f[7].ctx.ForceActionStartFlag == true, "the zone that starts a role counts too")
+    check(f[4].up == nil, "one that waits for something else is given some time")
+    run(120)
+    check(f[4].up ~= nil and f[4].up > 120 and f[4].target == 2, "if player 2 stays next to it, it gets up")
+    check(f[5].up == nil and f[6].up == nil, "but not the ones stuck to something or the ones coming through a window")
+    g2.tr.x = -60 run(40)
+    check(f[7].ctx.ForceActionStartFlag == false, "leaving the zone takes the mark off")
+    g2.tr.x = 10 run(40)
+    check(f[7].ctx.ForceActionStartFlag == true, "and coming back puts it on")
+    hunt.forget()
+    check(f[7].ctx.ForceActionStartFlag == false and next(hunt.list) == nil and next(hunt.mind) == nil, "when player 2 goes nothing is left marked")
+    check(not table.concat(lines):find("ERROR"), "without errors")
+end
+do
+    local f = { { x = 30, role = 0x200, ends = { 12, 5 }, forced = true } }
+    f[1].role = 0
+    local run = street(f)
+    run(60)
+    check(f[1].ctx.ForceActionEndFlag == true, "what the game had marked by itself is not touched")
+end
+do                                              -- the ones that guard a zone, and player 1 far away
+    local f = { { x = 60, zx = -1, zz = 0, guards = { { 200, 2 }, { 50, 15 } } }, { x = 44, zx = 1, zz = 0, guards = { { 0, 5 } } } }
+    local run, _, g2, _, C, lines = street(f)
+    g2.tr.x = 50 run(120)
+    check(f[1].target == 2 and f[1].o.home == true, "with player 2 in the zone it guards it thinks and goes after them, even if player 1 is far away")
+    check(f[2].target == nil and f[2].o.home == false, "with player 2 out of its zone it goes on with its own")
+    g2.tr.x = 30 run(60)
+    check(f[1].target == nil and f[1].o.home == false, "once they leave the zone it goes back to its place")
+    check(not table.concat(lines):find("ERROR"), "without errors here either")
+end
+do
+    local f = { { x = 45, zx = -1, zz = 0 } }
+    local run, _, g2 = street(f)
+    g2.tr.x = 30 run(60)
+    check(f[1].target == 2, "it notices player 2 at 15 metres with player 1 at 45")
+    g2.tr.x = 100 run(60)
+    check(f[1].target == nil, "and when it loses them it does not go for player 1, who is far away")
+end
+do                                              -- player 1 in a safe room
+    local f = { { x = 12, target = 2 }, { x = 1, target = 1 } }
+    local run, _, _, _, C = street(f)
+    run(60)
+    check(C.ask("isValidAttackTarget", 0, 801) == 0, "whether they can attack is up to the game")
+    C.rooms[1] = true run(20)
+    check(C.ask("isValidAttackTarget", 0, 801) == 1 and C.ask("isValidAttackTarget", 0, 802) == 0, "with player 1 in a safe room the ones after player 2 still attack")
+    check(C.ask("onChangePlayerSafeRoom", nil, 901) == "skipped" and C.ask("onChangePlayerSafeRoom", nil, 902) == nil, "and they do not walk away")
+    C.rooms[2] = true run(20)
+    check(C.ask("isValidAttackTarget", 0, 801) == 0 and C.ask("onChangePlayerSafeRoom", nil, 901) == nil, "with both players inside, the game decides")
+end
+do                                              -- the ones that are only part of the scenery
+    local run, _, g2, _, C, _, hunt = street({})
+    local at = { x = 30, y = 0, z = 0 }
+    local tr = { call = function() return at end }
+    local go = { call = function() return tr end }
+    C.scenery[1600] = { call = function() return go end }
+    check(C.ask("calcDistanceLevel", 4, 1600) == 4, "the scenery stays as it is until player 2 is there")
+    run(20)
+    check(C.ask("calcDistanceLevel", 4, 1600) == 0, "the zombies of the scenery move smoothly near player 2")
+    check(C.ask("calcDistanceLevel", 0, 1600) == 0, "and near player 1, as always")
+    at.x = 80 run(40)
+    check(C.ask("calcDistanceLevel", 4, 1600) == 4, "far from both, as the game likes")
+    hunt.forget() at.x = 10 check(C.ask("calcDistanceLevel", 4, 1600) == 4, "and also once player 2 is gone")
 end
 do
     local f = { { x = 14, zx = 1, zz = 0 } }
