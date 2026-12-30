@@ -2,9 +2,19 @@
 
 Numbers are the builds of `re3coop.elf`, written in the first line of the log.
 
-## 36: 0.1.0-alpha
+## 37: 0.1.0-alpha
 
-The first version meant for everyone. Not yet confirmed on console.
+Not yet confirmed on console.
+
+- Player 2 is always one of the game's playable characters: Carlos, or Jill in the parts where player 1 is Carlos. The "Character" option is gone from the menu. A companion of the story is no longer taken over and goes on by itself.
+- *Give to Carlos* in player 1's inventory and *Give to Jill* in player 2's: ammo, healing items, what can be mixed and weapons, any amount, at any distance. What the story needs stays with player 1.
+- Enemies notice player 2 even if player 1 is far away. The ones leaning, eating or sitting get up when player 2 gets close, the ones that guard a zone no longer forget them, the ones after player 2 do not stop when player 1 enters a safe room, and the ones in the background move smoothly near player 2 too. They notice player 2 from a little further than before.
+- Under a half-open shutter, player 2 faces the same way as player 1. The animation turned them to one side.
+- Pressing the join buttons many times in a row counts once. It could bring player 2 back as another character, even as a second Jill.
+
+## 36: 0.1.0-alpha, first build
+
+The first version meant for everyone. On console, joining, leaving, the options menu and the playable character worked for a whole session of 18 minutes. With the playable character the animation of the shutter looked worse than with the companion, enemies ignored player 2 far from player 1, and pressing the join buttons many times brought player 2 back as Jill.
 
 - Player 2 no longer appears by itself. They join by holding the touchpad and pressing Options on the second controller, and leave the same way. Without player 2 the game runs as usual: full screen, ray tracing as it was, no companion.
 - Leaving waits for a grab, a door or a change of character to end, saves player 2's items, makes the enemies let go and removes the character through the same steps the game uses. A companion that belongs to the story is given back to the game instead, with its own behavior, full health and unable to die.

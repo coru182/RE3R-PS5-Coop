@@ -11,7 +11,7 @@
 
 ---
 
-Raccoon City es más fácil con compañía. El jugador 1 juega la campaña de siempre, el jugador 2 agarra el segundo control y se suma como Carlos, con su propia cámara, sus armas y su inventario, y la pantalla se parte en dos. Cuando el jugador 2 se va, el juego vuelve a ser el de siempre.
+Raccoon City es más fácil con compañía. El jugador 1 juega la campaña de siempre, el jugador 2 agarra el segundo control y se suma como Carlos, el mismo que se maneja en la campaña, con su propia cámara, sus armas y su inventario, y la pantalla se parte en dos. Cuando el jugador 2 se va, el juego vuelve a ser el de siempre.
 
 <p align="center">
   <img src="docs/images/split-screen.webp" width="880" alt="Pantalla dividida capturada en PS5: Jill a la izquierda, Carlos disparando un rifle a la derecha">
@@ -49,22 +49,25 @@ El jugador 1 usa los controles de siempre.
 | Moverse / mirar | Jugador 2 | **Stick izquierdo** / **stick derecho** |
 | Apuntar / disparar / recargar | Jugador 2 | **L2** / **R2** / **Cuadrado** |
 | Levantar un objeto | Jugador 2 | **X** |
-| Inventario | Jugador 2 | **Triángulo**. La cruceta elige, **X** abre los comandos (equipar, usar, combinar, acceso rápido), **Cuadrado** mueve un objeto y **Círculo** vuelve. El juego no se pausa |
+| Inventario | Jugador 2 | **Triángulo**. La cruceta elige, **X** abre los comandos (equipar, usar, combinar, dar, acceso rápido), **Cuadrado** mueve un objeto y **Círculo** vuelve. El juego no se pausa |
+| Darle algo al otro | Cualquiera | En el inventario, **X** sobre el objeto y después *Dar a Carlos* o *Dar a Jill*. Izquierda y derecha eligen cuántos. No importa a qué distancia estén |
 | Accesos rápidos a armas y curas | Jugador 2 | **Cruceta**. Se asignan en el inventario |
 | Arma siguiente / usar una cura | Jugador 2 | **L1 + flecha arriba** / **L1 + flecha izquierda** |
 | Soltarse de un agarre | Jugador 2 | Tocar **X** varias veces |
 | Abrir una puerta | Jugador 2 | Caminar contra ella |
 | Pasar por una persiana a medio abrir o un hueco angosto | Jugador 2 | **X** al lado |
-| Esquivar | Jugador 2 | **R1**, solo con el personaje jugable |
+| Esquivar / media vuelta | Jugador 2 | **R1** / **stick izquierdo atrás + Círculo**, igual que el jugador 1 |
 | Levantar al jugador 2 | Jugador 1 | Quedarse al lado unos segundos |
 
-**El personaje jugable.** El jugador 2 es un acompañante del juego manejado por el mod. Camina, pelea y se lastima como el jugador 1, pero el juego no le da a un acompañante el esquive, el paso de costado ni el retroceso. En el menú de opciones se puede cambiar por un personaje de los que se manejan, que tiene todo eso. **Es experimental y puede cerrar el juego.** No queda guardado: cada vez se empieza con el acompañante.
+**Quién es el jugador 2.** Carlos mientras el jugador 1 es Jill, y Jill mientras el jugador 1 es Carlos. Si en ese momento la historia tiene su propio acompañante, sigue por su cuenta, así que puede haber dos iguales por un rato.
+
+**Qué se puede dar.** Balas, curas, lo que se mezcla y las armas que el otro sabe usar. Lo que necesita la historia queda siempre en el jugador 1. El arma que el jugador 2 tiene en la mano se da después de cambiar a otra, y siempre se queda con una. Las pistolas, el cuchillo, las granadas y el lanzagranadas de Jill no tienen animaciones para Carlos, así que se quedan con Jill.
 
 ## Opciones y problemas
 
 Las opciones se cambian en el menú y quedan en `/data/re3core/data/coop_settings.json`. Las balas, las curas y los accesos del jugador 2 están en `player2.json`, en la misma carpeta, y son los mismos para todas las partidas. Qué significa cada valor y cada aviso está en la versión en inglés: [Settings](README.md#settings) y [Troubleshooting](README.md#troubleshooting).
 
-Si el jugador 2 queda trabado o deja de moverse, por ejemplo después de una escena, que salga y vuelva a entrar. Vuelve como un personaje nuevo al lado del jugador 1, salvo que en esa parte la historia tenga su propio acompañante: ahí el mod toma de nuevo a ese mismo.
+Si el jugador 2 queda trabado o deja de moverse, por ejemplo después de una escena, que salga y vuelva a entrar. Vuelve como un personaje nuevo al lado del jugador 1.
 
 Cada vez que corre escribe un informe en `/data/re3core/re3coop.txt`. Si algo falla, abrí un [issue](../../issues) y adjuntalo.
 

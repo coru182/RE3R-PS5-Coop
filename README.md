@@ -26,7 +26,7 @@
 
 ---
 
-Raccoon City is easier with backup. Player 1 plays the campaign as usual, player 2 picks up the second controller and joins as Carlos, with their own camera, weapons and inventory, and the screen splits in two. When player 2 leaves, the game goes back to normal.
+Raccoon City is easier with backup. Player 1 plays the campaign as usual, player 2 picks up the second controller and joins as Carlos, the same one you play as in the campaign, with their own camera, weapons and inventory, and the screen splits in two. When player 2 leaves, the game goes back to normal.
 
 <p align="center">
   <img src="docs/images/split-screen.webp" width="880" alt="Split-screen gameplay captured on PS5: Jill on the left, Carlos firing a rifle on the right">
@@ -40,9 +40,10 @@ Raccoon City is easier with backup. Player 1 plays the campaign as usual, player
 
 - **Drop in, drop out:** player 2 joins and leaves at any time with the second controller
 - **Real split screen**, with an independent camera per player and the full lighting of the game on both halves
-- **Player 2 is a full character:** walks, jogs, aims, fires, reloads, opens doors, picks up items and switches weapons
+- **Player 2 is one of the game's playable characters**, with all their own moves: dodge, quick turn, strafe, recoil and the animations of every weapon
 - **Their own inventory**, built from the game's own interface and sounds: combine items, equip weapons and set D-pad shortcuts while player 1 keeps playing
-- **Enemies go after both players**, and can grab either of them
+- **Share what you find:** *Give to Carlos* and *Give to Jill*, in both inventories, for ammo, healing items and weapons
+- **Enemies go after both players**, wherever each one is, and can grab either of them
 - **Down, not out:** when player 2 runs out of health, player 1 can walk over and help them up
 - **Options menu in the game:** infinite ammo, damage, camera speed, vibration and more
 - **DualSense for player 2:** light bar with their health, adaptive triggers and vibration
@@ -57,6 +58,11 @@ Raccoon City is easier with backup. Player 1 plays the campaign as usual, player
     <td width="50%"><img src="docs/images/struggle-player1.jpg" alt="A zombie grabs Jill while Carlos struggles in the other half"></td>
   </tr>
 </table>
+
+<p align="center">
+  <img src="docs/images/shutter.webp" width="880" alt="Jill and Carlos in front of a half-open shutter, each one in their half of the screen">
+  <br><sub>Captured on a PS5 Pro. Brightness raised for readability.</sub>
+</p>
 
 ## Requirements
 
@@ -96,20 +102,25 @@ Player 1 plays with the game's normal controls.
 | Move / look | Player 2 | **Left stick** / **right stick** |
 | Aim / fire / reload | Player 2 | **L2** / **R2** / **Square** |
 | Pick up an item | Player 2 | **Cross** |
-| Inventory | Player 2 | **Triangle**. The D-pad chooses, **Cross** opens the commands (equip, use, combine, shortcut), **Square** moves an item and **Circle** goes back. The game does not pause |
+| Inventory | Player 2 | **Triangle**. The D-pad chooses, **Cross** opens the commands (equip, use, combine, give, shortcut), **Square** moves an item and **Circle** goes back. The game does not pause |
+| Give to the other player | Either | In the inventory, **Cross** on the item, then *Give to Carlos* or *Give to Jill*. Left and right choose how many. The distance between them does not matter |
 | Weapon and item shortcuts | Player 2 | **D-pad**. Assign them in the inventory |
 | Next weapon / use a healing item | Player 2 | **L1 + D-pad up** / **L1 + D-pad left** |
 | Break free from a grab | Player 2 | Tap **Cross** |
 | Open a door | Player 2 | Walk into it |
 | Cross a half-open shutter or a narrow gap | Player 2 | **Cross** next to it |
-| Dodge | Player 2 | **R1**, only as the [playable character](#the-playable-character) |
+| Dodge / quick turn | Player 2 | **R1** / **left stick back + Circle**, the same as player 1 |
 | Help player 2 up | Player 1 | Stand next to them for a few seconds |
 
 Games never receive the Create button, which is why joining uses the touchpad.
 
-### The playable character
+### Who player 2 is
 
-Player 2 is one of the game's companions, driven by the mod. It walks, fights and gets hurt like player 1, but the game has no dodge, strafe or recoil for a companion. The options menu can replace it with one of the game's playable characters, which has all of them. **This is experimental and may crash the game.** The choice is not saved: every session starts with the companion.
+Carlos while player 1 is Jill, and Jill while player 1 is Carlos. If the story has its own companion at that moment, they go on by themselves, so there can be two of the same person for a while.
+
+### What can be given
+
+Ammo, healing items, whatever can be mixed, and weapons the other one can use. What the story needs always stays with player 1. A weapon in player 2's hand is given after switching to another one, and they always keep at least one. Jill's pistols, knife, grenades and grenade launcher have no animations on Carlos, so they stay with her.
 
 ## Settings
 
@@ -142,7 +153,7 @@ Every run writes a log to `/data/re3core/re3coop.txt`. Start there.
 | *Turn ray tracing off in Options, Graphics* | The mod could not turn it off by itself. Do it in the game's options |
 | *the game crashed* | Open an issue and attach the log |
 
-If player 2 gets stuck or stops moving, for example after a cutscene, leave and join again. They come back as a new character next to player 1, unless the story has its own companion there: then the mod takes over that same one.
+If player 2 gets stuck or stops moving, for example after a cutscene, leave and join again. They come back as a new character next to player 1.
 
 If the console hangs, do not repeat the same steps: restart it, and open an issue with the log.
 
@@ -160,10 +171,13 @@ Tested on a PS5 Pro, mostly on the opening section of the game.
 | Freeing the other player from a grab by shooting | Works on console with zombies; not confirmed with bosses |
 | Light bar, adaptive triggers and vibration | Works on console |
 | Players far apart | Works on console. The game unloads the area player 2 is left in, so they come back to player 1 when that happens |
-| Joining and leaving at any time, options menu, sounds of both menus, saves without player 2's character | New in this version, not yet confirmed on console |
-| Half-open shutters, how player 2 carries a magnum, vibration kept apart between controllers | Redone, not yet confirmed on console |
+| Joining and leaving at any time, options menu, sounds of the menus | Works on console |
+| Player 2 as a playable character, changing and firing every weapon | Works on console, in sessions of up to 18 minutes |
+| Half-open shutters | Work on console. Player 2 went under them at an odd angle; fixed in this version, not yet confirmed |
+| Giving things to the other player | New in this version, not yet confirmed on console |
+| Enemies noticing player 2 far from player 1 | Redone in this version, not yet confirmed on console |
+| Saves without player 2's character, vibration kept apart between controllers | Not yet confirmed on console |
 | Combining plants, healing player 1 from the inventory | Not yet confirmed on console |
-| Playable character for player 2 | Experimental, not yet confirmed on console |
 | Unequip and Examine in player 2's inventory | Missing |
 | Cutscenes, bosses, later areas, long sessions | Lightly tested or untested |
 
@@ -172,7 +186,7 @@ Tested on a PS5 Pro, mostly on the opening section of the game.
 | Path | Contents |
 |---|---|
 | `core/` | Type database reader and the REFramework-compatible Lua API |
-| `ingame/` | Code that runs inside the game. `coop.lua` is the co-op itself, `session.lua` joining, leaving and the options, `menu.lua` their menu |
+| `ingame/` | Code that runs inside the game. `coop.lua` is the co-op itself, `playable.lua` player 2's character, `give.lua` handing things over, `session.lua` joining, leaving and the options, `menu.lua` their menu |
 | `payload/` | PS5 programs: the loader (`loader.c`) and two diagnostic tools |
 | `host/` | Runs a Lua script against the type database on a PC |
 | `tests/` | Tests and simulated game |
