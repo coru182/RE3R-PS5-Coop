@@ -46,7 +46,7 @@ A runtime that loads into the running game, embeds Lua 5.4 and offers a scriptin
 - **Real split screen**, with a camera and a reticle for each player, the full lighting of the game on both halves, and 60 fps in every session measured so far
 - **A full second player:** one of the game's own playable characters, with all their moves: dodge, quick turn, strafe, recoil and the animations of every weapon
 - **Their own inventory**, made of the game's own interface and sounds: combine, equip and set D-pad shortcuts while player 1 keeps playing
-- **Share what you find:** *Give to Carlos* and *Give to Jill*, in both inventories, for ammo, healing items, weapons and grenades
+- **Share what you find:** *Give to Carlos* and *Give to Jill*, in both inventories, for ammo, healing items, weapons and grenades, and one item box for the two of you
 - **Enemies go after both players**, wherever each one is, and can grab either of them
 - **Down, not out:** when player 2 runs out of health, player 1 can help them up, or they get up alone after a while
 - **Co-op menu in the game:** infinite ammo, damage, tougher enemies, starting weapons, camera speed, aim assist, vibration, and player 2's buttons at a glance
@@ -57,7 +57,7 @@ A runtime that loads into the running game, embeds Lua 5.4 and offers a scriptin
 <table>
   <tr>
     <td width="50%"><img src="docs/images/inventory.jpg" alt="Player 2's inventory, with Combine, Shortcut and Give to Jill"></td>
-    <td width="50%"><img src="docs/images/menu.jpg" alt="The co-op menu, on the page of the controls"></td>
+    <td width="50%"><img src="docs/images/menu.jpg" alt="The co-op menu, on the page with player 2's buttons"></td>
   </tr>
 </table>
 
@@ -77,14 +77,16 @@ Seen on a PS5 Pro, mostly in the opening of the game. The [changelog](CHANGELOG.
 | Carlos with Jill's shotgun and magnum, knife and grenades | Works. Rocket launchers and the Hot Dogger have not been tried |
 | Inventory, shortcuts, loading weapons from the inventory | Works. *Unequip* and *Examine* are missing. Combining plants and healing player 1 have not been confirmed |
 | Giving things to the other player | Works |
+| The item box, the same one for both | New, not confirmed |
 | Picking things up | Works. Key items, and weapons other than grenades, are left for player 1 |
 | Doors, half-open shutters, narrow gaps | Work. On ladders, fences and ledges player 2 follows the way player 1 took, which has hardly been tried |
-| Enemies chasing and grabbing player 2, breaking free, being helped up | Works. Bosses and Nemesis stay with player 1 |
+| Enemies chasing and grabbing player 2, also far from player 1, breaking free, being helped up | Works. Bosses and Nemesis stay with player 1 |
+| Far enemies moving as smoothly as near ones | Works. While they die, it is new and not confirmed |
 | Light bar, adaptive triggers, vibration | Works. That each controller only shakes with its own player has not been confirmed |
 | Players far apart | Works. When the game unloads the area where player 2 was left, they come back to player 1 |
-| The turns that player 2's camera makes by itself: R3, quick turn, grabs, after a perfect dodge | New, not confirmed |
-| Tougher enemies, getting up alone after the time chosen, pausing with the second controller, aim assist for player 2 | New, not confirmed |
-| Enemies noticing player 2 far from player 1 | Not confirmed since it was redone |
+| Putting the camera behind with R3, quick turn, pausing with the second controller, marking a moment for the report | Works |
+| Player 2's camera turning by itself when something grabs them and after a perfect dodge | Not confirmed |
+| Tougher enemies, getting up alone after the time chosen, aim assist for player 2 | Not confirmed |
 | Cutscenes, bosses, later areas, long sessions | Hardly tried |
 | Jill as player 2, in the chapters where player 1 is Carlos | Not tried yet |
 
@@ -93,14 +95,14 @@ Seen on a PS5 Pro, mostly in the opening of the game. The [changelog](CHANGELOG.
 | | |
 |---|---|
 | **Console** | A PS5 that can already run ELF payloads. Tested on a PS5 Pro with firmware 14.23 |
-| **Game** | Resident Evil 3 for PS5, any region (`PPSA03952` to `PPSA03956`), with a decrypted executable |
+| **Game** | Resident Evil 3 for PS5, any region (`PPSA03952` to `PPSA03956`), with a decrypted executable. Tested with version 1.000.004 from America |
 | **Controllers** | Two, each signed in to a different user (a guest is fine) |
 
 What the mod needs is in a different place in each version of the game. There is no need to find out which one you have, the payload looks before touching anything:
 
 | Your copy | What the payload does |
 |---|---|
-| The one it was made with: `PPSA03952` (America), **87677 types** | Starts. Everything under [Status](#status) comes from this one |
+| The one it was made with: `PPSA03952` (America), version 1.000.004, **87677 types** | Starts. Everything under [Status](#status) comes from this one |
 | Another region or package with the same program inside | Starts too. Not tried yet |
 | Another version | Looks for everything it needs in the installed executable. If it is all there, it says that this version is new to it, and tries it only when you **send the payload again**. Not tried yet: [tell us how it went](../../issues/new/choose), also if it works |
 | A version where something is missing | Says that it is not supported and leaves the game alone. [Tell us which one it is](../../issues/new/choose) |
@@ -139,6 +141,7 @@ Player 1 plays with the game's normal controls. Player 2's are also in the co-op
 | Pick up an item | Player&nbsp;2 | **Cross** |
 | Inventory | Player&nbsp;2 | **Triangle**. The D-pad chooses, **Cross** opens the commands (equip, use, combine, give, shortcut), **Square** moves an item and **Circle** goes back. The game does not pause |
 | Give to the other player | Either | In the inventory, **Cross** on the item, then *Give to Carlos* or *Give to Jill*. Left and right choose how many. The distance between them does not matter |
+| Item box | Player&nbsp;2 | **Cross** next to it. **Left / right** go from the slots to the list of the box and back, **Cross** takes out or stores, left and right choose how many. The game does not pause |
 | Weapon and item shortcuts | Player&nbsp;2 | **D-pad**. Assign them in the inventory |
 | Next weapon / use a healing item | Player&nbsp;2 | **L1 + D-pad up** / **L1 + D-pad left** |
 | Dodge / quick turn | Player&nbsp;2 | **R1** / **left stick back + Circle**, the same as player 1. As in the campaign, Jill steps aside, while Carlos charges and, timed right, punches |
@@ -158,6 +161,8 @@ Carlos while player 1 is Jill, and Jill while player 1 is Carlos. If the story h
 ### What can be given
 
 Ammo, healing items, whatever can be mixed, grenades, and weapons the other one can use. What the story needs always stays with player 1. A weapon in player 2's hand is given after switching to another one, and they always keep at least one. Each of them has their own knife. Jill's first pistols and her grenade launcher have no animations on Carlos, so they stay with her.
+
+The same goes for the item box. It is player 1's: both find the same things in it, whoever left them there, and it is kept in the save. What the story needs has to be taken out by player 1. If player 1 opens it while player 2 is looking inside, player 2's closes.
 
 ## Settings
 

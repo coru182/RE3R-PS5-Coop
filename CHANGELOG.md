@@ -2,9 +2,19 @@
 
 Numbers are the builds of `re3coop.elf`, written in the first line of the log.
 
+## 46: 0.1.0-alpha
+
+Not yet confirmed on console.
+
+- Player 2 opens the item box, with **Cross** next to it. It is the same one for both: what one leaves, the other finds, and it is kept in player 1's save as always. The list is the game's own, next to player 2's inventory and on their half, with the name of each thing, how many there are and a line that says why something cannot be taken out or stored. It does not stop the game. What the story needs has to be taken out by player 1.
+- Enemies that die far from player 1 fall as smoothly as they walked. The game animates an enemy less often the farther it is from player 1; the mod already prevented that for the living ones, but let go of them as soon as they died.
+- The bodies that player 2 has in front stay. The game clears a body away when player 1's camera has its back to it, and it could go in plain sight of player 2.
+- The camera of player 2 did not make some of the turns it makes by itself, because it was missing something from another file. Which turns the characters have was not written in the report for the same reason.
+- When player 2 left and joined again, the first step with their weapon could fail and was only tried again a moment later, if the weapon had not finished loading.
+
 ## 45: 0.1.0-alpha
 
-Not yet confirmed on console. Builds 44 and 45 change nothing in how weapons, enemies or the inventory work, unless it is asked for in the menu.
+On console the new pages of the menu, *Mark this moment*, changing the options, pausing and going on from the second controller, and leaving and joining again work, at 60 fps all along. Not confirmed: tougher enemies, getting up alone, aim assist for player 2, and other versions of the game. Builds 44 and 45 change nothing in how weapons, enemies or the inventory work, unless it is asked for in the menu.
 
 - The co-op menu has two more pages. *Help* has player 2's buttons. *Report* marks the moment in which something looks wrong, and says where the report is, where to send it, how the last run ended and which version this is.
 - *Mark this moment* writes in the report where both characters are and what they are doing, their weapons, both cameras and the enemies nearby, and again once a second for five seconds.
@@ -22,7 +32,7 @@ Not yet confirmed on console. Builds 44 and 45 change nothing in how weapons, en
 
 ## 44: 0.1.0-alpha
 
-Not yet confirmed on console.
+Tested with build 45. On console R3 and the quick turn move player 2's camera as they move player 1's. The turns after a grab and after a perfect dodge are not confirmed. The log also shows that Carlos has no motion of his own for stepping back: with R1 and the stick still he goes forwards.
 
 - The turns that the camera of the game makes by itself are there for player 2 too: R3 puts it behind them, the quick turn takes it around in the time it takes player 1's, and it turns when something grabs them and in the other moments each character has written. R3 did nothing for player 2.
 - After a perfect dodge, or Carlos's counter, going on aiming takes player 2's camera to that enemy and their body with it, as with player 1. The game was asking player 1's camera for it.

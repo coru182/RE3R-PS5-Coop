@@ -45,7 +45,7 @@ Un programa que se carga en el juego ya abierto, trae Lua 5.4 y ofrece una API p
 - **Pantalla dividida de verdad**, con una cámara y una mira para cada uno, la iluminación completa del juego en las dos mitades y 60 fps en todas las sesiones medidas hasta ahora
 - **Un segundo jugador completo:** uno de los personajes jugables del juego, con todos sus movimientos: esquivar, media vuelta, caminar de costado, retroceso y las animaciones de cada arma
 - **Su propio inventario**, hecho con la interfaz y los sonidos del juego: combina, equipa y asigna accesos rápidos mientras el jugador 1 sigue jugando
-- **Compartir lo que encuentran:** *Dar a Carlos* y *Dar a Jill*, en los dos inventarios, para balas, curas, armas y granadas
+- **Compartir lo que encuentran:** *Dar a Carlos* y *Dar a Jill*, en los dos inventarios, para balas, curas, armas y granadas, y un mismo baúl para los dos
 - **Los enemigos van contra los dos**, esté donde esté cada uno, y pueden agarrar a cualquiera
 - **Caído, no muerto:** si el jugador 2 se queda sin vida, el jugador 1 lo puede levantar, o se levanta solo después de un rato
 - **Menú de co-op dentro del juego:** balas infinitas, daño, enemigos más resistentes, armas al entrar, velocidad de cámara, ayuda para apuntar, vibración y los botones del jugador 2 a mano
@@ -56,7 +56,7 @@ Un programa que se carga en el juego ya abierto, trae Lua 5.4 y ofrece una API p
 <table>
   <tr>
     <td width="50%"><img src="docs/images/inventory.jpg" alt="Inventario del jugador 2, con Combinar, Acceso rápido y Dar a Jill"></td>
-    <td width="50%"><img src="docs/images/menu.jpg" alt="Menú de co-op, en la página de controles"></td>
+    <td width="50%"><img src="docs/images/menu.jpg" alt="Menú de co-op, en la página con los botones del jugador 2"></td>
   </tr>
 </table>
 
@@ -76,14 +76,16 @@ Visto en una PS5 Pro, sobre todo en el comienzo del juego. El [historial de camb
 | Carlos con la escopeta y la magnum de Jill, cuchillo y granadas | Anda. Los lanzacohetes y el Hot Dogger no se probaron |
 | Inventario, accesos rápidos, cargar armas desde el inventario | Anda. Faltan *Desequipar* y *Examinar*. Combinar plantas y curar al jugador 1 no están confirmados |
 | Darle cosas al otro | Anda |
+| El baúl, el mismo para los dos | Nuevo, sin confirmar |
 | Levantar cosas | Anda. Los objetos clave y las armas, menos las granadas, quedan para el jugador 1 |
 | Puertas, persianas a medio abrir, huecos angostos | Anda. En escaleras, vallas y bordes el jugador 2 sigue el camino que hizo el jugador 1, y eso casi no se probó |
-| Enemigos que persiguen y agarran al jugador 2, soltarse, que lo levanten | Anda. Los jefes y Nemesis se quedan con el jugador 1 |
+| Enemigos que persiguen y agarran al jugador 2, también lejos del jugador 1, soltarse, que lo levanten | Anda. Los jefes y Nemesis se quedan con el jugador 1 |
+| Enemigos lejanos tan fluidos como los de cerca | Anda. Mientras mueren, es nuevo y está sin confirmar |
 | Luz del control, gatillos adaptativos, vibración | Anda. No está confirmado que cada control vibre solo con lo de su jugador |
 | Jugadores lejos uno del otro | Anda. Cuando el juego descarga la zona donde quedó el jugador 2, vuelve al lado del jugador 1 |
-| Los giros que la cámara del jugador 2 hace sola: R3, media vuelta, agarres, después de esquivar justo a tiempo | Nuevo, sin confirmar |
-| Enemigos más resistentes, levantarse solo en el tiempo elegido, pausa con el segundo control, ayuda para apuntar del jugador 2 | Nuevo, sin confirmar |
-| Enemigos que notan al jugador 2 lejos del jugador 1 | Sin confirmar desde que se rehízo |
+| Centrar la cámara con R3, media vuelta, pausa con el segundo control, marcar un momento para el informe | Anda |
+| Que la cámara del jugador 2 gire sola cuando algo lo agarra y después de esquivar justo a tiempo | Sin confirmar |
+| Enemigos más resistentes, levantarse solo en el tiempo elegido, ayuda para apuntar del jugador 2 | Sin confirmar |
 | Escenas, jefes, zonas siguientes, sesiones largas | Casi sin probar |
 | Jill como jugador 2, en los capítulos donde el jugador 1 es Carlos | Sin probar |
 
@@ -92,14 +94,14 @@ Visto en una PS5 Pro, sobre todo en el comienzo del juego. El [historial de camb
 | | |
 |---|---|
 | **Consola** | Una PS5 que ya pueda ejecutar payloads ELF. Probado en una PS5 Pro con firmware 14.23 |
-| **Juego** | Resident Evil 3 de PS5, de cualquier región (`PPSA03952` a `PPSA03956`), con el ejecutable descifrado |
+| **Juego** | Resident Evil 3 de PS5, de cualquier región (`PPSA03952` a `PPSA03956`), con el ejecutable descifrado. Probado con la versión 1.000.004 de América |
 | **Controles** | Dos, cada uno con un usuario distinto (puede ser un invitado) |
 
 Lo que el mod necesita está en otro lugar en cada versión del juego. No hace falta averiguar cuál tenés, el payload mira antes de tocar nada:
 
 | Tu copia | Qué hace el payload |
 |---|---|
-| Aquella con la que se hizo: `PPSA03952` (América), **87677 tipos** | Arranca. Todo lo de [Estado](#estado) es de esta |
+| Aquella con la que se hizo: `PPSA03952` (América), versión 1.000.004, **87677 tipos** | Arranca. Todo lo de [Estado](#estado) es de esta |
 | Otra región u otro paquete con el mismo programa adentro | También arranca. Sin probar |
 | Otra versión | Busca todo lo que necesita en el ejecutable instalado. Si está todo, avisa que esa versión es nueva para él, y la prueba recién cuando **mandás el payload otra vez**. Sin probar: [contanos cómo te fue](../../issues/new/choose), también si anda |
 | Una versión donde falta algo | Avisa que no es compatible y no toca el juego. [Contanos cuál es](../../issues/new/choose) |
@@ -138,6 +140,7 @@ El jugador 1 usa los controles de siempre. Los del jugador 2 están también en 
 | Levantar un objeto | Jugador&nbsp;2 | **X** |
 | Inventario | Jugador&nbsp;2 | **Triángulo**. La cruceta elige, **X** abre los comandos (equipar, usar, combinar, dar, acceso rápido), **Cuadrado** mueve un objeto y **Círculo** vuelve. El juego no se pausa |
 | Darle algo al otro | Cualquiera | En el inventario, **X** sobre el objeto y después *Dar a Carlos* o *Dar a Jill*. Izquierda y derecha eligen cuántos. No importa a qué distancia estén |
+| Baúl | Jugador&nbsp;2 | **X** al lado. **Izquierda / derecha** pasan de los casilleros a la lista del baúl y vuelven, **X** saca o guarda, izquierda y derecha eligen cuántos. El juego no se pausa |
 | Accesos rápidos a armas y curas | Jugador&nbsp;2 | **Cruceta**. Se asignan en el inventario |
 | Arma siguiente / usar una cura | Jugador&nbsp;2 | **L1 + flecha arriba** / **L1 + flecha izquierda** |
 | Esquivar / media vuelta | Jugador&nbsp;2 | **R1** / **stick izquierdo atrás + Círculo**, igual que el jugador 1. Como en la campaña, Jill se corre y Carlos embiste y, si es justo a tiempo, pega una piña |
@@ -157,6 +160,8 @@ Carlos mientras el jugador 1 es Jill, y Jill mientras el jugador 1 es Carlos. Si
 ### Qué se puede dar
 
 Balas, curas, lo que se mezcla, granadas y las armas que el otro sabe usar. Lo que necesita la historia queda siempre en el jugador 1. El arma que el jugador 2 tiene en la mano se da después de cambiar a otra, y siempre se queda con una. Cada uno tiene su cuchillo. Las primeras pistolas y el lanzagranadas de Jill no tienen animaciones para Carlos, así que se quedan con Jill.
+
+Con el baúl es igual. Es el del jugador 1: los dos encuentran lo mismo adentro, lo haya guardado quien lo haya guardado, y queda en la partida. Lo que necesita la historia lo tiene que sacar el jugador 1. Si el jugador 1 lo abre mientras el jugador 2 está mirando adentro, el del jugador 2 se cierra.
 
 ## Opciones
 
