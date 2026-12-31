@@ -1,56 +1,6 @@
-# Development notes
+# Design notes
 
-## Building
-
-You need clang 18, lld, `llvm-objdump-18`, Python 3 and [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk), commit `dfcd88c` or newer for firmware 14.23:
-
-```sh
-make re3coop.elf PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
-```
-
-Extra scripts in `/data/re3core/mod/*.lua` on the console are loaded before the co-op, in alphabetical order. They can use `sdk`, `re`, `json`, `log`, `draw` and `imgui` as in REFramework.
-
-## Payloads
-
-| Payload | Source | Purpose |
-|---|---|---|
-| `re3dump.elf` | `payload/tdb_dump.c` | Read-only. Checks the build and saves its type database to `/data/re3core/tdb_live.bin` |
-| `re3hook.elf` | `payload/hook_probe.c` | Hooks one harmless function for a few seconds and restores it |
-| `re3coop.elf` | `payload/loader.c` | The co-op. Stays active until the game is closed |
-
-## Tests
-
-```sh
-make test                       # the type database reader. GCC, Make and Python 3
-make test-lua LUA_BIN=lua5.4    # the scripts against pretend objects. A Lua 5.4 interpreter
-make test-ctx                   # the context switch (ingame/ctx.c). GCC
-```
-
-The other tests use your own copy of the game, so CI does not run them:
-
-```sh
-export EBOOT=/path/to/eboot.bin          # decrypted, supported build
-make test-hook
-
-export LIVE=/path/to/tdb_live.bin        # saved by re3dump.elf
-export WRAPPERS=/path/to/wrappers.bin
-make build/re3list && build/re3list $LIVE > listing.txt
-export FIXED=$(python3 tests/sim_setup.py listing.txt)
-export WEAPONS=$(python3 tests/sim_setup.py listing.txt weapons)
-export PLAYABLE=$(python3 tests/sim_setup.py listing.txt playable)
-make test-game WAIT=18
-```
-
-- `test-game` loads the same core binary that goes to the console into a simulated game. It cannot show what the real game draws or how a character reacts.
-- `listing.txt` has every type, method and field of the game. `sim_setup.py` picks from it what the methods of the simulated game return.
-- `wrappers.bin` holds the 6090 invocation wrapper pointers found at executable+0x6ca0010, relocated to base 0.
-- `tests/test_relocate.py` compares relocated function starts with capstone's disassembly.
-
-## Addresses
-
-Fixed addresses live in `payload/game_version.h`, `ingame/game.c` and `ingame/hook.c`. There is almost no free space next to the game's code, so hooks jump through a pointer (`FF 25`). The pointers sit in the zeroed tail of the data segment and the relocated function starts in the runtime's own memory. Sixteen nearby slots serve functions that cannot be moved far.
-
-The payload never reads code from an encrypted game: it first checks the installed file, and stops if it is not the supported build.
+What the co-op needs from the game, how each thing was solved, and what was learnt on the way. For a short tour read [How it works](how-it-works.md) first; the build, the tests and the fixed addresses are in [Building](building.md).
 
 ## Co-op design
 
@@ -62,10 +12,20 @@ The payload never reads code from an encrypted game: it first checks the install
 - **Whose companion it is.** The story's own companion is left alone: player 2 is always a character made by the mod. With the companion as player 2 (see below), one made by the mod (`C.made`) is removed when player 2 leaves, with `SurvivorManager.destroyPrefab` and `onRemoveNpc`. One that was already in the game (`C.story`) gets its behavior tree, directions, health and `Invincible` back and stays.
 - **Saved games.** The game stores its active companion in each save and brings it back on loading (`SurvivorAssignManager.sceneIn` with reason 4). `NpcManager.IsRequestSaveIgnoreNpc` leaves it out of the next save only, so it is set again every few frames while the active companion is ours. Builds before 36 did not do it: if `player2.json` exists and the options file does not, the options remember `old_saves`, and a Carlos that follows Jill right after loading is taken out with `sceneOut`.
 - **Buttons.** `InputSystem.Inhibit` is a mask of blocked buttons, one bit per `InputDefine.Kind`, and the story uses it too. While player 1 has the menu open every bit is set, and the game's own value is given back afterwards. `setInhibit(false)` is not used because it clears the whole mask.
-- **Options** are in `coop_settings.json`, written by the payload process, outside the game. Out of range values are brought back into range.
-- **The menu** (`menu.lua`) knows nothing about the game. It gets the buttons of both controllers, draws with `draw.*` in a screen of 1920 x 1080 and returns through callbacks. While it is open, its half is drawn on segment 60, over the interface of the game.
+- **Options** are in `coop_settings.json`, written by the payload process, outside the game. Out of range values are brought back into range. `start` is read when player 2 joins (`C.bare`) and holds until they leave: with `1`, `arsenal()` only gives the weapons in `C.theirs`, plus whatever player 1 handed over, which `player2.json` remembers (`C.must`).
+- **The menu** (`menu.lua`) knows nothing about the game. It gets the buttons of both controllers, draws with `draw.*` in a screen of 1920 x 1080 and returns through callbacks. A row is an option, an action or, with `value`, something to be read; an action with `sure` has to be pressed twice. While it is open, its half is drawn on segment 60, over the interface of the game.
+- **Joining by itself** waits for the buttons once if the last run ended less than a minute after player 2 joined (`last_run.json`, see [The report](#the-report)), so that nobody is left with a game that goes down every time a save is loaded.
 - **Sounds.** `C.chime(menu, what)` plays a sound of the game's own menus. Each of them has a class with its numbers (`gui.OPTION_SUB.GUI_OPTION_SUB_DECIDE`), and `GUIMaster.wwiseTriggerTarget` plays them. The ones of the inventory also depend on the item and on what is done with it, which is written first in `EsWwisePropertyIngameBehavior`.
 - **Texts** are written in both languages next to each other: `C.T("english", "castellano")`. The language is the one of the game (`via.gui.GUISystem.get_MessageLanguage`).
+
+### The report
+
+- **The file** is written by the payload, line by line and flushed, so nothing is lost if the console hangs. Each line starts with the time since the payload was sent. What scripts log is cut at 600 characters.
+- **The run before.** On starting, `loader.c` reads the last report before it is renamed to `re3coop_prev.txt`. With a `CRASH` line in it that run crashed; with the mod started and no `RESULT` line it was cut short: the console hung or was turned off. In both cases it is copied to `re3coop_crash.txt`, which the next good run does not touch, and `data/last_run.json` tells the scripts how it ended and whether player 2 had just joined.
+- **Sent twice.** With the mod already in the game, the second payload gives the files their names back and leaves, because the first one is still writing.
+- **Other builds.** If the game open is another build of RE3, the report has its title ID and version, the size of the executable, how many of its segments are encrypted, a hash of its header, and the counts of its type database, which is looked for in the file. The game is not touched.
+- **`report.lua`** writes a `[place]` line each time the part of the story, the difficulty or the place of player 1 changes. *Mark this moment* writes a group of `[mark N]` lines: both characters with their place, health, weapon and motions, player 2's weapons and ammo, both cameras, the twelve nearest enemies and whom they are after, the controllers, the options and the last errors; then the characters again, once a second, five times. If one part fails the others are written all the same.
+- **What is not in it.** No names, accounts, addresses or console identifiers. Keep it that way: people attach it to public issues.
 
 ### The character
 

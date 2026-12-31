@@ -2,6 +2,19 @@
 
 Numbers are the builds of `re3coop.elf`, written in the first line of the log.
 
+## 45: 0.1.0-alpha
+
+Not yet confirmed on console. Builds 44 and 45 change nothing in how weapons, enemies or the inventory work.
+
+- The co-op menu has two more pages. *Help* has player 2's buttons. *Report* marks the moment in which something looks wrong, and says where the report is, where to send it, how the last run ended and which version this is.
+- *Mark this moment* writes in the report where both characters are and what they are doing, their weapons, both cameras and the enemies nearby, and again once a second for five seconds.
+- The report has the time on every line, the options in use, and the part of the story and the place each time they change.
+- The report of a run that ended in a crash, or that was cut short because the console hung, is kept apart as `re3coop_crash.txt`, and a notice says so the next time. It used to be lost when the payload was sent twice.
+- With another version of the game the report says which one it is. The release for Europe, `PPSA03953`, is accepted if its executable is the same.
+- *Weapons on joining*: with *Only their own*, Carlos arrives with his rifle, his pistol, his knife and grenades, and player 1 hands over the rest.
+- *Start over with their things* puts player 2's ammo, healing items, shortcuts and weapons back as they were the first time.
+- With *Join automatically* on, if the last run ended right after player 2 joined, the next one waits for the buttons.
+
 ## 44: 0.1.0-alpha
 
 Not yet confirmed on console.

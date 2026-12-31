@@ -1,0 +1,47 @@
+name: My version of RE3 is not supported
+description: The payload says that this version of the game, or its eboot.bin, is not the supported one.
+labels: [game version]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The mod only works with builds of the game that it knows, and yours may be added. The report of that try already has what tells one from another, so attaching it is almost everything.
+
+        Write in English or in Spanish, whichever is easier. *Podés escribir en español.*
+  - type: dropdown
+    id: message
+    attributes:
+      label: What did the payload say?
+      options:
+        - this version of RE3 is not supported
+        - the installed eboot.bin is not the supported one
+        - the installed RE3 is an encrypted copy
+        - the open game is not RE3 for PS5
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: |
+        Copy `/data/re3core/re3coop.txt` from the console by FTP, right after that message, and drag it into this box.
+
+        It has no names, accounts or addresses in it. Do not attach `eboot.bin` or any other file of the game.
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Your copy of the game
+      description: Region, disc or digital, and the version that the console shows for it (Options button over the game, Information).
+      placeholder: Europe, disc, 01.004.000
+    validations:
+      required: true
+  - type: input
+    id: console
+    attributes:
+      label: Console and firmware
+      placeholder: PS5, 12.00
+    validations:
+      required: true

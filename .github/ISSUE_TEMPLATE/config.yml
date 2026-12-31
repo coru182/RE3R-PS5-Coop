@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: What each message means
+    url: https://github.com/coru182/RE3R-PS5-Coop#troubleshooting
+    about: What to do when the payload or the game shows a message.
+  - name: How to send a report
+    url: https://github.com/coru182/RE3R-PS5-Coop#reporting-a-problem
+    about: Which file to attach, and how to mark the moment in which something goes wrong.

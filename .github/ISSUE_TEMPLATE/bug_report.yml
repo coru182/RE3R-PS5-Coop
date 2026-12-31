@@ -1,0 +1,81 @@
+name: Something went wrong
+description: The game crashed, the console hung, or something does not look or work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping. The mod writes a report while you play, and that is what makes a problem possible to find: please attach it.
+
+        Write in English or in Spanish, whichever is easier. *Podés escribir en español.*
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of problem is it?
+      options:
+        - The game crashed
+        - The console hung or turned off
+        - Player 2 cannot join, or gets stuck
+        - Something does not work
+        - Something looks or sounds wrong
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where were you, and what were both players doing?
+      description: The place in the game, who player 1 was (Jill or Carlos), and the weapon or the menu in use.
+      placeholder: Downtown, next to the donut shop. Jill was player 1. Carlos was reloading the shotgun when a zombie grabbed him.
+    validations:
+      required: true
+  - type: dropdown
+    id: again
+    attributes:
+      label: Does it happen again?
+      options:
+        - Every time
+        - Sometimes
+        - It happened once
+        - I have not tried again
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: |
+        Close the game first. Then copy the file from the console by FTP and drag it into this box:
+
+        - `/data/re3core/re3coop.txt` is the last run.
+        - `/data/re3core/re3coop_crash.txt` is the last run that crashed or was cut short. Send this one if you have opened the mod again since.
+
+        They have no names, accounts or addresses in them. Do not attach game files.
+    validations:
+      required: true
+  - type: input
+    id: console
+    attributes:
+      label: Console and firmware
+      placeholder: PS5 Pro, 14.23
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the mod
+      description: At the top of the co-op menu, and in the first line of the report.
+      placeholder: 0.1.0 alpha, build 45
+    validations:
+      required: true
+  - type: textarea
+    id: picture
+    attributes:
+      label: Photo or video
+      description: Not needed, but if something looks wrong it says more than words. Make sure that no notification with your name is in it.

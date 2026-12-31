@@ -1,0 +1,22 @@
+name: Suggestion
+description: Something that would make playing together better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in English or in Spanish, whichever is easier. *Podés escribir en español.*
+
+        Have a look at [what is missing already](https://github.com/coru182/RE3R-PS5-Coop#status) first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like?
+      description: What it should do, and when you missed it while playing.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Have you seen it somewhere?
+      description: Another game or another mod that does it well. Ideas are welcome; code and files of other mods are not used here.
