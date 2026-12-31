@@ -4,7 +4,7 @@
 
 They are what this version needs the most. [Reporting a problem](README.md#reporting-a-problem) says how to mark the moment in which something goes wrong and which file to send. One issue for each problem, in English or in Spanish.
 
-If the payload says that your version of the game is not supported, there is a form for that too: [New issue](../../issues/new/choose).
+If the payload says that your version of the game is new to it, or that it is not supported, there is a form for that too: [New issue](../../issues/new/choose).
 
 ## Code
 

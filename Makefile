@@ -48,12 +48,17 @@ re3hook_pc: payload/hook_probe.c tests/sim_hook.c $(HEADERS)
 build/re3list: host/list.c core/tdb.c $(HEADERS)
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^)
+# Where everything is in another build of RE3, written the way payload/game_version.h has it.
+build/re3build: host/build.c core/tdb.c $(HEADERS)
+	@mkdir -p build
+	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^)
 build/relocate_pc: tests/relocate.c payload/relocate.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ $<
 
-test: re3host build/re3dump_pc
+test: re3host build/re3dump_pc build/re3build
 	python3 tests/test_core.py
+	python3 tests/test_build.py
 test-lua:
 	$(LUA_BIN) tests/test_session.lua
 	$(LUA_BIN) tests/test_menu.lua
@@ -83,11 +88,15 @@ build/ingame.so: $(CORE_SRC) ingame/runtime.c $(wildcard core/*.h ingame/*.h)
 	$(PS5_CC) $(CORE_FLAGS) -fno-builtin ingame/runtime.c -o build/ig/runtime.o
 	ld.lld -shared -Bsymbolic -z norelro -z now -e core_frame -o $@ build/ig/*.o
 
-LOADER_SRC := payload/loader.c payload/blob.S ingame/bridge.S
-LOADER_DEP := build/ingame.so $(wildcard ingame/*.lua payload/*.h ingame/*.h)
-re3coop_pc: tests/sim_lua.c tests/sim_types.h host/image.c core/tdb.c $(LOADER_SRC) $(LOADER_DEP)
-	$(CC) $(CFLAGS) -DWAIT_S=$(WAIT) -DDETACH=1 -DNO_BLACK_BOX -Ihost -Iingame -o $@ $(LOADER_SRC) tests/sim_lua.c host/image.c core/tdb.c -lpthread -lm -ldl
-test-game: re3coop_pc
+LOADER_SRC := payload/loader.c core/tdb.c payload/blob.S ingame/bridge.S
+LOADER_DEP := build/ingame.so $(wildcard ingame/*.lua payload/*.h ingame/*.h core/*.h)
+SIM_FLAGS  := -DDETACH=1 -DNO_BLACK_BOX -Ihost -Iingame
+re3coop_pc: tests/sim_lua.c tests/sim_types.h host/image.c $(LOADER_SRC) $(LOADER_DEP)
+	$(CC) $(CFLAGS) -DWAIT_S=$(WAIT) $(SIM_FLAGS) -o $@ $(LOADER_SRC) tests/sim_lua.c host/image.c -lpthread -lm -ldl
+# With an empty list of builds, to see what it does with a version of RE3 that is new to it.
+build/re3coop_new_pc: tests/sim_lua.c tests/sim_types.h host/image.c $(LOADER_SRC) $(LOADER_DEP)
+	$(CC) $(CFLAGS) -DWAIT_S=$(WAIT) -DNKNOWN=0 $(SIM_FLAGS) -o $@ $(LOADER_SRC) tests/sim_lua.c host/image.c -lpthread -lm -ldl
+test-game: re3coop_pc build/re3coop_new_pc
 	python3 tests/test_coop.py
 
 # ---- PS5 payloads ---------------------------------------------------------

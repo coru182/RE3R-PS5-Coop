@@ -10,7 +10,7 @@ Not yet confirmed on console. Builds 44 and 45 change nothing in how weapons, en
 - *Mark this moment* writes in the report where both characters are and what they are doing, their weapons, both cameras and the enemies nearby, and again once a second for five seconds.
 - The report has the time on every line, the options in use, and the part of the story and the place each time they change.
 - The report of a run that ended in a crash, or that was cut short because the console hung, is kept apart as `re3coop_crash.txt`, and a notice says so the next time. It used to be lost when the payload was sent twice.
-- With another version of the game the report says which one it is. The release for Europe, `PPSA03953`, is accepted if its executable is the same.
+- It is no longer tied to one executable. With any other version of RE3 for PS5, from another region or with another update, it looks in the installed file for everything it needs. If it is all there, it says that the version is new to it and tries it when the payload is sent again. If something is missing, the report says what, and which version it is.
 - *Weapons on joining*: with *Only their own*, Carlos arrives with his rifle, his pistol, his knife and grenades, and player 1 hands over the rest.
 - *Start over with their things* puts player 2's ammo, healing items, shortcuts and weapons back as they were the first time.
 - With *Join automatically* on, if the last run ended right after player 2 joined, the next one waits for the buttons.

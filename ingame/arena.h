@@ -3,6 +3,7 @@
 #define ARENA_H
 #include <stddef.h>
 #include <stdint.h>
+#include "build.h"
 enum { A_STACK = 0x10000, A_STACK_END = 0x50000, A_FAR = 0x50000, FAR_STEP = 128, A_IMAGE = 0x60000, A_HOOKS = 0x170000, A_LOG = 0x180000, A_LOG_SIZE = 0x40000,
        A_SCRIPT = 0x1C0000, A_SCRIPT_SIZE = 0x300000, A_OUT = 0x4C0000, A_OUT_SIZE = 0x100000, A_HEAP = 0x5C0000 };
 enum { MAX_SCRIPTS = 16 };
@@ -34,5 +35,6 @@ typedef struct {
     volatile uint64_t heap_used, heap_peak;
     volatile uint64_t cyc_sum[2], cyc_max[2], cyc_n[2];   /* [0] in the menu, [1] in game */
     volatile uint64_t load_cyc, frame_cyc;
+    Build b;                                    /* where things are in the build that is open */
 } Arena;
 #endif

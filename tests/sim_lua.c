@@ -287,6 +287,7 @@ bool plat_exe_find(const char *t, const void *w, size_t n, void *out, size_t m, 
     if (q) { memcpy(out, q, m); *at = (uint64_t)(q - b); }
     free(b); return q != NULL;
 }
+bool plat_exe_read(const char *t, uint64_t at, void *b, size_t n) { (void)t; FILE *f = fopen(getenv("EBOOT"), "rb"); bool ok = f && !fseek(f, (long)at, SEEK_SET) && fread(b, 1, n, f) == n; if (f) fclose(f); return ok; }
 bool plat_version(const char *t, char *out, size_t n) { (void)t; snprintf(out, n, "01.002.003"); return true; }
 uint32_t plat_firmware(void) { return 0x14230000; }
 void plat_notify(const char *m) { printf("[notice] %s (order %d)\n", m, want_pet); if (g) { printf("game calls %lu, foreign hits %lu, with damage %lu, stages %lu, taken %ld, released %ld, resources %ld\n", calls, blows, bad, moments, taken, given, res_made); printf("hijos %ld, rechazados %ld, prioridades %ld, invalidas %ld\n", kids, refused, prios, badprio); if (bad) _exit(99); } }

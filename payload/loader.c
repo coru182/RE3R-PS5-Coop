@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include "arena.h"
 #include "image_loader.h"
+#include "find_build.h"
 #include "game_version.h"
 #include "relocate.h"
 extern const uint8_t bridge[], bridge_end[], bridge_size[], bridge_back[], core_so[], core_so_end[], s_coop[], s_coop_end[];
@@ -92,6 +93,7 @@ static int end(int r, const char *msg) {
 }
 static int pid;
 static uint64_t base, slot;
+static Build B;                                          /* where things are in the build that is open */
 static bool put(uint64_t a, const void *d, size_t n) {
     for (size_t i = 0; i < n; ) {
         size_t k = 4096 - ((a + i) & 4095);
@@ -114,37 +116,38 @@ static bool answer(uint64_t from, uint64_t *v) {
 /* ---- hooks: the game requests them in a table, they are written into its code here */
 /* RE3 has almost no free space next to its code. Normally it is a 6-byte jump through a pointer into the core's
  * memory. When the start of the function cannot be moved that far, one of the few slots nearby is used instead. */
-enum { NNEAR = (0x5e40000 - NEAR_AT) / 48, NPTR = (EXE_END - PTRS_AT) / 8 };
 static struct { uint64_t fn; uint8_t old[8]; } done[MAX_HOOKS];
 static uint32_t ndone, nseen, nrej, nnear, nfar;
+static uint64_t near_at(void) { return bridge_at(&B) + BRIDGE_ROOM; }
 static bool ptrs_free;                                   /* the pointer area was all zeros */
 static bool check_ptrs(void) {
-    static uint8_t b[NPTR * 8];
-    if (!plat_read(pid, base + PTRS_AT, b, sizeof b)) return false;
-    for (size_t i = 0; i < sizeof b; i++) if (b[i]) return false;
-    int p = plat_protection(pid, base + PTRS_AT);
+    static uint8_t b[EXE_PAGE];
+    size_t n = (size_t)(B.ptrs_end - B.ptrs);
+    if (n > sizeof b || !plat_read(pid, base + B.ptrs, b, n)) return false;
+    for (size_t i = 0; i < n; i++) if (b[i]) return false;
+    int p = plat_protection(pid, base + B.ptrs);
     return p >= 0 && (p & 1);
 }
 static bool install(uint64_t mem, uint32_t i, const HookSlot *h) {
     uint64_t at = mem + A_HOOKS + i * sizeof(HookSlot), tramp;
     uint8_t code[32], in[8], c[FAR_STEP];
     memset(c, 0xCC, sizeof c);
-    if (h->fn < base || h->fn >= base + TEXT_END - 32 || (h->fn & 7) || h->fn == base + UPDATE_AT || ndone == MAX_HOOKS) return false;
+    if (h->fn < base || h->fn >= base + B.code_end - 32 || (h->fn & 7) || h->fn == base + B.update || ndone == MAX_HOOKS) return false;
     if (!plat_peek(pid, h->fn, code, sizeof code)) return false;
     c[0] = 0x49; c[1] = 0xBB; memcpy(c + 2, &at, 8);     /* movabs r11, slot; jmp [r11] */
     c[10] = 0x41; c[11] = 0xFF; c[12] = 0x23;
     memcpy(in, code, 8);
-    bool far = ptrs_free && nfar < NPTR && steal_far(code, h->fn, c + 16, FAR_STEP - 16) > 0;
+    bool far = ptrs_free && nfar < (B.ptrs_end - B.ptrs) / 8 && steal_far(code, h->fn, c + 16, FAR_STEP - 16) > 0;
     if (far) {
-        uint64_t stub = mem + A_FAR + (uint64_t)nfar * FAR_STEP, ptr = base + PTRS_AT + 8ull * nfar;
+        uint64_t stub = mem + A_FAR + (uint64_t)nfar * FAR_STEP, ptr = base + B.ptrs + 8ull * nfar;
         in[0] = 0xFF; in[1] = 0x25; tramp = stub + 16;   /* jmp [pointer] */
         if (!put32(in + 2, h->fn + 6, ptr) || !put(stub, c, sizeof c) || !put(ptr, &stub, 8)) return false;
     } else {
-        uint64_t cave = base + NEAR_AT + 48ull * nnear;
+        uint64_t cave = base + near_at() + (uint64_t)NEAR_STEP * nnear;
         tramp = cave + 16; memset(c + 16, 0xCC, sizeof c - 16);
-        if (nnear == NNEAR || !steal(code, h->fn, tramp, c + 16, 32)) return false;
-            in[0] = 0xE9;
-        if (!put32(in + 1, h->fn + 5, cave) || !put(cave, c, 48)) return false;
+        if (cave + NEAR_STEP > base + near_end(&B) || !steal(code, h->fn, tramp, c + 16, NEAR_STEP - 16)) return false;
+        in[0] = 0xE9;
+        if (!put32(in + 1, h->fn + 5, cave) || !put(cave, c, NEAR_STEP)) return false;
     }
     if (!put(at + 8, &tramp, 8)) return false;
     done[ndone].fn = h->fn; memcpy(done[ndone].old, code, 8); ndone++;
@@ -169,7 +172,7 @@ static bool detach(uint64_t mem) {
     for (uint32_t i = 0; i < ndone; i++) ok = !plat_write(3, pid, done[i].fn, done[i].old, 8) && ok;
     if (ndone) usleep(200000);
     ok = (!mem || set(mem | 8)) && ok;
-    ok = !plat_write(3, pid, base + UPDATE_AT, UPDATE_HEAD, 8) && ok;
+    ok = !plat_write(3, pid, base + B.update, UPDATE_HEAD, 8) && ok;
     usleep(300000);
     return ok;
 }
@@ -178,7 +181,7 @@ static void black_box(const Arena *h) {
     say("  last: call %u, hook %u, stage %u, frames %u, hooks %u/%u, state %u", h->last_call, h->last_hook, h->last_event, h->frames, ndone, h->hooks, h->state);
 }
 static void where(uint64_t mem, uint64_t v, const char *n) {
-    if (v >= base && v < base + EXE_END) say("  %s 0x%llx = executable+0x%llx", n, (unsigned long long)v, (unsigned long long)(v - base));
+    if (v >= base && v < base + B.exe_end) say("  %s 0x%llx = executable+0x%llx", n, (unsigned long long)v, (unsigned long long)(v - base));
     else if (v >= mem + A_IMAGE && v < mem + A_HOOKS) say("  %s 0x%llx = core+0x%llx", n, (unsigned long long)v, (unsigned long long)(v - mem - A_IMAGE));
     else say("  %s 0x%llx", n, (unsigned long long)v);
 }
@@ -194,7 +197,7 @@ static void crash_report(uint64_t mem, Arena *h) {
         for (int i = 0; i < 15 && k >= 19; i++) where(mem, h->fault_ctx[k - 19 + i], R[i]);
         for (int i = 0; i < 48; i++) {
             uint64_t v = h->fault_stack[i]; char n[16]; snprintf(n, sizeof n, "stack+%x", i * 8);
-            if ((v >= base && v < base + TEXT_END) || (v >= mem + A_IMAGE && v < mem + A_HOOKS)) where(mem, v, n);
+            if ((v >= base && v < base + B.code_end) || (v >= mem + A_IMAGE && v < mem + A_HOOKS)) where(mem, v, n);
         }
     } else for (int i = 0; i < 48; i += 4) say("  %016llx %016llx %016llx %016llx", (unsigned long long)h->fault_ctx[i], (unsigned long long)h->fault_ctx[i + 1], (unsigned long long)h->fault_ctx[i + 2], (unsigned long long)h->fault_ctx[i + 3]);
     uint32_t one = 1; put(mem + offsetof(Arena, fault_ack), &one, 4);
@@ -327,6 +330,44 @@ static void about_file(const char *title) {
     if (plat_exe_find(title, mark, sizeof mark, h, sizeof h, &at)) say("  its type database: %u types and %u methods, at 0x%llx of the file", h[3], h[4], (unsigned long long)at);
     else say("  its type database was not found");
 }
+/* ---- RE3 is open, but it is not one of the builds in the list: everything is looked for in its installed file, without touching the game. */
+typedef struct { const Proc *p; uint64_t base; } Open;
+static bool in_file(void *c, uint64_t at, void *b, size_t n) { return plat_exe_read(((Open *)c)->p->title, at, b, n); }
+static bool in_data(void *c, uint64_t at, void *b, size_t n) { return plat_read(((Open *)c)->p->pid, ((Open *)c)->base + at, b, n); }
+#ifdef NO_BLACK_BOX
+#define IN_CODE NULL                                     /* the simulated game has its own code in place of the engine's */
+#else
+static bool in_code(void *c, uint64_t at, void *b, size_t n) { return plat_peek(((Open *)c)->p->pid, ((Open *)c)->base + at, b, n); }
+#define IN_CODE in_code
+#endif
+/* A build nobody has tried is used only when the player sends the payload again, knowing it: the first time it is written down in new_build.txt. */
+static bool told_before(void) {
+    char s[3][500], now[1600], was[1600] = "", p[300];
+    build_text(&B, s);
+    for (int i = 0; i < 3; i++) say("%s", s[i]);
+    snprintf(now, sizeof now, "%s\n%s\n%s\n", s[0], s[1], s[2]); snprintf(p, sizeof p, "%s/new_build.txt", plat_dir());
+    FILE *f = fopen(p, "rb");
+    if (f) { was[fread(was, 1, sizeof was - 1, f)] = 0; fclose(f); }
+    if (!strcmp(was, now)) return true;
+    if ((f = fopen(p, "wb"))) { fputs(now, f); fclose(f); }
+    return false;
+}
+enum { NO, ENCRYPTED, SAME, ASK, TRY };                  /* SAME: a build of the list in another package. ASK and TRY: a new one, the first time and from then on */
+static int look_for(const Proc *p, uint64_t at) {
+    uint8_t b[EXE_HEAD]; unsigned ns, enc; uint64_t hash; Open o = {p, at};
+    long long size = plat_exe_file(p->title, b, sizeof b);
+    if (size < 0) return NO;
+    exe_head(b, &ns, &enc, &hash);
+    if (enc) return ENCRYPTED;
+    const Look l = {in_file, in_data, IN_CODE, at, &o};
+    double t = clock_s();
+    const char *no = find_build(&l, size, UPDATE_HEAD, &B);
+    say("  %s is not a known build, looking for what the mod needs in it: %s (%.1f s)", p->title, no ? no : "found", clock_s() - t);
+    if (no) return NO;
+    B.exe_hash = hash;
+    for (int i = 0; i < NKNOWN; i++) if (same_place(&B, &KNOWN[i])) { say("  it is the same program as build %d of the list, in another package", i + 1); return SAME; }
+    return told_before() ? TRY : ASK;
+}
 /* Why the game was not found: another version of RE3, another game, or none open. */
 static const char *no_game(const Proc *ps, int n, char *msg, size_t size) {
     const char *other = NULL;
@@ -343,7 +384,7 @@ static const char *no_game(const Proc *ps, int n, char *msg, size_t size) {
         if (!strncmp(ps[i].title, "PPSA", 4) || !strncmp(ps[i].title, "CUSA", 4)) other = ps[i].title;
     }
     if (!other) return "RE3 is not open. Open it, wait for the main menu and send this again.";
-    snprintf(msg, size, "the open game (%s) is not RE3 for PS5 (PPSA03952 or PPSA03953). Nothing was modified.", other);
+    snprintf(msg, size, "the open game (%s) is not RE3 for PS5 (PPSA03952 to PPSA03956). Nothing was modified.", other);
     return msg;
 }
 
@@ -365,18 +406,30 @@ int main(void) {
     Proc ps[16];
     int n = plat_games(ps, 16), why = 0;
     const char *title = "";
+    const Build *known = NULL;
     for (int i = 0; i < n && !pid; i++) {
         uint64_t b = plat_mapbase(ps[i].pid);
-        int k = b ? same_game(ps[i].pid, b, ps[i].title) : 0;
+        int k = b ? same_game(ps[i].pid, b, ps[i].title, &known) : 0;
         if (k) title = ps[i].title;
-        if (k == 1) { pid = ps[i].pid; base = b; } else if (k) why = k;
+        if (k == 1) { pid = ps[i].pid; base = b; B = *known; } else if (k) why = k;
+    }
+    int how = SAME;
+    for (int i = 0; i < n && !pid && (!why || why == 4); i++) {
+        uint64_t b = is_re3(ps[i].title) || ps[i].title == title ? plat_mapbase(ps[i].pid) : 0;
+        if (!b || (how = look_for(&ps[i], b)) == NO) continue;
+        title = ps[i].title;
+        if (how == ENCRYPTED) why = 2; else { pid = ps[i].pid; base = b; }
     }
     if (!pid && why == 4) about_file(title);
     if (!pid && why) return end(1, why == 2 ? "the installed RE3 is an encrypted copy, which is not supported. Nothing was modified." : why == 3 ? "could not read the installed eboot.bin. Nothing was modified." : "the installed eboot.bin is not the supported one. Nothing was modified.");
     if (!pid) return end(1, no_game(ps, n, msg, sizeof msg));
-    say("RE3 (%s, version %s), pid %d, base 0x%llx", title, version_of(title), pid, (unsigned long long)base);
-    slot = base + SLOT_AT;
-    uint64_t v = 0, fn = base + UPDATE_AT, cave = base + CAVE_AT;
+    say("RE3 (%s, version %s), pid %d, base 0x%llx%s", title, version_of(title), pid, (unsigned long long)base, how == SAME ? "" : ", new to the mod");
+    if (how == ASK) {
+        snprintf(msg, sizeof msg, "this version of RE3 (%s, %s) is new to the mod and nobody has tried it yet. To try it, send this again. Nothing was modified.", title, version_of(title));
+        return end(1, msg);
+    }
+    slot = base + B.tdb + SLOT_IN_TDB;
+    uint64_t v = 0, fn = base + B.update, cave = base + bridge_at(&B);
     uint8_t head[8];
     if (!rd64(pid, slot, &v)) return end(1, "the game's memory could not be read. Nothing was modified.");
     if (v) {                                             /* the run that loaded it is still writing its report: it gets its name back */
@@ -392,6 +445,12 @@ int main(void) {
 
     ptrs_free = check_ptrs();
     say("  pointer area: %s", ptrs_free ? "free" : "IN USE, only a few hooks will fit");
+    if (how == TRY) {
+        uint8_t room[BRIDGE_ROOM]; bool clean = ptrs_free && plat_peek(pid, cave, room, sizeof room);
+        for (size_t i = 0; i < sizeof room && clean; i++) clean = !room[i];
+        if (!clean) return end(1, "there is no room for the mod in this version of RE3. Close the game, open it again and retry. Nothing was modified.");
+        plat_notify("re3coop: trying a version of RE3 that is new to the mod. Please send the report, even if everything works.");
+    }
 
     /* 2. prepare everything on this side */
     size_t so = (size_t)(core_so_end - core_so), bl = (size_t)(bridge_end - bridge);
@@ -401,7 +460,7 @@ int main(void) {
     if (bad) { snprintf(msg, sizeof msg, "missing '%s' in the game. Nothing was modified.", bad); return end(1, msg); }
     static const uint32_t sizes[] = {64u << 20, 40u << 20, 16u << 20};
     static uint8_t br[1024];
-    if (bl > sizeof br || (cave & 4095) + bl > 4096) return end(1, "unexpected sizes.");
+    if (bl > BRIDGE_ROOM || (cave & 4095) + bl > 4096) return end(1, "unexpected sizes.");
     memcpy(br, bridge, bl);
     int32_t back = (int32_t)(fn + 8 - (cave + bl)), jmp = (int32_t)(cave - (fn + 5));
     memcpy(br + (bridge_back - bridge), &back, 4);
@@ -448,7 +507,7 @@ int main(void) {
     a->magic = A_MAGIC;
     a->entry = image_place(core_so, m + A_IMAGE, mem + A_IMAGE, pid);
     a->stack_top = mem + A_STACK_END - 64;
-    a->size = size; a->tdb = base + TDB_AT; a->tdb_avail = TDB_END - TDB_AT; a->tsc_hz = hz; a->base = base;
+    a->size = size; a->tdb = base + B.tdb; a->tdb_avail = B.data_end - B.tdb; a->tsc_hz = hz; a->base = base; a->b = B;
     a->f_sigaction = plat_sym(pid, "sigaction"); a->f_usleep = plat_sym(pid, "usleep");
     if (!a->f_usleep) a->f_usleep = plat_sym(pid, "sceKernelUsleep");
 #ifdef NO_BLACK_BOX

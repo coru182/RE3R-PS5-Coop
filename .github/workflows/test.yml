@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: make -j4 re3host build/re3dump_pc
+      - run: make -j4 re3host build/re3dump_pc build/re3build
       - run: make test test-ctx
       - run: sudo apt-get install -y lua5.4
       - run: make test-lua LUA_BIN=lua5.4

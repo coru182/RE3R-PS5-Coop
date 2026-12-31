@@ -91,20 +91,22 @@ Seen on a PS5 Pro, mostly in the opening of the game. The [changelog](CHANGELOG.
 | | |
 |---|---|
 | **Console** | A PS5 that can already run ELF payloads. Tested on a PS5 Pro with firmware 14.23 |
-| **Game** | Resident Evil 3 for PS5, in a supported build (see below) |
+| **Game** | Resident Evil 3 for PS5, any region (`PPSA03952` to `PPSA03956`), with a decrypted executable |
 | **Controllers** | Two, each signed in to a different user (a guest is fine) |
 
-The mod uses fixed addresses, so it only works with builds it knows:
+What the mod needs is in a different place in each version of the game. There is no need to find out which one you have, the payload looks before touching anything:
 
-| Build | State |
+| Your copy | What the payload does |
 |---|---|
-| `PPSA03952` (America), decrypted executable with **87677 types** | Works. Everything under [Status](#status) comes from this one |
-| `PPSA03953` (Europe), if its executable is the same | Accepted, never tried |
+| The one it was made with: `PPSA03952` (America), **87677 types** | Starts. Everything under [Status](#status) comes from this one |
+| Another region or package with the same program inside | Starts too. Not tried yet |
+| Another version | Looks for everything it needs in the installed executable. If it is all there, it says that this version is new to it, and tries it only when you **send the payload again**. Not tried yet: [tell us how it went](../../issues/new/choose), also if it works |
+| A version where something is missing | Says that it is not supported and leaves the game alone. [Tell us which one it is](../../issues/new/choose) |
 
-There is no need to find out which one you have: the payload looks at the installed executable before anything else, and if it is another one it says so and leaves the game alone. In that case, [tell us which one it is](../../issues/new/choose), so that it can be added. No game files are included.
+No game files are included.
 
 > [!CAUTION]
-> Do not remove the build check. Reading the code of an encrypted copy through physical memory can hang the whole console.
+> Do not remove these checks. Reading the code of an encrypted copy through physical memory can hang the whole console.
 
 ## Getting started
 
@@ -127,22 +129,22 @@ Player 1 plays with the game's normal controls. Player 2's are also in the co-op
 
 | Action | Who | Buttons |
 |---|---|---|
-| Join / leave | Player 2 | Hold the **touchpad**, press **Options** |
+| Join / leave | Player&nbsp;2 | Hold the **touchpad**, press **Options** |
 | Co-op menu | Either | Hold **L3 + R3** for one second. **L1 / R1** change the page, **Circle** closes it |
-| Come back next to player 1 | Player 2 | Tap **L3 + R3** |
-| Move / look | Player 2 | **Left stick** / **right stick** |
-| Aim / fire / reload | Player 2 | **L2** / **R2** / **Square** |
-| Pick up an item | Player 2 | **Cross** |
-| Inventory | Player 2 | **Triangle**. The D-pad chooses, **Cross** opens the commands (equip, use, combine, give, shortcut), **Square** moves an item and **Circle** goes back. The game does not pause |
+| Come back next to player 1 | Player&nbsp;2 | Tap **L3 + R3** |
+| Move / look | Player&nbsp;2 | **Left stick** / **right stick** |
+| Aim / fire / reload | Player&nbsp;2 | **L2** / **R2** / **Square** |
+| Pick up an item | Player&nbsp;2 | **Cross** |
+| Inventory | Player&nbsp;2 | **Triangle**. The D-pad chooses, **Cross** opens the commands (equip, use, combine, give, shortcut), **Square** moves an item and **Circle** goes back. The game does not pause |
 | Give to the other player | Either | In the inventory, **Cross** on the item, then *Give to Carlos* or *Give to Jill*. Left and right choose how many. The distance between them does not matter |
-| Weapon and item shortcuts | Player 2 | **D-pad**. Assign them in the inventory |
-| Next weapon / use a healing item | Player 2 | **L1 + D-pad up** / **L1 + D-pad left** |
-| Dodge / quick turn | Player 2 | **R1** / **left stick back + Circle**, the same as player 1. As in the campaign, Jill steps aside, while Carlos charges and, timed right, punches |
-| Put the camera behind | Player 2 | **R3** |
-| Break free from a grab | Player 2 | Tap **Cross** |
-| Open a door | Player 2 | Walk into it |
-| Cross a half-open shutter or a narrow gap | Player 2 | **Cross** next to it |
-| Help player 2 up | Player 1 | Stand next to them for a few seconds |
+| Weapon and item shortcuts | Player&nbsp;2 | **D-pad**. Assign them in the inventory |
+| Next weapon / use a healing item | Player&nbsp;2 | **L1 + D-pad up** / **L1 + D-pad left** |
+| Dodge / quick turn | Player&nbsp;2 | **R1** / **left stick back + Circle**, the same as player 1. As in the campaign, Jill steps aside, while Carlos charges and, timed right, punches |
+| Put the camera behind | Player&nbsp;2 | **R3** |
+| Break free from a grab | Player&nbsp;2 | Tap **Cross** |
+| Open a door | Player&nbsp;2 | Walk into it |
+| Cross a half-open shutter or a narrow gap | Player&nbsp;2 | **Cross** next to it |
+| Help player 2 up | Player&nbsp;1 | Stand next to them for a few seconds |
 
 Games never receive the Create button, which is why joining uses the touchpad.
 
@@ -175,7 +177,8 @@ What player 2 carries is in `player2.json`, in the same folder, and is the same 
 | Message | What to do |
 |---|---|
 | *RE3 is not open* | Open the game, wait for the main menu and send the payload again |
-| *this version of RE3 is not supported*, *the installed eboot.bin is not the supported one* | It is not one of the [supported builds](#requirements). [Tell us which one it is](../../issues/new/choose) |
+| *this version of RE3 (...) is new to the mod and nobody has tried it yet* | The payload found what it needs, but on a version nobody has played with it. To try it, send it again, with a save you can afford to lose, and then [send the report](../../issues/new/choose) |
+| *this version of RE3 is not supported*, *the installed eboot.bin is not the supported one* | Something it needs was not found in [your version](#requirements). [Tell us which one it is](../../issues/new/choose) |
 | *the installed RE3 is an encrypted copy* | The mod needs a decrypted executable |
 | *the open game (...) is not RE3 for PS5* | Another game is open |
 | *the mod is already loaded* | Close the game, open it again and send the payload once |

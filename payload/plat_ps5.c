@@ -228,6 +228,14 @@ long long plat_exe_file(const char *title, void *head, size_t n) {
     close(f);
     return size;
 }
+/* It is opened and closed each time: a file of the game that stays open could get in the way when the game is closed. */
+bool plat_exe_read(const char *title, uint64_t at, void *buf, size_t n) {
+    char p[512]; size_t i = 0;
+    int f = in_app0(title, "eboot.bin", p, sizeof p);
+    for (ssize_t k; f >= 0 && i < n && (k = pread(f, (uint8_t *)buf + i, n - i, (off_t)(at + i))) > 0; ) i += (size_t)k;
+    if (f >= 0) close(f);
+    return f >= 0 && i == n;
+}
 static uint8_t *look(uint8_t *b, size_t n, const void *what, size_t k) {      /* the SDK has no memmem */
     for (uint8_t *q = b; n >= k && (q = memchr(q, *(const uint8_t *)what, n - k + 1 - (size_t)(q - b))); q++) if (!memcmp(q, what, k)) return q;
     return NULL;

@@ -1,11 +1,11 @@
-name: My version of RE3 is not supported
-description: The payload says that this version of the game, or its eboot.bin, is not the supported one.
+name: Another version of RE3
+description: The payload says that your version of the game is new to it, whether it worked or not, or that it is not supported.
 labels: [game version]
 body:
   - type: markdown
     attributes:
       value: |
-        The mod only works with builds of the game that it knows, and yours may be added. The report of that try already has what tells one from another, so attaching it is almost everything.
+        The mod was made with one version of the game, and looks by itself for what it needs in the others. The report of that try has everything it found, or what was missing, so attaching it is almost everything.
 
         Write in English or in Spanish, whichever is easier. *Podés escribir en español.*
   - type: dropdown
@@ -13,6 +13,9 @@ body:
     attributes:
       label: What did the payload say?
       options:
+        - this version of RE3 is new to the mod, and it worked when I sent it again
+        - this version of RE3 is new to the mod, and it failed when I sent it again
+        - this version of RE3 is new to the mod, and I have not tried it
         - this version of RE3 is not supported
         - the installed eboot.bin is not the supported one
         - the installed RE3 is an encrypted copy
@@ -25,7 +28,7 @@ body:
     attributes:
       label: The report
       description: |
-        Copy `/data/re3core/re3coop.txt` from the console by FTP, right after that message, and drag it into this box.
+        Copy `/data/re3core/re3coop.txt` from the console by FTP and drag it into this box. If you tried it, close the game first, so that the report is complete.
 
         It has no names, accounts or addresses in it. Do not attach `eboot.bin` or any other file of the game.
     validations:
@@ -35,7 +38,7 @@ body:
     attributes:
       label: Your copy of the game
       description: Region, disc or digital, and the version that the console shows for it (Options button over the game, Information).
-      placeholder: Europe, disc, 01.004.000
+      placeholder: Europe, disc, 1.000.004
     validations:
       required: true
   - type: input

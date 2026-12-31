@@ -26,6 +26,7 @@ int plat_protection(int pid, uint64_t addr);              /* protection of a pag
 uint32_t plat_firmware(void);
 long long plat_exe_file(const char *title, void *head, size_t n);  /* reads the start of the installed eboot.bin (the file, not the memory); returns its size, -1 on failure */
 bool plat_exe_find(const char *title, const void *what, size_t n, void *out, size_t m, uint64_t *at);   /* looks for some bytes in that file and copies the m that start there */
+bool plat_exe_read(const char *title, uint64_t at, void *buf, size_t n);   /* bytes of that file */
 bool plat_version(const char *title, char *out, size_t n);  /* the version the console shows for the game */
 uint64_t plat_authid(int pid);                            /* identity the program was signed with, 0 on failure */
 void plat_notify(const char *msg);

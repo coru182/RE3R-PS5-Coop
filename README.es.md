@@ -90,20 +90,22 @@ Visto en una PS5 Pro, sobre todo en el comienzo del juego. El [historial de camb
 | | |
 |---|---|
 | **Consola** | Una PS5 que ya pueda ejecutar payloads ELF. Probado en una PS5 Pro con firmware 14.23 |
-| **Juego** | Resident Evil 3 de PS5, en una versión compatible (ver abajo) |
+| **Juego** | Resident Evil 3 de PS5, de cualquier región (`PPSA03952` a `PPSA03956`), con el ejecutable descifrado |
 | **Controles** | Dos, cada uno con un usuario distinto (puede ser un invitado) |
 
-El mod usa direcciones fijas, así que solo anda con las versiones que conoce:
+Lo que el mod necesita está en otro lugar en cada versión del juego. No hace falta averiguar cuál tenés, el payload mira antes de tocar nada:
 
-| Versión | Cómo está |
+| Tu copia | Qué hace el payload |
 |---|---|
-| `PPSA03952` (América), ejecutable descifrado con **87677 tipos** | Anda. Todo lo de [Estado](#estado) es de esta |
-| `PPSA03953` (Europa), si su ejecutable es el mismo | Aceptada, nunca probada |
+| Aquella con la que se hizo: `PPSA03952` (América), **87677 tipos** | Arranca. Todo lo de [Estado](#estado) es de esta |
+| Otra región u otro paquete con el mismo programa adentro | También arranca. Sin probar |
+| Otra versión | Busca todo lo que necesita en el ejecutable instalado. Si está todo, avisa que esa versión es nueva para él, y la prueba recién cuando **mandás el payload otra vez**. Sin probar: [contanos cómo te fue](../../issues/new/choose), también si anda |
+| Una versión donde falta algo | Avisa que no es compatible y no toca el juego. [Contanos cuál es](../../issues/new/choose) |
 
-No hace falta averiguar cuál tenés: el payload mira el ejecutable instalado antes que nada, y si es otro avisa y no toca el juego. En ese caso, [contanos cuál es](../../issues/new/choose) para poder agregarla. No se incluye ningún archivo del juego.
+No se incluye ningún archivo del juego.
 
 > [!CAUTION]
-> No saques el control de versión. Leer el código de una copia cifrada por la memoria física puede colgar toda la consola.
+> No saques estos controles. Leer el código de una copia cifrada por la memoria física puede colgar toda la consola.
 
 ## Cómo se usa
 
@@ -126,22 +128,22 @@ El jugador 1 usa los controles de siempre. Los del jugador 2 están también en 
 
 | Acción | Quién | Botones |
 |---|---|---|
-| Entrar / salir | Jugador 2 | Mantener el **panel táctil** y apretar **Options** |
+| Entrar / salir | Jugador&nbsp;2 | Mantener el **panel táctil** y apretar **Options** |
 | Menú de co-op | Cualquiera | Mantener **L3 + R3** un segundo. **L1 / R1** cambian de página y **Círculo** lo cierra |
-| Volver al lado del jugador 1 | Jugador 2 | Tocar **L3 + R3** |
-| Moverse / mirar | Jugador 2 | **Stick izquierdo** / **stick derecho** |
-| Apuntar / disparar / recargar | Jugador 2 | **L2** / **R2** / **Cuadrado** |
-| Levantar un objeto | Jugador 2 | **X** |
-| Inventario | Jugador 2 | **Triángulo**. La cruceta elige, **X** abre los comandos (equipar, usar, combinar, dar, acceso rápido), **Cuadrado** mueve un objeto y **Círculo** vuelve. El juego no se pausa |
+| Volver al lado del jugador 1 | Jugador&nbsp;2 | Tocar **L3 + R3** |
+| Moverse / mirar | Jugador&nbsp;2 | **Stick izquierdo** / **stick derecho** |
+| Apuntar / disparar / recargar | Jugador&nbsp;2 | **L2** / **R2** / **Cuadrado** |
+| Levantar un objeto | Jugador&nbsp;2 | **X** |
+| Inventario | Jugador&nbsp;2 | **Triángulo**. La cruceta elige, **X** abre los comandos (equipar, usar, combinar, dar, acceso rápido), **Cuadrado** mueve un objeto y **Círculo** vuelve. El juego no se pausa |
 | Darle algo al otro | Cualquiera | En el inventario, **X** sobre el objeto y después *Dar a Carlos* o *Dar a Jill*. Izquierda y derecha eligen cuántos. No importa a qué distancia estén |
-| Accesos rápidos a armas y curas | Jugador 2 | **Cruceta**. Se asignan en el inventario |
-| Arma siguiente / usar una cura | Jugador 2 | **L1 + flecha arriba** / **L1 + flecha izquierda** |
-| Esquivar / media vuelta | Jugador 2 | **R1** / **stick izquierdo atrás + Círculo**, igual que el jugador 1. Como en la campaña, Jill se corre y Carlos embiste y, si es justo a tiempo, pega una piña |
-| Centrar la cámara | Jugador 2 | **R3** |
-| Soltarse de un agarre | Jugador 2 | Tocar **X** varias veces |
-| Abrir una puerta | Jugador 2 | Caminar contra ella |
-| Pasar por una persiana a medio abrir o un hueco angosto | Jugador 2 | **X** al lado |
-| Levantar al jugador 2 | Jugador 1 | Quedarse al lado unos segundos |
+| Accesos rápidos a armas y curas | Jugador&nbsp;2 | **Cruceta**. Se asignan en el inventario |
+| Arma siguiente / usar una cura | Jugador&nbsp;2 | **L1 + flecha arriba** / **L1 + flecha izquierda** |
+| Esquivar / media vuelta | Jugador&nbsp;2 | **R1** / **stick izquierdo atrás + Círculo**, igual que el jugador 1. Como en la campaña, Jill se corre y Carlos embiste y, si es justo a tiempo, pega una piña |
+| Centrar la cámara | Jugador&nbsp;2 | **R3** |
+| Soltarse de un agarre | Jugador&nbsp;2 | Tocar **X** varias veces |
+| Abrir una puerta | Jugador&nbsp;2 | Caminar contra ella |
+| Pasar por una persiana a medio abrir o un hueco angosto | Jugador&nbsp;2 | **X** al lado |
+| Levantar al jugador 2 | Jugador&nbsp;1 | Quedarse al lado unos segundos |
 
 Los juegos nunca reciben el botón Create, por eso para entrar se usa el panel táctil.
 
@@ -176,7 +178,8 @@ Los avisos del programa que carga el mod están siempre en inglés.
 | Aviso | Qué hacer |
 |---|---|
 | *RE3 is not open* | Abrí el juego, esperá el menú principal y mandá el payload otra vez |
-| *this version of RE3 is not supported*, *the installed eboot.bin is not the supported one* | No es una de las [versiones compatibles](#requisitos). [Contanos cuál es](../../issues/new/choose) |
+| *this version of RE3 (...) is new to the mod and nobody has tried it yet* | El payload encontró lo que necesita, pero en una versión que nadie jugó con él. Para probarla mandalo otra vez, con una partida que puedas perder, y después [mandá el informe](../../issues/new/choose) |
+| *this version of RE3 is not supported*, *the installed eboot.bin is not the supported one* | Algo de lo que necesita no apareció en [tu versión](#requisitos). [Contanos cuál es](../../issues/new/choose) |
 | *the installed RE3 is an encrypted copy* | El mod necesita un ejecutable descifrado |
 | *the open game (...) is not RE3 for PS5* | Hay otro juego abierto |
 | *the mod is already loaded* | Cerrá el juego, abrilo otra vez y mandá el payload una sola vez |

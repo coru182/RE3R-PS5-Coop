@@ -15,14 +15,14 @@ static uint8_t *ctx;
 uint32_t game_calls, game_exceptions;
 void *game_context(void *c) { void *o = ctx; ctx = c; return o; }
 
-/* Engine functions in this build of RE3 (offsets from the start of the executable). */
-enum { F_CONTEXT = 0x23129f0, F_ADDREF = 0x23103c0, F_RELEASE = 0x2310810, F_RESOURCE = 0x233d370, F_RES_ADDREF = 0x2339090, F_BEGIN = 0x2328f80, F_LOCALS = 0x2329b10, F_END = 0x2328fe0, G_VM = 0x95809f0, G_RESMGR = 0x95809e8, G_TYPES = 0x95c57c0 };
+/* Engine functions and data, from the start of the executable: they change with the build, and the loader leaves them in the arena. */
+#define B (A->b)
 static uint64_t q(uint64_t a);
 static uint32_t pad_m[3];
 static void *at(uint64_t off) { return (void *)(uintptr_t)(A->base + off); }
 void *game_thread_context(void) {
-    uint64_t vm = q(A->base + G_VM);
-    return vm ? ((void *(*)(uint64_t, int))at(F_CONTEXT))(vm, -1) : NULL;
+    uint64_t vm = q(A->base + B.g_vm);
+    return vm ? ((void *(*)(uint64_t, int))at(B.f_context))(vm, -1) : NULL;
 }
 static uint64_t q(uint64_t a) { uint64_t v; memcpy(&v, (void *)(uintptr_t)a, 8); return v; }
 static bool sane(uint64_t a) { return a >= 0x10000 && a < 0x800000000000ull && !(a & 7); }
@@ -224,7 +224,6 @@ typedef struct {
     uint64_t pad0[2]; uint64_t method; uint64_t pad1[3]; const uint64_t *in; uint64_t out, self, pad2[7];
 } Call;
 _Static_assert(offsetof(Call, method) == 0x10 && offsetof(Call, in) == 0x30 && offsetof(Call, out) == 0x38 && offsetof(Call, self) == 0x40, "Call");
-enum { G_WRAPPERS = 0x6ca0010, N_WRAPPERS = 6090 };
 static bool invoke(void *c, lua_State *L, uint32_t m, uint64_t obj, int first, int nargs) {
     (void)c;
     uint64_t in[13] = {0}, *ex = pending();
@@ -243,11 +242,11 @@ static bool invoke(void *c, lua_State *L, uint32_t m, uint64_t obj, int first, i
     uint32_t np = tdb_method_nparams(T, m), rt = tdb_method_return(T, m), id = tdb_method_invoke_id(T, m);
     if ((uint32_t)(nargs < 0 ? 0 : nargs) < np) return luaL_error(L, "%s: missing arguments", tdb_method_name(T, m));
     enum Kind rk = kind_of(rt);
-    if (rk == K_NONE || np > 12 || !id || id >= N_WRAPPERS) return false;
+    if (rk == K_NONE || np > 12 || !id || id >= B.n_wrappers) return false;
     bool mem = rk >= K_VEC2;
     if (mem && tdb_type_size(T, rt) > sizeof ret) return false;
-    uint64_t wrap = q(A->base + G_WRAPPERS + 8ull * id);
-    if (wrap < A->base || wrap - A->base > 0x5e40000) return false;
+    uint64_t wrap = q(A->base + B.g_wrappers + 8ull * id);
+    if (wrap < A->base || wrap - A->base > B.constants) return false;
     for (uint32_t i = 0; i < np; i++) {
         int a = first + (int)i;
         double d; const float *v;
@@ -354,7 +353,7 @@ static bool readable(void *c, uint64_t a, size_t n) { (void)c; (void)n; return a
 /* The engine wraps every script step this way: without it, whatever is created is never cleaned up. */
 void game_frame_enter(void *c) {
     int32_t *refs = (int32_t *)(void *)((uint8_t *)c + 0x78);
-    if (!refs[0]) ((void (*)(void *))at(F_BEGIN))(c);
+    if (!refs[0]) ((void (*)(void *))at(B.f_begin))(c);
     refs[0]++; refs[1]++;
 }
 void game_frame_leave(void *c) {
@@ -362,8 +361,8 @@ void game_frame_leave(void *c) {
     uint64_t *ex = pending();
     if (ex) *ex = 0;
     memcpy(&heap, (uint8_t *)c + 0x60, 8); memcpy(&locals, (uint8_t *)c + 0x98, 4);
-    if (!--refs[1] && (locals > 1 || heap[9] > heap[8])) ((void (*)(void *))at(F_LOCALS))(c);
-    if (!--refs[0]) { ((void (*)(void *))at(F_LOCALS))(c); ((void (*)(void *))at(F_END))(c); }
+    if (!--refs[1] && (locals > 1 || heap[9] > heap[8])) ((void (*)(void *))at(B.f_locals))(c);
+    if (!--refs[0]) { ((void (*)(void *))at(B.f_locals))(c); ((void (*)(void *))at(B.f_end))(c); }
 }
 /* ---- object lifetime: counter at +8; negative or zero = local, still owned by a single function */
 static uint64_t dead[8192]; static uint32_t ndead;
@@ -371,7 +370,7 @@ static int32_t refs(uint64_t o) { return __atomic_load_n((int32_t *)(uintptr_t)(
 static bool retain(void *c, uint64_t o, bool force) {
     (void)c;
     if (!type_of(o) || (!force && refs(o) <= 0)) return false;
-    ((void (*)(uint64_t))at(F_ADDREF))(o);
+    ((void (*)(uint64_t))at(B.f_addref))(o);
     return true;
 }
 /* Releasing may destroy the object: deferred to a quiet point of the main thread. */
@@ -379,15 +378,15 @@ static void release(void *c, uint64_t o) { (void)c; if (ndead < sizeof dead / si
 void game_drain(void) {
     uint32_t n = ndead; static uint64_t now[8192];
     memcpy(now, dead, n * 8); ndead = 0;
-    for (uint32_t i = 0; i < n; i++) if (type_of(now[i]) && refs(now[i]) > 0) ((void (*)(uint64_t))at(F_RELEASE))(now[i]);
+    for (uint32_t i = 0; i < n; i++) if (type_of(now[i]) && refs(now[i]) > 0) ((void (*)(uint64_t))at(B.f_release))(now[i]);
 }
 /* Store an object in a field, exactly as the game's setters do. */
 static void store_object(uint64_t owner, uint64_t *p, uint64_t v) {
     if (refs(owner) < 0) { *p = v; return; }
     if (*p == v) return;
-    if (v) ((void (*)(uint64_t))at(F_ADDREF))(v);
+    if (v) ((void (*)(uint64_t))at(B.f_addref))(v);
     uint64_t old = __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST);
-    if (old) ((void (*)(uint64_t))at(F_RELEASE))(old);
+    if (old) ((void (*)(uint64_t))at(B.f_release))(old);
 }
 static uint64_t new_instance(void *c, uint32_t ty) {
     uint64_t t = runtime_type(c, ty);
@@ -396,27 +395,27 @@ static uint64_t new_instance(void *c, uint32_t ty) {
 }
 /* Resource types are not in the TDB: the engine keeps them in its own list {pointer, count}. */
 static uint64_t engine_type(const char *name) {
-    uint64_t list = q(A->base + G_TYPES); uint32_t n; memcpy(&n, (void *)(uintptr_t)(A->base + G_TYPES + 8), 4);
+    uint64_t list = q(A->base + B.g_types); uint32_t n; memcpy(&n, (void *)(uintptr_t)(A->base + B.g_types + 8), 4);
     if (!sane(list) || n > 200000) return 0;
     for (uint32_t i = 0; i < n; i++) {
         uint64_t t = q(list + i * 8ull), s = sane(t) ? q(t + 0x20) : 0;
-        if (s >= A->base + 0x5e40000 && s < A->base + 0x6b5c000 && !strcmp((const char *)(uintptr_t)s, name)) return t;
+        if (s >= A->base + B.constants && s < A->base + B.constants_end && !strcmp((const char *)(uintptr_t)s, name)) return t;
     }
     return 0;
 }
 static uint64_t resource(void *c, const char *type, const char *path) {
     (void)c;
     uint16_t w[512]; size_t n = strlen(path);
-    uint64_t info = engine_type(type), mgr = q(A->base + G_RESMGR);
+    uint64_t info = engine_type(type), mgr = q(A->base + B.g_resmgr);
     if (n > 510 || !sane(info) || !sane(mgr)) return 0;
     for (size_t i = 0; i <= n; i++) w[i] = (uint8_t)path[i];
-    return ((uint64_t (*)(uint64_t, uint64_t, const uint16_t *))at(F_RESOURCE))(mgr, info, w);
+    return ((uint64_t (*)(uint64_t, uint64_t, const uint16_t *))at(B.f_resource))(mgr, info, w);
 }
 static uint64_t holder(void *c, uint64_t res, uint32_t ty) {
     if (!tdb_is_a(T, ty, tdb_find_type(T, "via.ResourceHolder"))) return 0;
     uint64_t o = new_instance(c, ty);
     if (!o) return 0;
-    ((void (*)(uint64_t))at(F_RES_ADDREF))(res);
+    ((void (*)(uint64_t))at(B.f_res_addref))(res);
     memcpy((void *)(uintptr_t)(o + 0x10), &res, 8);
     return o;
 }

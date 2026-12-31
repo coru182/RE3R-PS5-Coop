@@ -12,6 +12,7 @@
 
 #include "game_version.h"
 #define COUNT_AT SLOT_AT
+static const struct { const char *name; uint64_t at; } target[] = {{"InputSystem:update", UPDATE_AT}, {"GUIMaster:update", 0x17ba8b0}, {"MainFlowManager:update", 0x1d1d6f0}};
 
 enum { TARGETS = sizeof target / sizeof *target };
 
@@ -42,8 +43,9 @@ int main(void) {
     uint64_t base = 0;
     for (int i = 0; i < n && !pid; i++) {
         uint64_t b = plat_mapbase(ps[i].pid);
-        int k = b ? same_game(ps[i].pid, b, ps[i].title) : 0;
-        if (k == 1) { pid = ps[i].pid; base = b; } else if (k) why = k;
+        const Build *which = NULL;
+        int k = b ? same_game(ps[i].pid, b, ps[i].title, &which) : 0;
+        if (k == 1 && which == KNOWN) { pid = ps[i].pid; base = b; } else if (k) why = k;
     }
     if (!pid && why) return end(1, why == 2 ? "the installed RE3 is the original (encrypted). Nothing was modified."
         : why == 3 ? "could not read the installed eboot.bin. Nothing was modified. See re3hook.txt." : "the installed eboot.bin is not the supported one. Nothing was modified. See re3hook.txt.");

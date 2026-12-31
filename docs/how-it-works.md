@@ -26,7 +26,7 @@ Two sides cooperate through one shared block of memory (`ingame/arena.h`):
 
 `payload/loader.c` runs in this order:
 
-1. **Identify the build.** The header of the type database, its counts, the addresses of three functions, and the size and header of the installed executable must all match (`payload/game_version.h`). Only data is read for this, never code. If anything differs, it exits before writing.
+1. **Identify the build.** The header of the type database, its counts, the addresses of three functions, and the size and header of the installed executable must all match one of the builds in `payload/game_version.h`. Only data is read for this, never code. With any other build it looks for everything in the installed executable (`payload/find_build.h`, [explained here](building.md#another-build-of-the-game)). If it is encrypted, or something is missing, it exits before writing.
 2. **Attach the bridge.** A small assembly stub (`ingame/bridge.S`) goes into unused space at the end of the game's code, and the first 8 bytes of `InputSystem:update`, which runs once per frame, are replaced with a jump to it.
 3. **Get memory.** The bridge makes the *game* call its own `mmap`. It asks for 64 MB and falls back to 40 and 16.
 4. **Copy the core.** The core is a shared ELF relocated on the payload side, copied over, read back and compared. Only then is it made executable.

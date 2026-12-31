@@ -70,4 +70,31 @@ if len(sys.argv)<2 or "reports" in sys.argv[1:]:
     report("nothing before","other",{},{"re3coop.txt":new,"re3coop_prev.txt":None,"re3coop_crash.txt":None,"data/last_run.json":None},(),("the last run",))
     a=STEP+JOIN
     report("sent twice: the run that is still going keeps its report","dirty",{"re3coop.txt":a,"re3coop_prev.txt":"older"},{"re3coop.txt":a,"re3coop_prev.txt":"older","re3coop_old.txt":None,"re3coop_crash.txt":None,"data/last_run.json":None},("already loaded",),("the last run",))
+# Versions of RE3 that are not in the list of known ones.
+NEW=os.path.join(HERE,"..","build","re3coop_new_pc")                    # the same program with an empty list
+def version(name,steps,before={},change=None):
+    global ok
+    bad=[]; out=[]
+    with tempfile.TemporaryDirectory() as d:
+        shutil.copy(os.environ["WRAPPERS"],d+"/wrappers.bin"); os.mkdir(d+"/data"); json.dump({"auto":True,"companion":True},open(d+"/data/coop_settings.json","w"))
+        for f,t in before.items(): open(d+"/"+f,"w").write(t)
+        env={**os.environ,"OUT":d,"FIXED":F}
+        if change:
+            b=bytearray(open(env["EBOOT"],"rb").read()); change(b); env["EBOOT"]=d+"/eboot.bin"; open(env["EBOOT"],"wb").write(b)
+        for prog,mode,rc,said in steps:
+            r=subprocess.run([prog],env={**env,"MODE":mode},capture_output=True,text=True); out.append(r.stdout[-2500:]+r.stderr)
+            bad+=[t for t in said if t not in r.stdout]+["it ended with %d"%r.returncode]*(r.returncode!=rc)
+    ok&=not bad
+    print("OK " if not bad else "FAIL","version:",name,*bad[:4])
+    if bad: print(*out,sep="\n----\n")
+def signed_again(b): b[0x1C]^=1
+def encrypted(b): b[0x20]|=2
+VERSIONS=(("a new one: it asks first, and goes ahead when it is sent again",[(NEW,"nomem",1,("is new to the mod and nobody has tried it yet. To try it, send this again. Nothing was modified","{.types = 87677, .methods = 592443, .tdb = 0x752d430,")),
+    (NEW,"ok",6,("pid 5","new to the mod","[notice] re3coop: trying a version of RE3 that is new to the mod","44 installed (44 through a pointer","screen split","player 2 joins","camera 2: ToneMapping, settings"))]),
+  ("a new one with the mod already in it",[(NEW,"dirty",1,("nobody has tried it yet",)),(NEW,"dirty",1,("already loaded",))]),
+  ("a new one after another new one",[(NEW,"nomem",1,("nobody has tried it yet",))],{"new_build.txt":"the numbers of the other one\n"}),
+  ("a known one in another package",[(exe,"nomem",3,("it is the same program as build 1 of the list, in another package","no free memory"))],{},signed_again),
+  ("an encrypted copy, known or not",[(p,"nomem",1,("the installed RE3 is an encrypted copy, which is not supported",)) for p in (exe,NEW)],{},encrypted))
+if len(sys.argv)<2 or "versions" in sys.argv[1:]:
+    with ThreadPoolExecutor(4) as p: list(p.map(lambda v: version(*v),VERSIONS))
 raise SystemExit(not ok)

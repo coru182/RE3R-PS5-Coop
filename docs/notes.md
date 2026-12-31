@@ -1,6 +1,6 @@
 # Design notes
 
-What the co-op needs from the game, how each thing was solved, and what was learnt on the way. For a short tour read [How it works](how-it-works.md) first; the build, the tests and the fixed addresses are in [Building](building.md).
+What the co-op needs from the game, how each thing was solved, and what was learnt on the way. For a short tour read [How it works](how-it-works.md) first; the build, the tests and the addresses are in [Building](building.md).
 
 ## Co-op design
 
@@ -23,7 +23,7 @@ What the co-op needs from the game, how each thing was solved, and what was lear
 - **The file** is written by the payload, line by line and flushed, so nothing is lost if the console hangs. Each line starts with the time since the payload was sent. What scripts log is cut at 600 characters.
 - **The run before.** On starting, `loader.c` reads the last report before it is renamed to `re3coop_prev.txt`. With a `CRASH` line in it that run crashed; with the mod started and no `RESULT` line it was cut short: the console hung or was turned off. In both cases it is copied to `re3coop_crash.txt`, which the next good run does not touch, and `data/last_run.json` tells the scripts how it ended and whether player 2 had just joined.
 - **Sent twice.** With the mod already in the game, the second payload gives the files their names back and leaves, because the first one is still writing.
-- **Other builds.** If the game open is another build of RE3, the report has its title ID and version, the size of the executable, how many of its segments are encrypted, a hash of its header, and the counts of its type database, which is looked for in the file. The game is not touched.
+- **Other builds.** With a build that is not in the list, the report has everything that was found in it, ready to be added, or what was missing. If it cannot be used, it also has its title ID and version, the size of the executable, how many of its segments are encrypted, a hash of its header, and the counts of its type database. See [Another build of the game](building.md#another-build-of-the-game).
 - **`report.lua`** writes a `[place]` line each time the part of the story, the difficulty or the place of player 1 changes. *Mark this moment* writes a group of `[mark N]` lines: both characters with their place, health, weapon and motions, player 2's weapons and ammo, both cameras, the twelve nearest enemies and whom they are after, the controllers, the options and the last errors; then the characters again, once a second, five times. If one part fails the others are written all the same.
 - **What is not in it.** No names, accounts, addresses or console identifiers. Keep it that way: people attach it to public issues.
 
