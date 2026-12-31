@@ -211,7 +211,7 @@ end
 b.real, b.mag[65] = { [65] = 1 }, 3 C.keep() local real for _, v in ipairs(kept.mag) do if v[1] == 65 then real = v[2] end end check("with endless ammunition, the real count is kept", real == 1) b.real = nil
 b.mag[65] = 0 b.rearm() C.keep() b = start() check("and none is none", b.mag[65] == 0 and held() == "21 3 11 46 48 66")
 b.gone[11], b.parts[21], b.left[32], b.pads[1], b.heal[1] = 2, 256, 77, "a21", { id = 1, v = 100 } b.rearm() C.keep() b.saved, b.real = { [32] = 5 }, { [65] = 1 }
-check("starting over: their things as the first time", C.start_over() == true and #kept.gone + #kept.gifts + #kept.parts + #kept.left + #kept.mag + #kept.heal + #kept.pads + #kept.where + #kept.first == 0 and kept.paired == false and b.saved == nil and b.real == nil)
+check("starting over: their things as the first time", C.start_over() == true and #kept.gone + #kept.gifts + #kept.parts + #kept.left + #kept.mag + #kept.heal + #kept.pads + #kept.where + #kept.first + #kept.shelf == 0 and kept.paired == false and b.saved == nil and b.real == nil)
 b = start() check("also after closing the game", b.gone[11] == nil and b.left[32] == nil and #b.heal == 0 and b.pads[1] == nil and not b.paired and held() == "21 3 11 46 65 66")
 kept = nil TABLE[0], TABLE[2] = PLAIN[1], PLAIN[2] b = start() b.gone[11], b.gone[21] = 2, 2 gun.list = arsenal() fill({ 0, ty = 21, n = 30 })
 

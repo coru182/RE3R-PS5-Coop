@@ -423,7 +423,14 @@ function __playable(C, H)
         methods("InputUnit", "update", function(m)
             sdk.hook(m, function(args) thread.get_hook_storage().mine = unit_mine(args) end, function(ret)
                 if not thread.get_hook_storage().mine then return ret end
-                local k, keep = q(R.unit + 0x70), C.bag and C.bag.open and WALK or BITS      -- with the inventory open they can only walk
+                local bag = C.bag or {}
+                local k, keep = q(R.unit + 0x70), bag.box and 0 or bag.open and WALK or BITS      -- with the inventory open they can only walk, and with the item box not even that
+                if bag.box then
+                    for at = 0x60, 0x68, 8 do                                                    -- InputUnit: the left stick and the right one, at rest
+                        local stick = obj(sdk.to_managed_object(q(R.unit + at)))
+                        if stick then stick:call("reset") end
+                    end
+                end
                 if C.waits and C.waits() then keep = keep & ~256 end                         -- between two shells R2 counts for nothing
                 if k ~= 0 then for i = 0x10, 0x20, 8 do X.set(k + i, "q", q(k + i) & keep) end end
                 R.read = (R.read or 0) + 1
@@ -930,6 +937,7 @@ function __playable(C, H)
         prev = b
         try("break_free", C.struggle, down)
         b, down = try("inventory", C.bag_keys, b, down) or b, C.keys_down or down
+        if C.bag.box then b, down, lx, ly, rx, ry, tx, ty = 0, 0, 0, 0, 0, 0, 0, 0 end      -- at the item box they stay still and look at it, as player 1 does
         local now = os.clock()
         local dt = min(0.05, max(0.005, now - (C.t or now)))
         C.t = now

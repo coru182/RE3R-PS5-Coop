@@ -32,10 +32,11 @@ local lids, state, away = {}, 0, { x = 0, y = 0, z = 1 }
 -- A box of the game: its control, which has the list, on an object of its own, and the body that is seen. There are two kinds: a state machine opens
 -- one (machine), which marks every box at once while player 1 uses any of them; the other has a component that opens it by itself.
 local machine, gone, bodiless, second, states, motions = false, false, false, false, {}, {}
+local itself = nil                                      -- a kind that is its own body, by the component that says so
 local where = { call = function(_, k) return k == "get_AxisZ" and { x = 0, y = 0, z = -1 } or away end }
 local body = thing({ m = { get_Valid = function() return not gone end, get_Transform = function() return where end, get_Draw = function() return true end, get_Name = function() return "body" end } })
 local frame_of = thing({ m = { get_Valid = function() return not gone end, get_Name = function() return "control" end, get_Transform = function() return where end, get_Draw = function() return true end } })
-local gimmick = thing({ m = { get_Rno = function() return state end, playMotion = function(s) lids[#lids + 1] = s end, callSe = function(o, tag, s) assert(o == body and tag == "SE_Trigger") lids[#lids + 1] = s end } })
+local gimmick = thing({ m = { get_Rno = function() return state end, playMotion = function(s) lids[#lids + 1] = s end, callSe = function(o, tag, s) assert((o == body or itself and o == frame_of) and tag == "SE_Trigger") lids[#lids + 1] = s end } })
 local shell = thing({ m = { getCommonCenterPos = function() return { x = away.x, y = away.y + 0.45, z = away.z } end, playMotion = function(s) lids[#lids + 1] = "state " .. s end } })
 local control = thing({ m = { get_Valid = function() return not gone end, get_GameObject = function() return frame_of end, get_MyGimmickBodyObject = function() return not bodiless and body or nil end,
     get_MyGimmickBody = function() return not bodiless and shell or nil end, Is2ndBox = function() return second end } })
@@ -47,7 +48,7 @@ local parts_of = { [N .. "escape.gimmick.action.EsGimmickItemLocker"] = function
     ["via.motion.MotionFsm2"] = function() return next(states) and thing({ m = { hasNode = function(s) return states[s] == true end } }) or nil end }
 local others = sdk.create_instance
 sdk.create_instance = function(n) if n ~= "via.motion.MotionInfo" then return others(n) end local o o = thing({ m = { get_MotionName = function() return motions[o.i] end, get_MotionID = function() return o.i end } }) o.add_ref = function() return o end return o end
-local function component(o, t) if o == body and parts_of[t] then return parts_of[t]() end end
+local function component(o, t) if o == body and parts_of[t] then return parts_of[t]() end return o == frame_of and itself == t and gimmick or nil end
 local function native() return { call = function(_, _, t) return { get_elements = function() return { control } end } end } end
 local clear = 1
 assert(loadfile("ingame/box.lua"))()
@@ -80,6 +81,8 @@ local function mine(key) b.box.at = nil for i = 0, b.total - 1 do if type(b.grid
 local function carried() local t = {} for id, n in pairs(b.left) do if n > 0 then t[#t + 1] = id .. "x" .. n end end table.sort(t) return table.concat(t, " ") end
 local function cures() local t = {} for _, h in ipairs(b.heal) do t[#t + 1] = h.id end return table.concat(t, " ") end
 local function weapons() local t = {} for _, a in ipairs(gun.list) do t[#t + 1] = a.w end return table.concat(t, " ") end
+local function aside() local t = {} for i, v in ipairs(b.shelf) do t[i] = "w" .. v[1] .. "x" .. v[2] .. (v[3] > 0 and "+" .. v[3] or "") end return table.concat(t, " ") end      -- what is on player 2's side
+local function settle(n) for _ = 1, n or 22 do gun.ty = gun.next or gun.ty for i, a in ipairs(gun.list) do if a.w == gun.ty then gun.k = i end end C.n = C.n + 1 C.share.step() end end    -- the change of weapon they were asked for
 
 ------------------------------------------------ which one, and when
 begin(6, { id = 32, n = 40 })
@@ -116,8 +119,9 @@ motions = { "sm49_200_idle", "sm49_200_Box_Open", "sm49_200_Box_Close" } begin(6
 motions = { "sm49_200_Box_Open" } begin(6) enter() tap(CIRCLE) check("one that could not be closed again stays still", #lids == 0) motions = {}
 states = { OPEN = true, CLOSE = true } begin(6) enter() tap(CIRCLE) check("or with the states of its body", table.concat(lids, " ") == "state OPEN state CLOSE") states = {}
 bodiless = true begin(6) frame() check("without a body there is nothing to open", C.chest == nil) bodiless = false C.n = C.n + 60 frame() check("until it arrives", C.chest and C.chest.near)
-bodiless, states = true, { Open = true, Close = true } begin(6) for _ = 1, 4 do C.n = C.n + 60 frame() end check("one whose body never comes is opened where its control is", C.chest and C.chest.near)
-enter() check("with the same things in it", b.box ~= nil) tap(CIRCLE) check("and nothing to move", #lids == 0) bodiless, states = false, {} C.n = C.n + 60 frame()
+bodiless = true begin(6) for _ = 1, 8 do C.n = C.n + 60 frame() end check("one of a place that is not loaded has a control, but there is nothing where it is", C.chest == nil)
+for _, k in ipairs({ "via.render.Mesh", N .. "escape.gimmick.action.EsGimmickItemLocker" }) do itself = k begin(6) enter() check("unless it is its own body (" .. k:match("%w+$") .. ")", b.box ~= nil) tap(CIRCLE) end
+bodiless, itself = false, nil C.n = C.n + 60 frame()
 begin(3, { id = 31, n = 9 }) control.f.StorageItems, control.f.StorageItems2nd, second = nil, store, true enter() check("Carlos has a list of his own in his part of the game", row() == "o31") tap(CIRCLE)
 begin(6) shell.m.getCommonCenterPos = function() return { x = 0.3, y = 0, z = 1.1 } end C.n = C.n + 60 begin(6) frame() check("the X goes over what is seen of it", C.chest.x == 0.3 and C.chest.z == 1.1 and math.abs(C.chest.y - 0.4) < 1e-9)
 shell.m.getCommonCenterPos = function() return { x = away.x, y = away.y + 0.45, z = away.z } end
@@ -188,10 +192,9 @@ to("o32") tap(CROSS) check("with infinite ammo, a normal amount", b.menu.list[1]
 begin(5) b.mag[11], b.parts[11] = 4, 256 enter()
 q = to("a11") tap(CROSS, CROSS) check("a weapon goes in with its rounds and its parts", text() == "w11x4+256" and weapons() == "21 3" and b.gone[11] == 2 and rang("COMMON OPEN", "ITEMGRID DECIDE 0 11", "ITEMCOMMAND DECIDE 15 11"))
 box = { 11 } C.p2 = player(0) C.share.step() check("and stays in it the next time they arrive", b.gone[11] == 2)
-q = to("a3") check("one player 1 cannot use does not go in", C.box.why(q) == "Jill cannot use this weapon.") rung = {} tap(CROSS) check("and has no menu", not b.mode and rang("ITEMGRID ERROR") and weapons() == "21 3")
-bag1.arm(0, 21, 30) q = to("a21") check("nor one they have on them", C.box.why(q) == "Jill already has one.") bag1.clear(0) bag1.slots[1].kind = 0
-TABLE[2][4] = { w = 3, r = 4 } q = to("a3") tap(CROSS) rung = {} tap(CROSS) check("one that is not in their hands goes at once", text() == "w11x4+256 w3x15" and weapons() == "21" and rang("ITEMCOMMAND DECIDE 15 3"))
-q = to("a21") check("the last one stays with them", C.box.why(q) == "Carlos needs at least one weapon.") TABLE[2][4] = nil
+TABLE[2][4] = { w = 3, r = 4 } q = to("a3") check("nothing to say of one that player 1 can use", not C.box.why(q) and not C.box.where(q)) tap(CROSS) rung = {} tap(CROSS)
+check("one that is not in their hands goes at once", text() == "w11x4+256 w3x15" and weapons() == "21" and #b.shelf == 0 and rang("ITEMCOMMAND DECIDE 15 3"))
+q = to("a21") check("the last one stays with them", C.box.why(q) == "Carlos needs at least one weapon.") rung = {} tap(CROSS) check("and has no menu", not b.mode and rang("ITEMGRID ERROR") and weapons() == "21") TABLE[2][4] = nil
 begin(5) enter() q = to("a21") C.picked = nil tap(CROSS) rung = {} tap(CROSS)
 check("the one in their hands: they take another one first", C.picked == 3 and text() == "" and C.share.wait ~= nil and rang()) tap(CROSS, CROSS) check("and meanwhile it is not asked for twice", text() == "" and rang("ITEMGRID DECIDE 0 21", "ITEMCOMMAND ERROR"))
 C.bag_close() gun.ty, gun.k = 3, 2 for _ = 1, 25 do C.n = C.n + 1 C.share.step() end check("then it goes in, even with the list closed by then", text() == "w21x15" and weapons() == "3 11" and not C.share.wait and not b.box)
@@ -199,12 +202,55 @@ begin(5) C.loading = true enter() to("a11") rung = {} tap(CROSS, CROSS) check("n
 local plain = { TABLE[0], TABLE[2] }
 TABLE[0], TABLE[2] = { { w = 21, r = 1 }, { w = 3, r = 2 }, { w = 46, r = 5 }, { w = 65, r = 6 } }, { { w = 21, r = 1 }, { w = 1, r = 2 }, { w = 47, r = 5 }, { w = 65, r = 6 } }
 begin(3, { ty = 65, n = 2 }) b.stack(65, 5) enter()
-check("grenades can always go", C.box.why({ arm = true, ty = 65 }) == nil) b.box.at = nil check("a knife is not something to store", C.box.why({ arm = true, ty = 46 }) == "Jill already has a knife.")
+b.box.at = nil check("grenades can always go, and player 1 sees them", C.box.why({ arm = true, ty = 65 }) == nil and C.box.where({ arm = true, ty = 65 }) == nil)
 mine("a65")
 tap(CROSS) check("grenades: how many", b.menu.list[1].most == 7 and b.menu.list[1].num == 3) b.menu.list[1].num = 5 tap(CROSS) check("they join the ones there, up to what fits in a place", text() == "w65x3 w65x3 w65x1" and b.mag[65] == 2)
 b.box.at = 1 tap(CROSS) check("and out again", b.menu.list[1][1] == "Take out" and b.menu.list[1].most == 3) tap(LEFT, CROSS) check("two of the three", text() == "w65x1 w65x3 w65x1" and b.mag[65] == 4)
 tap(CROSS) check("the last of a place, without an amount", not b.menu.list[1].most) tap(CROSS) check("its place is free", text() == "w65x3 w65x1" and b.mag[65] == 5)
+begin(3) b.stack(65, 2) enter() mine("a46") tap(CROSS, CROSS) check("the knife too: it waits for them", aside() == "w46x1" and weapons() == "21 3 65") check("without a number, and without taking a place", row() == nil and b.box.list[1].hide and text() == "")
+mine("a3") tap(CROSS, CROSS) q = mine("a21") check("with grenades alone they would be left with nothing", weapons() == "21 65" and C.box.why(q) == "Carlos needs at least one weapon.")
 TABLE[0], TABLE[2] = plain[1], plain[2]
+
+------------------------------------------------ player 2's side of it: weapons player 1 has no use for, or has already
+begin(2, { id = 32, n = 60 }, { id = 2, n = 1 }) b.mag[3] = 6 enter()
+q = to("a3") check("one player 1 cannot use goes in, and it says who will find it", not C.box.why(q) and C.box.where(q) == "Only Carlos will find it here.")
+rung = {} tap(CROSS, CROSS) check("even with the box full: it is not in the list of the game", aside() == "w3x6" and text() == "32x60 2x1" and weapons() == "21 11" and b.gone[3] == -1 and not C.note and rang("ITEMGRID DECIDE 0 3", "ITEMCOMMAND DECIDE 15 3"))
+check("and they see it after everything else", #b.box.list == 3 and b.box.list[3].key == "a3" and b.box.list[3].n == 6 and not b.box.list[3].why)
+bag1.arm(0, 11, 5) b.parts[11], b.mag[11] = 256, 2 q = to("a11") check("also one player 1 has already", not C.box.why(q) and C.box.where(q) == "Only Carlos will find it here.") tap(CROSS, CROSS) check("with its rounds and its parts", aside() == "w3x6 w11x2+256" and weapons() == "21")
+bag1.clear(0) bag1.slots[1].kind = 0
+do
+    C.keep() check("it is kept with their things", kept and #kept.shelf == 2 and table.concat(kept.shelf[2], " ") == "11 2 256")
+    C.p2 = player(0) C.share.step() check("and there the next time they arrive", weapons() == "21" and b.gone[3] == -1 and b.gone[11] == -1)
+    b = first_start() b.real = nil __box(C, { try = try, native = native, comp = component, addr = addr, single = single, obj = obj, free = function() return clear end, gun = function() return gun end })
+    C.yaw, C.tap = 0, 0 check("also after closing the game", aside() == "w3x6 w11x2+256" and b.gone[3] == -1 and weapons() == "21")
+    C.p2 = player(0) C.share.step() enter()
+end
+q = to("a3") tap(CROSS) check("out again, with the usual order", b.menu.list[1][1] == "Take out" and not b.menu.list[1].most) rung = {} tap(CROSS)
+check("with what it had", aside() == "w11x2+256" and weapons() == "21 3" and b.mag[3] == 6 and not b.gone[3] and text() == "32x60 2x1" and rang("ITEMCOMMAND DECIDE 16 3"))
+to("a11") tap(CROSS, CROSS) check("and the other one", aside() == "" and weapons() == "21 3 11" and b.mag[11] == 2 and b.parts[11] == 256 and #b.box.list == 2)
+begin(4, { ty = 11, n = 7 }) enter() b.gone[11] = nil b.rearm() q = mine("a11") check("one like another that is inside: there cannot be two in the list", C.box.where(q) == "Only Carlos will find it here.") tap(CROSS, CROSS)
+check("each one is where it was left", text() == "w11x7" and #b.shelf == 1 and b.box.list[1].key == "a11" and b.box.list[2].key == "a11") b.box.at = 1 tap(CROSS, CROSS)
+check("one is taken, and the other says that they have it", text() == "" and #b.shelf == 1 and b.mag[11] == 7 and #b.box.list == 1 and b.box.at == 1 and C.box.why(b.box.list[1]) == "Carlos already has one.")
+rung = {} tap(CROSS) check("so it stays", not b.mode and #b.shelf == 1 and rang("ITEMGRID ERROR"))
+begin(5) enter() gun.ty, gun.k = 3, 2 q = to("a3") C.picked = nil tap(CROSS, CROSS) check("one in their hands: they take another one first here too", C.picked == 21 and #b.shelf == 0 and C.share.wait ~= nil)
+gun.ty, gun.k = 21, 1 for _ = 1, 25 do C.n = C.n + 1 C.share.step() end check("and then it goes", aside() == "w3x15" and text() == "" and weapons() == "21 11")
+begin(5) enter() to("a3") tap(CROSS, CROSS) local lost = table.remove(b.shelf) C.p2 = player(0) C.share.step() check("if it were not there any more, they have it back", lost[1] == 3 and weapons() == "21 3 11" and not b.gone[3])
+begin(5) enter() to("a3") tap(CROSS, CROSS) C.type2 = 2 C.p2 = player(2) C.share.step() C.box.read() b.box.at = 1 check("another character sees it and cannot use it", C.box.why(b.box.list[1]) == "Jill cannot use this weapon." and b.gone[3] == -1) C.type2 = 0
+
+------------------------------------------------ the left stick, with the box open
+begin(20, { id = 31, n = 1 }, { id = 31, n = 2 }, { id = 31, n = 3 }, { id = 31, n = 4 })
+local stick = { x = 0, y = 0 } C.pad = { call = function(_, k) assert(k == "get_AxisL") return stick end }
+local function push(x, y, n) stick = { x = x, y = y } for _ = 1, n or 1 do C.n = C.n + 1 C.bag_keys(0, 0) end end
+push(0, 1) enter() push(0, 1, 60) check("they arrive walking: the cursor waits until they let go", b.box.at == 1) push(0, 0) push(0, -1, 10) check("one push, one step", b.box.at == 2)
+push(0, 0) push(0, 1, 10) check("and back", b.box.at == 1) push(0, 0) push(0, -0.5, 10) check("a brush is not a push", b.box.at == 1)
+push(0, -0.9) push(0.7, -0.7, 5) check("a push that goes a bit to one side is still the same", b.box.at == 2) push(0, -0.45, 5) push(0, -0.9, 5) check("nor is it a new one if it loosens a little", b.box.at == 2)
+push(0, -1, 200) check("held it goes on by itself, and stops at the end", b.box.at == 4) push(0, 0) push(0, -1) check("a new push goes round", b.box.at == 1) push(0, 0)
+b.cur = 0 push(1, 0, 3) check("to the right, the slots", not b.box.at and b.cur == 0) push(1, 0, 200) check("held it goes along the row and stops at its edge", not b.box.at and (b.cur == 3 or b.grid[3] == "covered" and b.cur == 2)) push(0, 0) push(1, 0) check("with a new push, the list again", b.box.at == 1) push(0, 0)
+b.box.at = nil b.cur = 0 push(0, -1, 200) check("down, to the last row", not b.box.at and b.cur >= b.total - 4) push(0, 1, 200) check("and up, to the first", b.cur < 4) push(0, 0)
+b.cur = 0 push(1, 0) push(0.2, -0.9) check("changing direction is a new push", b.cur > 4 and b.cur < 8) push(0, 0)
+b.box.at = 4 tap(CROSS) push(-1, 0, 5) push(0, 0) check("in the menu it changes how many", b.mode == "menu" and b.menu.list[1].num == 3) tap(CIRCLE)
+b.box.at = 1 C.bag_keys(0, 0) stick = { x = 0, y = -1 } C.n = C.n + 1 C.bag_keys(UP, UP) check("with the D-pad pressed, the D-pad", b.box.at == 4) push(0, 0) tap(CIRCLE)
+C.n = C.n + 60 tap(TRIANGLE) local was = b.cur push(0, 0) push(1, 0, 60) check("without the box it is for walking", b.open and not b.box and b.cur == was) push(0, 0) tap(CIRCLE) C.pad = nil
 
 ------------------------------------------------ the cursor
 begin(20, { id = 31, n = 1 }, { id = 31, n = 2 }, { id = 31, n = 3 }, { id = 31, n = 4 }) enter()
@@ -225,19 +271,20 @@ local function total(id)
     for _, o in ipairs(places) do local d = o.f.DefaultItem.f if d.ItemId == id then n = n + d.Count end end
     return n
 end
-local function guns() local n = #gun.list for _, o in ipairs(places) do if o.f.DefaultItem.f.WeaponId > 0 then n = n + 1 end end return n end
-local want, fine, moves_done = {}, true, 0 for _, id in ipairs({ 31, 32, 33, 2, 3 }) do want[id] = total(id) end local armed = guns()
+local function guns() local n = #gun.list + #b.shelf for _, o in ipairs(places) do if o.f.DefaultItem.f.WeaponId > 0 then n = n + 1 end end return n end
+local want, fine, moves_done, sides = {}, true, 0, 0 for _, id in ipairs({ 31, 32, 33, 2, 3 }) do want[id] = total(id) end local armed = guns()
 for _ = 1, 4000 do
     if not b.box then b.open = nil enter() end
     tap(({ UP, DOWN, LEFT, RIGHT })[math.random(4)])
-    local before = text()
+    local before = text() .. aside()
     if math.random(3) == 1 then tap(CROSS) if b.mode then if b.menu.list[1].most then b.menu.list[1].num = math.random(b.menu.list[1].most) end tap(CROSS) end end
-    for _ = 1, 22 do gun.ty = gun.next or gun.ty for i, a in ipairs(gun.list) do if a.w == gun.ty then gun.k = i end end C.n = C.n + 1 C.share.step() end
-    if text() ~= before then moves_done = moves_done + 1 end
+    settle()
+    if text() .. aside() ~= before then moves_done = moves_done + 1 end
+    sides = max(sides, #b.shelf)
     for id, n in pairs(want) do fine = fine and total(id) == n end
-    fine = fine and guns() == armed and not text():find("%-")
+    fine = fine and guns() == armed and #gun.list > 0 and not text():find("%-")
 end
-check("four thousand steps with things going in and out: all of it is still somewhere, once (" .. moves_done .. " moves)", fine and moves_done > 400)
+check("four thousand steps with things going in and out: all of it is still somewhere, once (" .. moves_done .. " moves, up to " .. sides .. " on their side)", fine and moves_done > 400 and sides >= 1)
 
 ------------------------------------------------ how it looks
 begin(30, { id = 32, n = 60 }, { id = 90, n = 1 }, { ty = 11, n = 3 }, { ty = 47, n = 1 }) for i = 5, 14 do places[i] = item({ id = 31, n = i }) end enter()
@@ -249,7 +296,7 @@ C.menu, C.down = nil, nil
 C.bag_draw() check("drawn here: the title, the things and the help", words["ITEM BOX"] and words["INVENTORY"] and words["Handgun Ammo"] and words["M3 Shotgun"] and words["icon 11"] and words["Choose what to take out."] and words["Confirm"] and words["Close"] and not words["(square)"])
 check("with nine rows in sight", b.box.shape.n == 9 and b.box.top == 0) tap(UP) C.bag_draw() check("the list follows the cursor", b.box.at == 14 and b.box.top == 5) tap(DOWN) C.bag_draw() check("both ways", b.box.at == 1 and b.box.top == 0)
 to("o90") words = {} C.bag_draw() check("what stays says why", words["Jill has to take it out."])
-to("a3") words = {} C.bag_draw() check("also among their things", words["Jill cannot use this weapon."]) to("a11") b.box.at = nil b.left[33] = 8 tap(0) mine("o33") words = {} C.bag_draw() check("and what can go, how", words["Choose what to store."])
+to("a3") words = {} C.bag_draw() check("also among their things", words["Only Carlos will find it here."]) to("a11") b.box.at = nil b.left[33] = 8 tap(0) mine("o33") words = {} C.bag_draw() check("and what can go, how", words["Choose what to store."])
 __pieces = { vital = function() return true end, caption = function() return true end, guide = function() return true end, quick = function() error("the D-pad does not go with the list") end, slots = function(v) slots_v = v return true end, commands = function() return true end,
     box_rows = function() return { n = 7, x = 486, y = 153, w = 440, h = 80 } end, box = function(v) view = v return true end }
 b.box.at = 9 C.bag_draw() check("with the game's own list: as many rows as fit in it", #view.list == 7 and view.at == 7 and b.box.top == 2 and not view.lock and slots_v.cursor == nil)

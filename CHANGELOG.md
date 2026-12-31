@@ -2,9 +2,19 @@
 
 Numbers are the builds of `re3coop.elf`, written in the first line of the log.
 
-## 47: 0.1.0-alpha
+## 48: 0.1.0-alpha
 
 Not yet confirmed on console.
+
+- What is around player 2 stays loaded when player 1 goes on. The game only keeps the maps that player 1's place needs, so when player 1 went through a gate, the end of the street that player 2 was looking at was gone. Now it keeps the maps of both places, while they are less than 60 m apart and in the same part of the story. If something is switched off all the same, player 2 goes with player 1, as in build 47.
+- Player 2 stays still while the item box is open, with the camera where it is, as player 1 does. The left stick moves the cursor, like the D-pad. Held, it goes on by itself and stops at the edges.
+- Player 2 can store all of their weapons but one. The ones that player 1 cannot use, or has already, used to stay out: now they wait in the box for player 2 alone, and are kept with the rest of their things.
+- The button of an item box whose place was not loaded could appear where there was nothing.
+- Going back to the main menu of the game showed some errors at the top of the screen.
+
+## 47: 0.1.0-alpha
+
+On console player 2 opens the item box, takes things out and stores them, gates and doors are pushed as player 1 pushes them, and icons keep their shape. Some of Carlos's weapons could not be stored, he could walk around with the box open, and part of a street was unloaded around him: see build 48.
 
 - Player 2 opens the item box. The game has two kinds of box, and build 46 only looked for one of them. Whatever lies next to it that player 2 cannot take no longer gets in the way of the button.
 - Player 2 pushes doors as player 1 does: from the same distance, with a hand if they walk and with the shoulder if they run, with the same wait, and with the weight of the door. They bump into the ones that are locked. Until now it opened by itself when they were almost two metres away. This goes for every door that swings, with one leaf or two.

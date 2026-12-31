@@ -16,6 +16,7 @@ local LIFE = "local C, N, NPC, NAMES, log, sdk, thread, addr, obj, try, draw, ab
 local SHAPE = "local C, log, try, sdk, native, addr, abs, min, max, Vector3f, comp, single = ...\n" .. cut("local function shape_setup()", "local function whole(mro)")
 local DOORS = "local C, log, sdk, native, abs, sqrt, addr, thread = ...\n" .. cut("C.door_setup = function()", "---------------------------------------------------------------- player 2 not walking")
 local SWAP = "local C, gun, N, log, obj, comp, moves = ...\n" .. cut("C.swaps, C.swap_logs = 0, 0", "local function pose()")
+local max, min = math.max, math.min
 local bad = 0
 local function check(ok, what) if not ok then bad = bad + 1 end print((ok and "OK  " or "FAIL ") .. what) end
 local function world(w)
@@ -989,8 +990,8 @@ do  -- light, triggers and vibration of player 2's controller
     C.down = 1 run(1) check(sent[0] == 0 and sent[1] == 0, "down, the triggers are loose") local a = color run(20) check(color ~= a, "and the light blinks")
     C.down, C.menu = nil, true run(3) check(motor[0] == 0 and motor[1] == 0 and sent[0] == 0, "nothing stays on during the pause")
 end
+local STAY = "local C, log, single, free_part, Vector3f, sqrt, ipairs, addr, max, sin, cos, pi, comp, N, sdk, each, try, min = ...\n" .. cut("C.stay_setup = function()", "---------------------------------------------------------------- player 2's pace")
 do  -- player 2 left far behind
-    local STAY = "local C, log, single, free_part, Vector3f, sqrt, ipairs, addr, max, sin, cos, pi, comp, N = ...\n" .. cut("C.stay_setup = function()", "---------------------------------------------------------------- player 2's pace")
     local lines, jack, event, loose = {}, false, false, 0
     local step, ground = { [5] = 11, [7] = 11 }, { [1] = true, [2] = true }
     -- The scenery: walls of several maps around player 2, each at an angle, and the maps the game has on.
@@ -1013,7 +1014,7 @@ do  -- player 2 left far behind
         local me = who[i]
         local tr = { call = function(_, m) return m == "get_Position" and me or m == "get_AxisX" and { x = 1, y = 0, z = 0 } or { x = 0, y = 0, z = 1 } end }
         return { call = function(_, m, v)
-            if m == "get_StayArea" then return { call = function() return me.map end } elseif m == "get_GameObject" then return { call = function() return tr end }
+            if m == "get_StayArea" then return { call = function(_, k) return k == "get_LastAvailitySceneMapID" and me.map or 0 end } elseif m == "get_GameObject" then return { call = function() return tr end }
             elseif m == "setPosition" then me.x, me.y, me.z, me.map, me.moved = v.x, v.y, v.z, who[1].map, (me.moved or 0) + 1
             elseif m == "get_IsEvent" then return event end
             return i == 2 and m == "get_IsJack" and jack or i == 1 and m == "get_IsJackFromGimmick" and crossing end }, tr
@@ -1034,9 +1035,11 @@ do  -- player 2 left far behind
         if best then return { get_field = function() return best.go end }, d, l, { x = x + dx / l * d, y = y + dy / l * d, z = z + dz / l * d } end
     end
     local function free(x, y, z, dx, dy, dz) if y == 1.2 then local h, d, l = C.ray(x, y, z, dx, dy, dz) return h and (d - 0.2) / l or 1 end if dy ~= 0 then local i = math.abs(x - who[1].x) < 2 and 1 or 2 return ground[i] and (dy == -4 and 0.2 or high and high(x) or 0.5) or 1 end return wallx and dx * wallx > 0 and 0.3 or 1 end
-    assert(load(STAY, "lejos"))(C, { info = function(s) lines[#lines + 1] = s end }, function() return { call = function(_, _, id) return (step[id] or maps[id]) and map(id).c end } end, free,
+    -- Here the game never makes its list of maps again, which is what is tried after this: only what is done when something goes off.
+    assert(load(STAY, "lejos"))(C, { info = function(s) lines[#lines + 1] = s end }, function() return { call = function(_, _, id) return (step[id] or maps[id]) and map(id).c end, get_field = function() end } end, free,
         { new = function(x, y, z) return { x = x, y = y, z = z } end }, math.sqrt, ipairs, function(o) return o.id end, math.max, math.sin, math.cos, math.pi,
-        function(go, t) assert(t == "offline.StaticCompoundController") return go.map and { get_field = function() return go.map end } end, "offline.")
+        function(go, t) assert(t == "offline.StaticCompoundController") return go.map and { get_field = function() return go.map end } end, "offline.",
+        { hook = function() end, find_type_definition = function() return { get_method = function() end } end }, nil, nil, math.min)
     local two = who[2]
     local function run(n) for _ = 1, n do C.n = C.n + 1 if C.n % 5 == 1 then C.stay() end end end
     run(200) check(not two.moved, "with the area loaded they stay where they are")
@@ -1086,6 +1089,185 @@ do  -- player 2 left far behind
     set(near5, 3) one.map = 5 maps[6].on = false run(200) check(two.moved == 0, "next to player 1, on the same map, there is nowhere to go")
     set(near5) for i = 1, 60 do two.x = 26 + i * 0.05 run(5) end maps[6].on = false run(25) check(two.moved == 1, "walking, too")
     check(table.concat(lines, "\n"):find("around player 2: ", 1, true) == nil, "each map is logged once")
+end
+do  -- what player 2's place needs stays on
+    local ON, READY, ANY = 3, 2, 6
+    local function list(t) return { call = function(_, m, i) if m == "get_Count" then return #t end return t[i + 1] end } end
+    local function data(t) return { get_field = function(_, k) return t[k] end } end
+    local function each(l, f) for i = 0, (l and l:call("get_Count") or 0) - 1 do local v = l:call("get_Item", i) if v and f(v, i) then return v end end end
+    -- The game's side, as in EnvironmentStandbyManager. near: the places next to each one, by map * 8 + area. far: maps that go with others without
+    -- being next to them. The list of what is needed is made again when player 1 changes place or it is asked for; each map gets there a step per frame,
+    -- and what is not in the list goes off.
+    local function game(near, far, hops, where)
+        local W = { at = { { 1, 0 }, { 1, 0 } }, x = { 0, 5 }, asks = 0, made = 0, lines = {}, moved = 0, off = {}, m = {}, errors = 0, n = 0 }
+        local tables, all, hook = {}, {}, nil
+        local function loc(i) return where and where[i] or 1 end
+        for _, k in ipairs(far) do
+            local t = tables[loc(k[1])] or { Location = loc(k[1]), all = {} }
+            tables[loc(k[1])] = t
+            t.all[#t.all + 1] = data({ Enable = k.no == nil, BothWays = k.both == true, MyselfMap = k[1], MyselfArea = k[2], TargetMap = k[3], TargetArea = k[4] or 0 })
+        end
+        local books = {}
+        for _, t in pairs(tables) do books[#books + 1] = data({ Location = t.Location, List = list(t.all) }) end
+        local function add(i)
+            if W.m[i] then return end
+            local m = { step = 0, now = { Target = 0, Reason = 0 }, ext = { Target = 0, Reason = 0 } }
+            m.c = { id = i, add_ref = function(o) return o end, get_field = function(_, k) if k == "MyLocation" then return loc(i) elseif k == "CurrentFolderActivateReason" then return m.step == 11 and 1 or 0 end end,
+                call = function(_, k) if k == "get_Valid" then return true elseif k == "get_CurrentStep" then return m.step end end }
+            m.e = { get_field = function(_, k) if k == "RefController" then return not m.bare and m.c or nil end return data(k == "CurrentStatus" and m.now or m.ext) end,
+                call = function(_, k, to, why) assert(k == "setExternalRequest") if not W.deaf then m.ext = { Target = to, Reason = why } end end }
+            W.m[i], all[i] = m, m.e
+        end
+        for k, l in pairs(near) do add(k // 8) for _, q in ipairs(l) do add(q[1]) end end
+        for _, k in ipairs(far) do add(k[1]) add(k[3]) end
+        function W.needs(map, area)                 -- EnvironmentStandbyManager.listup_body
+            local out, ring, seen, last = {}, {}, { [map * 8 + area] = true }, { { map, area } }
+            for h = 1, max(1, hops and hops[map] or 1) do
+                local after = {}
+                for _, q in ipairs(last) do for _, to in ipairs(near[q[1] * 8 + q[2]] or {}) do
+                    if not seen[to[1] * 8 + to[2]] then seen[to[1] * 8 + to[2]] = true after[#after + 1] = to end
+                end end
+                ring[h], last = after, after
+            end
+            local function with(q, how, why)
+                for _, k in ipairs(far) do
+                    if not k.no and loc(k[1]) == loc(map) then
+                        if k[1] == q[1] and (q[2] == ANY or q[2] == k[2]) then out[k[3]] = { how, why } end
+                        if k.both and k[3] == q[1] and (q[2] == ANY or q[2] == (k[4] or 0)) then out[k[1]] = { how, why } end
+                    end
+                end
+            end
+            for _, r in ipairs(ring) do for _, q in ipairs(r) do out[q[1]] = { READY, 5 } end end
+            for _, q in ipairs(ring[1]) do with(q, READY, 4) end
+            with({ map, area }, ON, 2)
+            for _, q in ipairs(ring[1]) do out[q[1]] = { ON, 3 } end
+            out[map] = { ON, 1 }
+            return out
+        end
+        local function person(i)
+            local tr = { call = function(_, m) return m == "get_Position" and { x = W.x[i], y = 0, z = 0 } or m == "get_AxisX" and { x = 1, y = 0, z = 0 } or { x = 0, y = 0, z = 1 } end }
+            return { call = function(_, m, v)
+                if m == "get_StayArea" then return { call = function(_, k) return W.at[i][k == "get_LastAvailitySceneMapID" and 1 or 2] end }
+                elseif m == "get_GameObject" then return { call = function() return tr end }
+                elseif m == "setPosition" then W.x[i], W.at[i], W.moved = v.x, { W.at[1][1], W.at[1][2] }, W.moved + 1
+                elseif m == "get_IsEvent" then return W.scene == true end
+                return false
+            end }, tr
+        end
+        local C = { n = 0, real = true, ray = function() end }
+        C.p1 = person(1) C.p2, C.tr2 = person(2)
+        W.C = C
+        local env = { call = function(_, m, i) if m == "requestToRecheckArea" then W.asks, W.again = W.asks + 1, true return end assert(m == "getStandbyController") return W.m[i] and not W.m[i].bare and W.m[i].c end,
+            get_field = function(_, k) assert(k == "EnvironmentStandbyControllerList") return { get_element = function(_, i) return all[i] end, get_elements = function() local l = {} for _, e in pairs(all) do l[#l + 1] = e end return l end } end }
+        local town = { get_field = function(_, k) assert(k == "AdditionalStandbyTableList") return list(books) end, call = function(_, m, id, area)
+            if m == "getRecommandStandbyHopcount" then return hops and hops[id] or 1 end
+            assert(m == "getNeighboringAreaInfo")
+            local l = {}
+            for i, q in ipairs(near[id * 8 + area] or {}) do l[i] = data({ MapID = q[1], Area = q[2] }) end
+            return near[id * 8 + area] and data({ NeighboringList = list(l) })
+        end }
+        assert(load(STAY, "zonas"))(C, { info = function(s) W.lines[#W.lines + 1] = s end }, function(n) return n == "EnvironmentStandbyManager" and env or n == "MansionManager" and town or error(n) end,
+            function(_, _, _, _, dy) return dy ~= 0 and 0.5 or 1 end, { new = function(x, y, z) return { x = x, y = y, z = z } end }, math.sqrt, ipairs, function(o) return o.id end, math.max, math.sin, math.cos, math.pi, function() end, "offline.",
+            { find_type_definition = function(n) return { get_method = function(_, m) return n .. "." .. m end } end, hook = function(m, before, after) assert(m == "offline.EnvironmentStandbyManager.updateLoadMapInfo" and not before) hook = after end },
+            each, function(what, f, ...) local r = table.pack(pcall(f, ...)) if not r[1] then W.errors = W.errors + 1 print("ERROR " .. what .. ": " .. tostring(r[2])) return end return table.unpack(r, 2, r.n) end, math.min)
+        local place
+        local function frame()                      -- the co-op goes first, and then the game's update
+            C.n = C.n + 1
+            if C.n % 5 == 1 then C.stay() end
+            local now = W.at[1][1] * 8 + W.at[1][2]
+            if not W.held and (now ~= place or W.again) then
+                place, W.made = now, W.made + 1
+                for _, m in pairs(W.m) do m.now = { Target = 0, Reason = 0 } end
+                for i, v in pairs(W.needs(W.at[1][1], W.at[1][2])) do W.m[i].now = { Target = v[1], Reason = v[2] } end
+                assert(hook("same") == "same")
+            end
+            W.again = false
+            for i, m in pairs(W.m) do
+                if m.ext.Reason ~= 0 then
+                    if m.ext.Target == 3 and m.now.Target ~= 3 or m.ext.Target == 2 and m.now.Target == 0 then m.now = m.ext end
+                    m.ext = { Target = 0, Reason = 0 }
+                end
+                local to = m.now.Target == ON and 11 or m.now.Target == READY and 8 or 0
+                if m.step == 11 and to < 11 then W.off[#W.off + 1] = i end
+                m.step = m.step > to and to or min(to, m.step + 1)
+            end
+        end
+        function W.run(n) for _ = 1, n do frame() end end
+        function W.on() local l = {} for i, m in pairs(W.m) do if m.step == 11 then l[#l + 1] = i end end table.sort(l) return table.concat(l, " ") end
+        function W.log(s) return table.concat(W.lines, "\n"):find(s, 1, true) ~= nil end
+        return W
+    end
+    -- The street of the gate, with the numbers of the console: what is seen at the end of it, from one side of the gate, is not of the places next to the other side.
+    local function street(where)
+        local near = {}
+        for id, l in pairs({ [135] = { 134, 136, 137, 139, 140 }, [139] = { 135, 136, 137, 140, 141, 142 }, [140] = { 139, 141, 142 }, [141] = { 139, 140, 142, 143, 144, 147 }, [142] = { 140, 141, 143, 144, 146 } }) do
+            local t = {}
+            for i, to in ipairs(l) do t[i] = { to, 0 } end
+            near[id * 8] = t
+        end
+        local W = game(near, { { 140, 0, 143 }, { 140, 0, 144 }, { 141, 0, 161 } }, nil, where)
+        W.at = { { 140, 0 }, { 140, 0 } }
+        return W
+    end
+    local function both(where, without) local W = street(where) if without then W.m[without].bare = true end W.run(200) W.asks, W.made = 0, 0 return W end
+    local W = both()
+    check(W.on() == "139 140 141 142 143 144" and #W.off == 0 and not W.log("kept on"), "both in the same place: the game's own list, and nothing else")
+    W.at[1], W.x[1] = { 139, 0 }, -7
+    W.run(600)
+    check(#W.off == 0 and W.on() == "135 136 137 139 140 141 142 143 144" and W.moved == 0, "player 1 goes through the gate: the end of the street, which player 2 is looking at, stays on")
+    check(W.log("kept on for player 2, on map 140: 143, 144"), "and the log says so")
+    check(W.asks == 0 and W.made == 1, "without asking the game for anything it was not doing already")
+    W.at[1] = { 140, 0 } W.run(300) check(#W.off == 3 and W.on() == "139 140 141 142 143 144", "back together, what was only for player 1's place goes off as always") W.off = {}
+    W.at[2] = { 141, 0 } W.run(100) check(W.on() == "139 140 141 142 143 144 147 161" and W.asks == 1, "player 2 goes ahead: what comes next is loaded for them too")
+    W.x[2] = 70 W.run(60) check(W.moved == 1 and W.on() == "139 140 141 142 143 144" and #W.off == 2, "too far apart they come back, and nothing stays on for where they were")
+    W = both() W.at[1] = { 139, 0 } W.run(100) W.C.p2 = nil W.run(60)
+    check(W.on() == "135 136 137 139 140 141 142" and W.asks == 1, "when player 2 leaves, what was on for them goes off")
+    W.run(600) check(W.asks == 1, "and it is not asked for again and again")
+    W = both() W.deaf = true W.at[1] = { 139, 0 } W.run(100)
+    check(W.moved == 1 and W.log("back to player 1: map 143, which is part of its place, was switched off") or W.log("back to player 1: map 144, which is part of its place, was switched off"), "if the game switches it off all the same, they go with player 1")
+    W.run(600) check(W.moved == 1, "once")
+    W = both() W.held = true W.at[2] = { 141, 0 } W.run(300)
+    check(W.asks >= 9 and W.asks <= 11 and W.on() == "139 140 141 142 143 144", "while the game does not change maps it is asked for every half a second")
+    W.held = false W.run(60) check(W.on() == "139 140 141 142 143 144 147 161", "until it does") local n = W.asks W.run(300) check(W.asks == n, "and then no more")
+    W = both() W.scene = true W.at[1], W.at[2] = { 139, 0 }, { 141, 0 } W.run(300)
+    check(W.m[143].step == 11 and W.m[161].step == 11 and W.m[147].step == 0, "in a scene what is there stays, and nothing is loaded for them")
+    W.scene = false W.run(100) check(W.m[147].step == 11, "which is done once it ends") n = W.asks W.run(300) check(W.asks == n, "with a single request")
+    W = both({ [135] = 2, [136] = 2, [137] = 2, [134] = 2 }) W.at[1] = { 135, 0 } W.run(100)
+    check(W.on() == "134 135 136 137 139 140" and W.moved == 0, "in another part of the story nothing is kept on")
+    W.at[1] = { 134, 0 } W.run(100) check(W.moved == 1, "and they go with player 1 when their area is unloaded")
+    W = both(nil, 143) W.at[1] = { 139, 0 } W.run(300) check(W.on() == "135 136 137 139 140 141 142 144" and W.errors == 0 and W.moved == 0, "a map the game does not have at the moment is left out")
+    -- Any two places of any town: on and ready, what the game would have for each of the two, and player 1's as the game wants it.
+    local r = 7
+    local function dice(k) r = (r * 1103515245 + 12345) % 2147483648 return (r >> 8) % k end
+    local wrong, cases, more, errors = 0, 0, 0, 0
+    for _ = 1, 60 do
+        local near, far, hops = {}, {}, {}
+        for id = 1, 14 do
+            hops[id] = dice(3)
+            for _, area in ipairs({ 0, 1, ANY }) do
+                local l = {}
+                for i = 1, dice(4) do l[i] = { 1 + dice(14), ({ 0, 0, 1, ANY })[1 + dice(4)] } end
+                if #l > 0 then near[id * 8 + area] = l end
+            end
+        end
+        for i = 1, 5 do far[i] = { 1 + dice(14), dice(2), 1 + dice(14), dice(2), both = dice(2) == 0, no = dice(5) == 0 or nil } end
+        far[#far + 1] = { 1, 0, 14 }
+        for id = 1, 14 do near[id * 8] = near[id * 8] or {} end
+        local W = game(near, far, hops)
+        for _ = 1, 6 do
+            W.at = { { 1 + dice(14), dice(2) }, { 1 + dice(14), dice(2) } }
+            W.run(60)
+            local a, b = W.needs(W.at[1][1], W.at[1][2]), W.needs(W.at[2][1], W.at[2][2])
+            cases = cases + 1
+            for i, m in pairs(W.m) do
+                local one, two = a[i] or { 0, 0 }, b[i] or { 0, 0 }
+                if m.now.Target ~= max(one[1], two[1]) or one[1] >= two[1] and m.now.Reason ~= one[2] then wrong = wrong + 1 end
+                if two[1] > one[1] then more = more + 1 if m.now.Reason ~= 4 and m.now.Reason ~= 5 then wrong = wrong + 1 end end
+            end
+        end
+        errors = errors + W.errors
+    end
+    check(wrong == 0 and errors == 0 and more > 300, string.format("any two places: what each of them needs, and player 1's first (%d cases, %d maps for player 2 alone)", cases, more))
 end
 do  -- the pace
     local GAIT = "local C, N, log, comp, addr, abs, min, max, floor, sqrt, pi, os = ...\n" .. cut("C.gait_setup = function()", "---------------------------------------------------------------- passages with an animation")

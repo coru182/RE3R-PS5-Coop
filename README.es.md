@@ -61,6 +61,10 @@ Un programa que se carga en el juego ya abierto, trae Lua 5.4 y ofrece una API p
 </table>
 
 <p align="center">
+  <img src="docs/images/item-box.jpg" width="880" alt="Jill y Carlos en el baúl: lo que hay adentro se ve en la mitad de Carlos, al lado de su inventario">
+</p>
+
+<p align="center">
   <img src="docs/images/exploring.webp" width="880" alt="Carlos corre por un callejón hasta una persiana a medio abrir, donde Jill lo ve llegar">
 </p>
 
@@ -70,19 +74,19 @@ Visto en una PS5 Pro, sobre todo en el comienzo del juego. El [historial de camb
 
 | Qué | Cómo está |
 |---|---|
-| Pantalla dividida, cámaras, mira, iluminación | Anda. Que los íconos y carteles tengan su forma desde el primer momento es nuevo y está sin confirmar |
+| Pantalla dividida, cámaras, mira, iluminación, íconos | Anda |
 | Entrar y salir, menú de co-op | Anda. No está confirmado que las partidas guardadas queden sin el personaje del jugador 2 |
 | Moverse, apuntar, disparar, recargar, cambiar de arma | Anda |
 | Carlos con la escopeta y la magnum de Jill, cuchillo y granadas | Anda. Los lanzacohetes y el Hot Dogger no se probaron |
 | Inventario, accesos rápidos, cargar armas desde el inventario | Anda. Faltan *Desequipar* y *Examinar*. Combinar plantas y curar al jugador 1 no están confirmados |
 | Darle cosas al otro | Anda |
-| El baúl, el mismo para los dos | Nuevo, sin confirmar |
+| El baúl, el mismo para los dos | Anda. Que el jugador 2 pueda dejar todas sus armas menos una, y que se quede quieto mientras lo tiene abierto, es nuevo y está sin confirmar |
 | Levantar cosas | Anda. Los objetos clave y las armas, menos las granadas, quedan para el jugador 1 |
-| Puertas, persianas a medio abrir, huecos angostos | Anda. Que el jugador 2 tenga que empujar la puerta, con el mismo peso que para el jugador 1, es nuevo y está sin confirmar. En escaleras, vallas y bordes el jugador 2 sigue el camino que hizo el jugador 1, y eso casi no se probó |
+| Puertas, rejas, persianas a medio abrir, huecos angostos | Anda, y pesan lo mismo para los dos. En escaleras, vallas y bordes el jugador 2 sigue el camino que hizo el jugador 1, y eso casi no se probó |
 | Enemigos que persiguen y agarran al jugador 2, también lejos del jugador 1, soltarse, que lo levanten | Anda. Los jefes y Nemesis se quedan con el jugador 1 |
 | Enemigos lejanos tan fluidos como los de cerca, también mientras mueren | Anda |
 | Luz del control, gatillos adaptativos, vibración | Anda. No está confirmado que cada control vibre solo con lo de su jugador |
-| Jugadores lejos uno del otro | Anda. Cuando el juego descarga la zona donde quedó el jugador 2, va con el jugador 1. Que vaya apenas se descarga algo de lo que tiene alrededor es nuevo y está sin confirmar |
+| Jugadores lejos uno del otro | Anda. Cuando el juego descarga la zona donde quedó el jugador 2, va con el jugador 1. Que quede cargado lo que cada uno tiene alrededor, hasta 60 m de distancia, es nuevo y está sin confirmar |
 | Centrar la cámara con R3, media vuelta, pausa con el segundo control, marcar un momento para el informe | Anda |
 | Que la cámara del jugador 2 gire sola cuando algo lo agarra y después de esquivar justo a tiempo | Sin confirmar |
 | Enemigos más resistentes, levantarse solo en el tiempo elegido, ayuda para apuntar del jugador 2 | Sin confirmar |
@@ -140,7 +144,7 @@ El jugador 1 usa los controles de siempre. Los del jugador 2 están también en 
 | Levantar un objeto | Jugador&nbsp;2 | **X** |
 | Inventario | Jugador&nbsp;2 | **Triángulo**. La cruceta elige, **X** abre los comandos (equipar, usar, combinar, dar, acceso rápido), **Cuadrado** mueve un objeto y **Círculo** vuelve. El juego no se pausa |
 | Darle algo al otro | Cualquiera | En el inventario, **X** sobre el objeto y después *Dar a Carlos* o *Dar a Jill*. Izquierda y derecha eligen cuántos. No importa a qué distancia estén |
-| Baúl | Jugador&nbsp;2 | **X** al lado. **Izquierda / derecha** pasan de los casilleros a la lista del baúl y vuelven, **X** saca o guarda, izquierda y derecha eligen cuántos. El juego no se pausa |
+| Baúl | Jugador&nbsp;2 | **X** al lado. La **cruceta** o el **stick izquierdo** recorren los casilleros y la lista del baúl, y pasan de unos a la otra. **X** saca o guarda, izquierda y derecha eligen cuántos y **Círculo** lo cierra. El juego no se pausa |
 | Accesos rápidos a armas y curas | Jugador&nbsp;2 | **Cruceta**. Se asignan en el inventario |
 | Arma siguiente / usar una cura | Jugador&nbsp;2 | **L1 + flecha arriba** / **L1 + flecha izquierda** |
 | Esquivar / media vuelta | Jugador&nbsp;2 | **R1** / **stick izquierdo atrás + Círculo**, igual que el jugador 1. Como en la campaña, Jill se corre y Carlos embiste y, si es justo a tiempo, pega una piña |
@@ -161,7 +165,7 @@ Carlos mientras el jugador 1 es Jill, y Jill mientras el jugador 1 es Carlos. Si
 
 Balas, curas, lo que se mezcla, granadas y las armas que el otro sabe usar. Lo que necesita la historia queda siempre en el jugador 1. El arma que el jugador 2 tiene en la mano se da después de cambiar a otra, y siempre se queda con una. Cada uno tiene su cuchillo. Las primeras pistolas y el lanzagranadas de Jill no tienen animaciones para Carlos, así que se quedan con Jill.
 
-Con el baúl es igual. Es el del jugador 1: los dos encuentran lo mismo adentro, lo haya guardado quien lo haya guardado, y queda en la partida. Lo que necesita la historia lo tiene que sacar el jugador 1. Si el jugador 1 lo abre mientras el jugador 2 está mirando adentro, el del jugador 2 se cierra.
+Con el baúl es igual. Es el del jugador 1: los dos encuentran lo mismo adentro, lo haya guardado quien lo haya guardado, y queda en la partida. Lo que necesita la historia lo tiene que sacar el jugador 1. El jugador 2 puede dejar todas sus armas menos una. Las que el jugador 1 no sabe usar, o ya tiene, quedan ahí solo para el jugador 2, y se guardan con el resto de sus cosas. Si el jugador 1 abre el baúl mientras el jugador 2 está mirando adentro, el del jugador 2 se cierra.
 
 ## Opciones
 

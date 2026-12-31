@@ -62,6 +62,10 @@ A runtime that loads into the running game, embeds Lua 5.4 and offers a scriptin
 </table>
 
 <p align="center">
+  <img src="docs/images/item-box.jpg" width="880" alt="Jill and Carlos at the item box: what is inside is listed on Carlos's half, next to his inventory">
+</p>
+
+<p align="center">
   <img src="docs/images/exploring.webp" width="880" alt="Carlos runs down an alley to a half-open shutter, where Jill sees him arrive">
 </p>
 
@@ -71,19 +75,19 @@ Seen on a PS5 Pro, mostly in the opening of the game. The [changelog](CHANGELOG.
 
 | Area | State |
 |---|---|
-| Split screen, cameras, reticle, lighting | Works. That icons and labels have the right shape from the first moment is new and not confirmed |
+| Split screen, cameras, reticle, lighting, icons | Works |
 | Joining and leaving, co-op menu | Works. That saves are left without player 2's character has not been confirmed |
 | Moving, aiming, firing, reloading, changing weapons | Works |
 | Carlos with Jill's shotgun and magnum, knife and grenades | Works. Rocket launchers and the Hot Dogger have not been tried |
 | Inventory, shortcuts, loading weapons from the inventory | Works. *Unequip* and *Examine* are missing. Combining plants and healing player 1 have not been confirmed |
 | Giving things to the other player | Works |
-| The item box, the same one for both | New, not confirmed |
+| The item box, the same one for both | Works. That player 2 can leave all of their weapons but one, and that they stay still while it is open, is new and not confirmed |
 | Picking things up | Works. Key items, and weapons other than grenades, are left for player 1 |
-| Doors, half-open shutters, narrow gaps | Work. That player 2 has to push a door, with the same weight it has for player 1, is new and not confirmed. On ladders, fences and ledges player 2 follows the way player 1 took, which has hardly been tried |
+| Doors, gates, half-open shutters, narrow gaps | Work, and weigh the same for both. On ladders, fences and ledges player 2 follows the way player 1 took, which has hardly been tried |
 | Enemies chasing and grabbing player 2, also far from player 1, breaking free, being helped up | Works. Bosses and Nemesis stay with player 1 |
 | Far enemies moving as smoothly as near ones, also while they die | Works |
 | Light bar, adaptive triggers, vibration | Works. That each controller only shakes with its own player has not been confirmed |
-| Players far apart | Works. When the game unloads the area where player 2 was left, they go with player 1. That they do as soon as anything around them is unloaded is new and not confirmed |
+| Players far apart | Works. When the game unloads the area where player 2 was left, they go with player 1. That what is around each of them stays loaded, up to 60 m apart, is new and not confirmed |
 | Putting the camera behind with R3, quick turn, pausing with the second controller, marking a moment for the report | Works |
 | Player 2's camera turning by itself when something grabs them and after a perfect dodge | Not confirmed |
 | Tougher enemies, getting up alone after the time chosen, aim assist for player 2 | Not confirmed |
@@ -141,7 +145,7 @@ Player 1 plays with the game's normal controls. Player 2's are also in the co-op
 | Pick up an item | Player&nbsp;2 | **Cross** |
 | Inventory | Player&nbsp;2 | **Triangle**. The D-pad chooses, **Cross** opens the commands (equip, use, combine, give, shortcut), **Square** moves an item and **Circle** goes back. The game does not pause |
 | Give to the other player | Either | In the inventory, **Cross** on the item, then *Give to Carlos* or *Give to Jill*. Left and right choose how many. The distance between them does not matter |
-| Item box | Player&nbsp;2 | **Cross** next to it. **Left / right** go from the slots to the list of the box and back, **Cross** takes out or stores, left and right choose how many. The game does not pause |
+| Item box | Player&nbsp;2 | **Cross** next to it. The **D-pad** or the **left stick** go along the slots and along the list of the box, and from one to the other. **Cross** takes out or stores, left and right choose how many, and **Circle** closes it. The game does not pause |
 | Weapon and item shortcuts | Player&nbsp;2 | **D-pad**. Assign them in the inventory |
 | Next weapon / use a healing item | Player&nbsp;2 | **L1 + D-pad up** / **L1 + D-pad left** |
 | Dodge / quick turn | Player&nbsp;2 | **R1** / **left stick back + Circle**, the same as player 1. As in the campaign, Jill steps aside, while Carlos charges and, timed right, punches |
@@ -162,7 +166,7 @@ Carlos while player 1 is Jill, and Jill while player 1 is Carlos. If the story h
 
 Ammo, healing items, whatever can be mixed, grenades, and weapons the other one can use. What the story needs always stays with player 1. A weapon in player 2's hand is given after switching to another one, and they always keep at least one. Each of them has their own knife. Jill's first pistols and her grenade launcher have no animations on Carlos, so they stay with her.
 
-The same goes for the item box. It is player 1's: both find the same things in it, whoever left them there, and it is kept in the save. What the story needs has to be taken out by player 1. If player 1 opens it while player 2 is looking inside, player 2's closes.
+The same goes for the item box. It is player 1's: both find the same things in it, whoever left them there, and it is kept in the save. What the story needs has to be taken out by player 1. Player 2 can leave all of their weapons but one. The ones that player 1 cannot use, or has already, are there for player 2 alone, and are kept with the rest of their things. If player 1 opens the box while player 2 is looking inside, player 2's closes.
 
 ## Settings
 

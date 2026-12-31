@@ -28,17 +28,21 @@ local before = lines() again() check("the whole list goes to the log only once",
 
 ------------------------------------------------ their controller
 do
-    local PAD = "local methods, sdk, thread, unit_mine, q, R, C, X = ...\n" .. cut("    local BITS, WALK = ", "    local function install()") .. cut('        methods("InputUnit", "update", function(m)', "        -- When an enemy grabs a playable character")
-    local mem, hooks, kept, mine, C = { [0x170] = 0x500 }, nil, {}, true, {}
-    assert(load(PAD))(function(_, _, f) f("m") end, { hook = function(_, a, b) hooks = { a, b } end }, { get_hook_storage = function() return kept end }, function() return mine end,
-        function(a) return mem[a] or 0 end, { unit = 0x100 }, C, { set = function(a, _, v) mem[a] = v end })
+    local PAD = "local methods, sdk, thread, unit_mine, q, R, C, X, obj = ...\n" .. cut("    local BITS, WALK = ", "    local function install()") .. cut('        methods("InputUnit", "update", function(m)', "        -- When an enemy grabs a playable character")
+    local mem, hooks, kept, mine, C, still = { [0x160] = 0x600, [0x168] = 0x700, [0x170] = 0x500 }, nil, {}, true, {}, {}
+    local function stick(at) return { call = function(_, k) assert(k == "reset") still[#still + 1] = at end } end
+    assert(load(PAD))(function(_, _, f) f("m") end, { hook = function(_, a, b) hooks = { a, b } end, to_managed_object = function(a) return a ~= 0 and stick(a) or nil end }, { get_hook_storage = function() return kept end }, function() return mine end,
+        function(a) return mem[a] or 0 end, { unit = 0x100 }, C, { set = function(a, _, v) mem[a] = v end }, function(o) return o end)
     local HOLD, FIRE, BAG, WALK = 64, 256, 1 << 17, 1
     local function read() for i = 0x10, 0x20, 8 do mem[0x500 + i] = HOLD | FIRE | BAG | WALK end hooks[1]() hooks[2](0) assert(mem[0x510] == mem[0x518] and mem[0x510] == mem[0x520]) return mem[0x510] end
     check("the game reads player 2's aiming and firing, and not the buttons the mod answers", read() == HOLD | FIRE | WALK)
     C.waits = function() return true end check("between two shells it does not read the one to fire", read() == HOLD | WALK)
     C.waits = function() return false end check("and then it does again", read() == HOLD | FIRE | WALK)
-    C.bag = { open = true } check("with the inventory open they can only walk", read() == WALK)
-    mine = false check("player 1's controller is not touched", read() == HOLD | FIRE | BAG | WALK)
+    C.bag = { open = true } check("with the inventory open they can only walk", read() == WALK and #still == 0)
+    C.bag = { open = true, box = {} } check("at the item box not even that, and both sticks are at rest", read() == 0 and #still == 2 and still[1] == 0x600 and still[2] == 0x700)
+    mem[0x168] = 0 check("a controller without one of them is no trouble", read() == 0 and #still == 3) mem[0x168], still = 0x700, {}
+    mine = false check("player 1's controller is not touched", read() == HOLD | FIRE | BAG | WALK and #still == 0) mine = true
+    C.bag = {} check("and once it is closed all of it comes back", read() == HOLD | FIRE | WALK and #still == 0)
 end
 
 ------------------------------------------------ how far what the reticle marks is

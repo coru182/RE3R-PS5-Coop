@@ -1,7 +1,8 @@
 -- The item box, for player 2. It is the same one for both: what is found inside, and what is put in, is the very list the game shows to player 1
 -- and keeps in the save. It does not stop the game, and nothing is copied: every order changes that list at once.
--- Here is which box is close, what there is in it and what can come out or go in: ammunition, healing items, what can be mixed, grenades and the
--- weapons both can use. What the story needs stays for player 1. How it looks is in coop.lua (chest) and pieces.lua.
+-- Here is which box is close, what there is in it and what can come out or go in. What the story needs stays for player 1. Player 2 can leave
+-- anything of theirs. A weapon player 1 has no use for, or has one of already, does not go to that list: it waits on player 2's side of the box
+-- (bag.shelf), which only they see and which is kept with their things. How it looks is in coop.lua (chest) and pieces.lua.
 function __box(C, H)
     local N, floor, max, min, abs, sqrt, sin, cos = "offline.", math.floor, math.max, math.min, math.abs, math.sqrt, math.sin, math.cos
     local try, single, obj, addr = H.try, H.single, H.obj, H.addr
@@ -16,6 +17,7 @@ function __box(C, H)
     local X, UP, DOWN, LEFT, RIGHT, COLS = 32 | 131072, 1, 2, 4, 8, 4
     local GRID, ORDER, PUT, GET = "INVENTORY_ITEMGRID", "INVENTORY_ITEMCOMMAND", 15, 16       -- where the sounds are, and gui.EsInventorySlotBehavior.DecideType
     local STORY, SHOWN = 3, 2                       -- gamemastering.item.Type.Key, and what getItemDisposable says of what the game counts
+    local SHELF = -1                                -- in bag.gone, where the character who has it goes: it is on player 2's side of the box
     local list, at, calm = {}, -1000, 0             -- the boxes of the scene
     local function told(s) if logs < 120 then logs = logs + 1 log.info("[box] " .. s) end end
     local function items() return single("gamemastering.ItemManager") end
@@ -84,11 +86,20 @@ function __box(C, H)
         q.why = s and s:format(G.two())
         return q
     end
+    local function kept(v)                          -- the same, of what is on player 2's side: { weapon, rounds, parts }
+        local ty, n, parts = v[1], v[2], v[3]
+        local most, s = holds(ty, parts), nil
+        local q = { arm = true, ty = ty, id = ty, parts = parts, key = "a" .. ty, s = bag.arm_name(ty), hide = bag.blade(ty) or nil, shelf = v, real = n }
+        q.n, q.full, q.wide, s = most and n or bag.endless_sign(), most ~= nil and n >= most, wide(q), G.why_not(q)
+        q.why = s and s:format(G.two())
+        return q
+    end
     function K.read()                               -- on opening it, after each change and every half a second
         local b = bag.box
         if not b then return end
         local l, out = stock(b.e), {}
         for i = 0, (l and l:call("get_Count") or 0) - 1 do out[#out + 1] = look(l, i) end
+        for _, v in ipairs(bag.shelf) do out[#out + 1] = kept(v) end
         b.list, b.t = out, C.n
         if b.at then b.at = #out > 0 and min(b.at, #out) or nil end
     end
@@ -170,20 +181,47 @@ function __box(C, H)
         K.read()
         return true
     end
-    function K.why(q)                               -- why that stays where it is; nothing if it can go
-        local b = bag.box
-        if b.at then return q.why end
-        if not q.arm then return end
-        local one = G.one()
-        if not G.fits(C.p1:call("get_SurvivorType"), q.ty) then
-            if bag.blade(q.ty) then return C.T("%s already has a knife.", "%s ya tiene un cuchillo."):format(one) end
-            return C.T("%s cannot use this weapon.", "%s no puede usar esta arma."):format(one)
-        end
-        if C.thrown[q.ty] then return end           -- there can always be more of these
-        if single("gamemastering.InventoryManager"):call("hasWeapon", q.ty) == true then return C.T("%s already has one.", "%s ya tiene una."):format(one) end
-        for _, k in ipairs(b.list) do if k.arm and k.ty == q.ty then return C.T("There is one in the item box already.", "Ya hay una en el baúl.") end end
-        if #H.gun().list < 2 then return C.T("%s needs at least one weapon.", "%s se tiene que quedar con un arma."):format(G.two()) end
+    ------------------------------------------------ player 2's side of the box
+    -- The game tells weapons apart by their kind alone and never has two of the same, and one player 1 has no motions for would be left in their hands
+    -- as if they were empty. So those do not go to the list the game shows them.
+    local function aside(l, q)                      -- it goes to player 2's side
+        if not q.arm or C.thrown[q.ty] then return false end        -- there can always be more grenades
+        return not G.fits(C.p1:call("get_SurvivorType"), q.ty) or single("gamemastering.InventoryManager"):call("hasWeapon", q.ty) == true or l ~= nil and amount(l, q) > 0
     end
+    local function leave(q)
+        bag.shelf[#bag.shelf + 1] = { q.ty, floor(bag.mag[q.ty] or 0), bag.parts[q.ty] or 0 }
+        G.loses(q.ty, SHELF)
+        C.chime(ORDER, "DECIDE", PUT, q)
+        told(string.format("player 2 leaves %s on their side, %s", q.s, q.key))
+        K.read()
+        return true
+    end
+    local function fetch(q)
+        for i, v in ipairs(bag.shelf) do
+            if v == q.shelf then
+                table.remove(bag.shelf, i)
+                G.gets(v[1], v[2], v[3])
+                C.chime(ORDER, "DECIDE", GET, q)
+                told(string.format("player 2 takes %s back from their side, %s", q.s, q.key))
+                K.read()
+                return true
+            end
+        end
+        return no()
+    end
+    function G.shelved(ty) for _, v in ipairs(bag.shelf) do if v[1] == ty then return true end end return false end
+    G.SHELF = SHELF
+    function K.why(q)                               -- why that stays where it is; nothing if it can go
+        if bag.box.at then return q.why end
+        if q.arm and not C.thrown[q.ty] and G.last(q.ty) then return C.T("%s needs at least one weapon.", "%s se tiene que quedar con un arma."):format(G.two()) end
+    end
+    function K.where(q)                             -- what has to be known before storing it: that player 1 will not see it
+        local b = bag.box
+        if b.at or not q.arm then return end
+        if b.told ~= q.ty or C.n >= b.till then b.told, b.till, b.aside = q.ty, C.n + 30, aside(stock(b.e), q) end
+        return b.aside and C.T("Only %s will find it here.", "Acá solo la va a encontrar %s."):format(G.two()) or nil
+    end
+    function K.stays(q) told(string.format("%s %s stays: %s", bag.box.at and "in the box," or "with player 2,", q.key, tostring(K.why(q)))) end      -- for the log
     function K.many(q)                              -- how many at most, and how many to begin with; nothing if it is a single thing
         local out = bag.box.at ~= nil
         local n = out and q.real or q.n
@@ -193,19 +231,19 @@ function __box(C, H)
     function K.over(q, n)                           -- the order of the menu; true if it is done or on its way
         local b = bag.box
         if not b or K.why(q) then return no() end
-        if b.at then return take(b.e, q, n) elseif not q.arm then return put(b.e, q, n) end
+        if b.at and q.shelf then return fetch(q) elseif b.at then return take(b.e, q, n) elseif not q.arm then return put(b.e, q, n) end
         if G.wait or C.loading then return no() end
-        return G.free(q, n, function(q, n) return put(b.e, q, n) end)
+        return G.free(q, n, function(q, n) if aside(stock(b.e), q) then return leave(q) end return put(b.e, q, n) end)
     end
 
     ------------------------------------------------ the cursor
-    function K.move(down, grid)                     -- the D-pad: along the list, and past the edge of the slots to it and back. grid: what moves around the slots
-        local b, n = bag.box, #bag.box.list
+    function K.move(down, grid)                     -- the D-pad or the stick: along the list, and past the edge of the slots to it and back. grid: what moves around the slots
+        local b, n, held = bag.box, #bag.box.list, (bag.held or 0) > 0      -- held: it goes on by itself, and stops at the edges
         if b.at then
             if down & (UP | DOWN) ~= 0 then
                 local to = b.at + (down & UP ~= 0 and -1 or 1)
                 if to < 1 or to > n then
-                    if (bag.held or 0) > 0 then return end      -- at the ends it goes round only with a new press
+                    if held then return end         -- at the ends it goes round only with a new press
                     to = to < 1 and n or 1
                 end
                 if to ~= b.at then b.at = to C.chime(GRID, "CURSOR_UD") end
@@ -219,6 +257,7 @@ function __box(C, H)
         end
         local q, c = bag.grid[bag.cur], bag.cur % COLS
         local edge = c + (type(q) == "table" and q.wide and 1 or 0)
+        if held and (down & RIGHT ~= 0 and edge == COLS - 1 or down & LEFT ~= 0 and c == 0 or down & UP ~= 0 and bag.cur < COLS or down & DOWN ~= 0 and bag.cur + COLS >= bag.total) then return end
         if n > 0 and (down & RIGHT ~= 0 and edge == COLS - 1 or down & LEFT ~= 0 and c == 0) then
             b.at = max(1, min(b.was or 1, n))
             C.chime(GRID, "CURSOR_LR")
@@ -226,7 +265,7 @@ function __box(C, H)
     end
 
     ------------------------------------------------ which one, opening it and closing it
-    local met, lone, info = {}, {}, nil             -- the ones already seen, by their control; those without a body, and for how many searches
+    local met, away, info = {}, 0, nil              -- the ones already seen, by their control; and how many have no body
     local function lids(e)                          -- how its lid moves: a state of its body or a motion, by their names; and all of that for the log
         local fsm, m, names = H.comp(e.go, "via.motion.MotionFsm2"), H.comp(e.go, "via.motion.Motion"), {}
         for _, w in ipairs({ "Open", "Close" }) do
@@ -268,18 +307,14 @@ function __box(C, H)
     end
     local function find()
         local sc = H.native("get_CurrentScene")
-        local all, out, now, bare = sc and sc:call("findComponents(System.Type)", sdk.typeof(STORE)), {}, {}, {}
+        local all, out, now, bare = sc and sc:call("findComponents(System.Type)", sdk.typeof(STORE)), {}, {}, 0
         for _, c in ipairs(all and all:get_elements() or {}) do
             local own = c:call("get_Valid") == true and c:call("get_GameObject")
             local go = own and c:call("get_MyGimmickBodyObject")
             if go and go:call("get_Valid") ~= true then go = nil end
-            if own and not go and H.comp(own, "via.render.Mesh") then go = own end
+            if own and not go and (H.comp(own, "via.render.Mesh") or H.comp(own, ITSELF)) then go = own end
             local id = addr(c)
-            if own and not go then                  -- without a body there is nothing to open yet; if it never comes, where the control is
-                bare[id] = (lone[id] or 0) + 1
-                if bare[id] == 1 then told("a box without a body for now: " .. tostring(own:call("get_Name"))) end
-                if bare[id] > 3 then go = own end
-            end
+            if own and not go then bare = bare + 1 end      -- its place is not loaded: the control exists from the beginning, anywhere, and the body comes with the place
             if go then
                 local e = met[id] or { c = c:add_ref(), id = id }
                 if e.at ~= addr(go) then try("the item box", meet, e, go) end
@@ -287,8 +322,8 @@ function __box(C, H)
                 if e.x then out[#out + 1] = e end
             end
         end
-        if #out ~= #list then told("item boxes in the scene: " .. #out) end
-        list, met, lone = out, now, bare
+        if #out ~= #list or bare ~= away then told(string.format("item boxes in the scene: %d, and %d of places that are not loaded", #out, bare)) end
+        list, met, away = out, now, bare
     end
     local function lid(e, open)                     -- it moves and sounds as when player 1 uses it
         local w = open and "Open" or "Close"

@@ -29,7 +29,7 @@ enum { NMODULES = sizeof module / sizeof *module };
 #define DETACH 0
 #endif
 #define VERSION "0.1.0-alpha"
-#define BUILD   "47"
+#define BUILD   "48"
 #define WHO     "re3coop " BUILD                         /* which one is running goes in front of everything that is shown */
 #define WHOLE   "re3coop " VERSION ", build " BUILD
 static FILE *flog;

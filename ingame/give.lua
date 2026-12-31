@@ -33,11 +33,15 @@ function __give(C, H)
         bag.mag[ty] = max(0, min(bag.size[ty], rounds))
         bag.rearm()
     end
-    function G.loses(ty)                            -- and no longer; what was player 1's to begin with is simply back
+    function G.loses(ty, who)                       -- and no longer; what was player 1's to begin with is simply back. who: where it is, if not with player 1
         bag.gifts[ty] = nil
-        if not C.must(ty) then bag.gone[ty] = C.p1:call("get_SurvivorType") end
+        if who or not C.must(ty) then bag.gone[ty] = who or C.p1:call("get_SurvivorType") end
         bag.parts[ty], bag.mag[ty], bag.size[ty] = nil, nil, nil
         bag.rearm()
+    end
+    function G.last(ty)                             -- what they cannot part with: the only weapon left, without counting what runs out when it is thrown
+        for _, a in ipairs(H.gun().list or {}) do if a.w ~= ty and not C.thrown[a.w] then return false end end
+        return true
     end
     function G.spends(q, n)                         -- n of something that is not a weapon
         if q.heal then for i, h in ipairs(bag.heal) do if h.id == q.id then table.remove(bag.heal, i) break end end
@@ -143,7 +147,7 @@ function __give(C, H)
         end
         if C.thrown[q.ty] then return true end      -- they can always have more of these
         if manager():call("hasWeapon", q.ty) == true then return no(C.T("%s ALREADY HAS ONE", "%s YA TIENE UNA")) end
-        if #H.gun().list < 2 then return no(C.T("%s NEEDS AT LEAST ONE WEAPON", "%s SE TIENE QUE QUEDAR CON UN ARMA"), two()) end
+        if G.last(q.ty) then return no(C.T("%s NEEDS AT LEAST ONE WEAPON", "%s SE TIENE QUE QUEDAR CON UN ARMA"), two()) end
         if not place(q.ty, bag.parts[q.ty] or 0) then return no(C.T("%s HAS NO ROOM", "%s NO TIENE LUGAR")) end
         return true
     end
@@ -253,7 +257,9 @@ function __give(C, H)
         local who, back, stay = C.p1:call("get_SurvivorType"), {}, {}
         for ty, had in pairs(bag.gone) do
             local on = had == who and manager():call("hasWeapon", ty) == true
-            if had ~= who then stay[#stay + 1] = ty .. " (the other character)" elseif on or boxed(ty) then stay[#stay + 1] = ty .. (on and " (on them)" or " (item box)") else back[#back + 1] = ty end
+            if G.shelved and had == G.SHELF then    -- on their side of the item box (box.lua)
+                if G.shelved(ty) then stay[#stay + 1] = ty .. " (their side of the item box)" else back[#back + 1] = ty end
+            elseif had ~= who then stay[#stay + 1] = ty .. " (the other character)" elseif on or boxed(ty) then stay[#stay + 1] = ty .. (on and " (on them)" or " (item box)") else back[#back + 1] = ty end
         end
         table.sort(stay)
         if #stay > 0 then told("weapons of player 2 that player 1 has: " .. table.concat(stay, ", ")) end

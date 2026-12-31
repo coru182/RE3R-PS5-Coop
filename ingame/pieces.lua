@@ -55,7 +55,7 @@ local function find(o, path)                        -- by name, one level at a t
 end
 P.find = find
 local at
-function at(h, path)                          -- a part of a piece, looked up only once, from the one that contains it
+function at(h, path, spare)                   -- a part of a piece, looked up only once, from the one that contains it. spare: it may well not be there
     local e = h.parts[path]
     if e == nil then
         local up, last = path:match("^(.*)/([^/]+)$")
@@ -63,7 +63,7 @@ function at(h, path)                          -- a part of a piece, looked up on
         local o = (not up or from) and find(from and from.o or h.view, last or path)
         e = o and { o = o:add_ref() } or false
         h.parts[path] = e
-        if not e then say(h.k .. ": missing " .. path) end
+        if not e and not spare then say(h.k .. ": missing " .. path) end
     end
     return e or nil
 end
@@ -98,7 +98,7 @@ local function again(h, path, ...)                  -- the same, but starts it a
     return state(h, path, ...)
 end
 local function show(h, path, on)                    -- by the mark that animations do not touch
-    local e = at(h, path)
+    local e = at(h, path, not on)
     if e and e.on ~= on then e.on = on e.o:call("set_ForceInvisible", not on) end
 end
 local function write(h, path, s)

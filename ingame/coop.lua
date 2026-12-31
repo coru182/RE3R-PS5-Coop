@@ -43,7 +43,7 @@ local function player1()
     local pm = single("PlayerManager")
     local c = pm and pm:call("get_CurrentPlayerCondition")
     local h = c and c:call("get_HitPointController")
-    if h and h:call("get_DefaultHitPoint") > 0 and h:call("get_CurrentHitPoint") > 0 then return c end
+    if h and h:call("get_DefaultHitPoint") > 0 and h:call("get_CurrentHitPoint") > 0 and alive(c) then return c end
 end
 local PADS = sdk.find_type_definition("via.hid.GamePad")
 local function find_pad()
@@ -969,6 +969,7 @@ local function control()
     prev = b
     try("break_free", C.struggle, down)
     b, down = try("inventory", C.bag_keys, b, down) or b, C.keys_down or down
+    if C.bag and C.bag.box then b, down, lx, ly, rx, ry = 0, 0, 0, 0, 0, 0 end      -- at the item box they stay still, as player 1 does
     if b ~= 0 and b ~= C.b_seen then C.b_seen = b C.nb = (C.nb or 0) + 1 if C.nb < 40 then log.info("button of player 2: " .. b) end end
     local dt = min(0.05, max(0.005, os.clock() - (C.t or os.clock())))
     C.t = os.clock()
@@ -3039,18 +3040,22 @@ C.walk_setup = function()
 end
 C.walk_setup()
 ---------------------------------------------------------------- player 2 left far behind
--- The game loads areas with player 1 in mind: when they walk away it drops the place where player 2 is, who is left in the
--- void. Each character knows which map it is on (StayAreaController) and the game knows the step of each map: if player 2's
--- is no longer active, or there is no floor, they come back next to player 1. But a place is made of several maps, and the wall in front
--- of player 2 may be of another one than the floor they stand on: what they have around is watched too, and when any of it is
--- switched off they go with player 1.
+-- The game loads areas with player 1 in mind: when they walk away it drops the place where player 2 is, or part of what they see. What player
+-- 2's place needs is added to what the game keeps on, and while they are not too far apart nothing goes off. If something does all the same, they
+-- go with player 1. Each character knows which map it is on (StayAreaController) and the game knows the step of each map: if player 2's
+-- is no longer active, or there is no floor, they come back. But a place is made of several maps, and the wall in front
+-- of player 2 may be of another one than the floor they stand on: what they have around is watched too.
 C.stay_setup = function()
     local ACTIVE = 11                               -- EnvironmentStandbyController.Step
-    local WAIT, CALM, MOST = 3, 180, 60             -- checks in a row (one every 5 frames), frames between two returns, and metres
+    local WAIT, SLOW, CALM, MOST = 3, 12, 180, 60   -- checks in a row (one every 5 frames), the same for what may still come back, frames between two returns, and metres
     local REACH, CLOSE, KEEP = 15, 8, 90            -- metres that are watched around player 2, metres where one thing is enough, and frames that what was seen counts
     local OWN, SEEN = 1 | 8, 1 | 4 | 8              -- EnvironmentStandbyController.FolderActivateReason: SceneActivate and LinkDraw; and also 4, seen through an open door
-    local s = { was = {}, bad = 0, calm = 0, logs = 0, seen = {}, known = {}, count = 0, turn = 0, lists = 0 }
-    local function told(t) if s.logs < 60 then s.logs = s.logs + 1 log.info(t) end end
+    local s = { was = {}, bad = 0, calm = 0, logs = {}, seen = {}, known = {}, count = 0, turn = 0, lists = 0 }
+    local function told(t, what)                    -- each kind of line has its own allowance: the ones that repeat do not leave the rest without
+        what = what or "all"
+        s.logs[what] = (s.logs[what] or 0) + 1
+        if s.logs[what] <= 40 then log.info(t) end
+    end
     local function map(c)                           -- the last valid map and its step; step -1: the game no longer has it
         local a, m = c:call("get_StayArea"), single("EnvironmentStandbyManager")
         local id = a and a:call("get_LastAvailitySceneMapID") or 0
@@ -3064,6 +3069,106 @@ C.stay_setup = function()
         for i = max(1, id - 20), m and id + 20 or 0 do
             local ok, e = pcall(m.call, m, "getStandbyController", i)
             if ok and e then f(i, e, e:get_field("CurrentFolderActivateReason") or 0) end
+        end
+    end
+    -- What the game keeps on is what player 1's place needs: their map, the ones next to it and the ones seen from it. The ones a bit further are
+    -- ready, but not on. That list is made again when player 1 changes map, and what is no longer in it goes off, even if player 2 is looking at it.
+    -- Player 2's place gets the same (as in EnvironmentStandbyManager.listup_body), right after the game has made the list and before anything goes
+    -- off. It only adds: whatever player 1 needs stays as it is, and is loaded first.
+    local ON, READY, ANY = 3, 2, 6                  -- EnvironmentStandbyController.Target: Active and Standby; and Map.Area: all of them
+    local LATER, SPARE, LOADED = 4, 5, 8            -- AreaLoadReason: NextAdditional and Standby; and the step from which a map is in memory
+    local also = { was = {}, t = 0, short = 0 }
+    local function contexts() local m = single("EnvironmentStandbyManager") return m and m:get_field("EnvironmentStandbyControllerList") end
+    local function target(e, k) local v = e:get_field(k) return v and v:get_field("Target") or 0 end
+    local function place(c)                         -- where someone is: the map, the area inside it, and which part of the story it is of
+        local a, m = c:call("get_StayArea"), single("EnvironmentStandbyManager")
+        local id = a and a:call("get_LastAvailitySceneMapID") or 0
+        local e = m and id > 0 and m:call("getStandbyController", id)
+        if e then return id, a:call("get_LastAvailitySceneMapArea") or 0, e:get_field("MyLocation") end
+    end
+    local function apart()                          -- metres between both
+        local a, b = C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
+        return sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (a.z - b.z) ^ 2)
+    end
+    local function theirs()                         -- player 2's map and area in one number, if their place can be kept on: close enough, and in the same part of the story
+        if not C.p1 or not C.p2 or not C.tr2 or apart() > MOST then return end
+        local _, _, here = place(C.p1)
+        local id, area, there = place(C.p2)
+        if id and here == there then return id * 8 + area, there end
+    end
+    local function links(g, loc)                    -- maps that go with others without being next to them, such as what is seen far away: { of this one, in this area, that one }
+        local all = g:get_field("AdditionalStandbyTableList")
+        local key = tostring(loc) .. " " .. (all and all:call("get_Count") or 0)
+        if also.links and also.links.key == key then return also.links end
+        local l = { key = key }
+        each(all, function(t)
+            if t:get_field("Location") ~= loc then return end
+            each(t:get_field("List"), function(c)
+                if c:get_field("Enable") ~= true then return end
+                local a, b = c:get_field("MyselfMap"), c:get_field("TargetMap")
+                l[#l + 1] = { a, c:get_field("MyselfArea"), b }
+                if c:get_field("BothWays") == true then l[#l + 1] = { b, c:get_field("TargetArea"), a } end
+            end)
+        end)
+        also.links = l
+        return l
+    end
+    local function needs(id, area, loc)             -- what a place needs: each map, on or ready
+        local g = single("MansionManager")
+        local l, need, seen, line = links(g, loc), { [id] = ON }, { [id * 8 + area] = true }, { { id, area } }
+        local function with(q, how) for _, k in ipairs(l) do if k[1] == q[1] and (q[2] == ANY or k[2] == q[2]) then need[k[3]] = max(need[k[3]] or 0, how) end end end
+        with(line[1], ON)
+        for hop = 1, min(2, max(1, g:call("getRecommandStandbyHopcount", id) or 1)) do
+            local after = {}
+            for _, q in ipairs(line) do
+                local e = g:call("getNeighboringAreaInfo", q[1], q[2])
+                each(e and e:get_field("NeighboringList"), function(k)
+                    local to, at = k:get_field("MapID"), k:get_field("Area")
+                    if seen[to * 8 + at] then return end
+                    seen[to * 8 + at] = true
+                    after[#after + 1] = { to, at }
+                    need[to] = max(need[to] or 0, hop == 1 and ON or READY)
+                    if hop == 1 then with({ to, at }, READY) end
+                end)
+            end
+            line = after
+        end
+        return need
+    end
+    local function add()                            -- the game has just made its list
+        local key, loc = theirs()
+        also.key, also.need = key, nil
+        if not key then also.was = {} return end
+        local all, new, scene = contexts(), {}, C.p1:call("get_IsEvent") == true
+        also.need = needs(key // 8, key % 8, loc)
+        for i, how in pairs(also.need) do
+            local e = all:get_element(i)
+            local c = e and e:get_field("RefController")
+            if c and c:call("get_Valid") == true and max(target(e, "CurrentStatus"), target(e, "ExternalStatus")) < how then
+                if scene and (c:call("get_CurrentStep") or 0) < LOADED then also.key = nil      -- a scene has its own things to load: nothing new until it ends
+                else
+                    e:call("setExternalRequest", how, how == ON and LATER or SPARE)
+                    if how == ON then new[#new + 1] = i end
+                end
+            end
+        end
+        for i in pairs(also.was) do if also.need[i] ~= ON then also.was[i] = nil end end
+        table.sort(new)
+        if #new > 0 then told(string.format("kept on for player 2, on map %d: %s", key // 8, table.concat(new, ", ")), "kept") end
+    end
+    sdk.hook(sdk.find_type_definition(N .. "EnvironmentStandbyManager"):get_method("updateLoadMapInfo"), nil, function(ret) try("maps of player 2", add) return ret end)
+    local function again(key)                       -- player 2 has changed place, or left: the list has to be made once more
+        if key == also.key or C.n < also.t then return end
+        also.t = C.n + 30
+        single("EnvironmentStandbyManager"):call("requestToRecheckArea")
+    end
+    local function short()                          -- a map of their place that was on, and that the game does not keep on in spite of all this
+        local all = also.need and contexts()
+        for i, how in pairs(all and also.need or {}) do
+            local e = how == ON and all:get_element(i)
+            local c = e and e:get_field("RefController")
+            if c and c:call("get_CurrentStep") == ACTIVE then also.was[i] = true
+            elseif also.was[i] and (not c or target(e, "CurrentStatus") < ON) then return i end
         end
     end
     -- The map something is of, with the folder that the game switches on and off, or else the folder it is in. The walls and floors of a map are
@@ -3086,7 +3191,7 @@ C.stay_setup = function()
             end)
             e = e or { f = f }
             s.known[k], s.count = { own = f:add_ref(), f = e.f:add_ref(), c = e.c and e.c:add_ref(), name = tostring(e.f:call("get_Name")) .. (e.i and " (map " .. e.i .. ")" or ", of no map") }, s.count + 1
-            told("around player 2: " .. s.known[k].name)
+            told("around player 2: " .. s.known[k].name, "around")
         end
         return f and s.known[k]
     end
@@ -3151,13 +3256,14 @@ C.stay_setup = function()
     function C.bring()
         if not C.real then C.loose() end
         C.p2:call("setPosition", (C.beside()))
-        s.bad, s.calm, s.seen = 0, C.n + CALM, {}
+        s.bad, s.calm, s.seen, also.short = 0, C.n + CALM, {}, 0
     end
     function C.stay()                               -- every 5 frames
-        if not C.p1 or not C.p2 or not C.tr2 or C.menu then return end
+        if not C.p1 or C.menu then return end
+        if not C.p2 or not C.tr2 then return again() end
         if C.p1:call("get_IsEvent") == true then s.bad, s.seen = 0, {} return end       -- a scene changes the maps as it likes
-        local one, p = C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
-        local far = sqrt((one.x - p.x) ^ 2 + (one.y - p.y) ^ 2 + (one.z - p.z) ^ 2)
+        again((theirs()))
+        local one, p, far = C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position"), C.tr2:call("get_Position"), apart()
         local id1 = map(C.p1)
         local id, at = map(C.p2)
         if at == ACTIVE then s.was[id] = true end
@@ -3167,23 +3273,27 @@ C.stay_setup = function()
         end
         if id1 ~= s.id1 then s.id1, s.list = id1, C.n + 120 end
         if s.list and C.n >= s.list and s.lists < 25 then       -- for the log: what the game keeps on for each place of player 1
-            local on = {}
+            local on, n, all = {}, { 0, 0, 0 }, contexts()
             s.list, s.lists = nil, s.lists + 1
             near(id1, function(i, _, m) if m ~= 0 then on[#on + 1] = i .. (m & 1 ~= 0 and "" or m & 8 ~= 0 and " (only drawn)" or " (through a door)") end end)
-            log.info(string.format("with player 1 on map %d the maps switched on are %s; player 2 on map %d, at %.1f m", id1, table.concat(on, ", "), id, far))
+            for _, e in ipairs(all and all:get_elements() or {}) do local k = target(e, "CurrentStatus") if n[k] then n[k] = n[k] + 1 end end
+            log.info(string.format("with player 1 on map %d the maps switched on are %s; player 2 on map %d, at %.1f m; in all, %d on and %d ready", id1, table.concat(on, ", "), id, far, n[ON], n[READY]))
         end
         local what, r = lost(p)
         look(p, id > 0 and id or id1)
+        local off1 = short()
+        also.short = off1 and also.short + 1 or 0
         if C.n < s.calm then s.bad = 0 return end
         local why
         if far > MOST then why = "too far away"
         elseif id ~= id1 and at ~= ACTIVE and s.was[id] then why = "its area was unloaded"
         elseif what and (far > 4 or id ~= id1) then why = string.format("%s, %.1f m from it, was switched off", what, r)
+        elseif also.short >= SLOW and (far > 4 or id ~= id1) then why = string.format("map %d, which is part of its place, was switched off", off1)
         elseif far > 4 and not floor_at(p) and floor_at(one) then why = "no floor" end
         s.bad = why and s.bad + 1 or 0
         -- not in the hands of a zombie, nor while either of them goes through a passage: right after
         if s.bad < WAIT or C.p2:call("get_IsJack") == true or C.p1:call("get_IsJackFromGimmick") == true or C.pass and (C.pass.now or C.pass.move) then return end
-        told(string.format("back to player 1: %s, at %.1f m, map %d step %s, player 1 on map %d", why, far, id, tostring(at), id1))
+        told(string.format("back to player 1: %s, at %.1f m, map %d step %s, player 1 on map %d", why, far, id, tostring(at), id1), "back")
         C.bring()
         C.note = { s = C.T("BACK WITH %s", "VUELVE CON %s"):format(C.name1 or C.T("PLAYER 1", "EL JUGADOR 1")), t = C.n + 120 }
     end
@@ -4348,7 +4458,7 @@ C.bag_setup = function()
     local MAGS, USUAL = 2, { [0] = 15, [1] = 4, [2] = 30, [3] = 6, [9] = 1, [10] = 3, [11] = 3, [7] = 1 }      -- spare magazines at the start, and what each class holds if the game does not say
     local FIRST = 2                                                     -- grenades of each kind at the start
     local X, REACH, SEE = 32 | 131072, 1.5, 4                           -- button, and metres at which it picks up and marks
-    local bag = { mag = {}, left = {}, size = {}, kinds = {}, first = {}, heal = {}, pads = {}, gone = {}, gifts = {}, parts = {}, endless = {}, told = 0 }     -- gone: weapons given to player 1, and to which character; gifts: the ones only player 1 could give
+    local bag = { mag = {}, left = {}, size = {}, kinds = {}, first = {}, heal = {}, pads = {}, gone = {}, gifts = {}, parts = {}, shelf = {}, endless = {}, told = 0 }     -- gone: weapons given to player 1, and to which character; gifts: the ones only player 1 could give
     local w = { list = {}, at = -1000, calm = 0 }
     local rel
     -- It sounds like player 1's inventory, in the same cases: the menus of the game it takes the sounds from, and what is done with
@@ -4708,6 +4818,8 @@ C.bag_setup = function()
         for ty, bits in pairs(bag.parts) do o.parts[#o.parts + 1] = { ty, bits } end
         for ty in pairs(bag.gifts) do o.gifts[#o.gifts + 1] = ty end
         table.sort(o.gifts)
+        o.shelf = {}
+        for i, v in ipairs(bag.shelf) do o.shelf[i] = { v[1], v[2], v[3] } end
         for _, l in ipairs({ o.gone, o.parts }) do table.sort(l, function(x, y) return x[1] < y[1] end) end
         return o
     end
@@ -4724,11 +4836,12 @@ C.bag_setup = function()
         for _, v in ipairs(o.gone or {}) do bag.gone[v[1]] = floor(v[2]) end
         for _, v in ipairs(o.parts or {}) do bag.parts[v[1]] = floor(v[2]) end
         for _, ty in ipairs(o.gifts or {}) do bag.gifts[floor(ty)] = true end
+        for i, v in ipairs(o.shelf or {}) do bag.shelf[i] = { floor(v[1]), floor(v[2]), floor(v[3]) } end
         bag.kept = json.dump_string(pack())
         told(string.format("player 2's things kept from before: %d weapons, %d kinds of ammunition, %d healing items", #o.mag, #o.left, #o.heal))
     end
     local function empty()
-        bag.left, bag.mag, bag.size, bag.first, bag.heal, bag.pads, bag.gone, bag.gifts, bag.parts = {}, {}, {}, {}, {}, {}, {}, {}, {}
+        bag.left, bag.mag, bag.size, bag.first, bag.heal, bag.pads, bag.gone, bag.gifts, bag.parts, bag.shelf = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
         bag.where, bag.paired, bag.saved, bag.real = {}, nil, nil, nil
     end
     local ok, why = pcall(unpack_file)
@@ -4746,7 +4859,8 @@ C.bag_setup = function()
     end
     ------------------------------------------------ inventory
     -- It works like the game's: slots, a menu per item, combining by choosing the other one, and the four shortcuts on the
-    -- D-pad. The game goes on while it is open: player 2 can walk, and aiming closes it.
+    -- D-pad. The game goes on while it is open: player 2 can walk, and aiming closes it. With the item box open they stay still, as player 1
+    -- does, and the left stick moves the cursor too.
     local L1, CIRCLE, L3 = 256, 128, 4096
     local PADS = B.UP | B.DOWN | B.LEFT | B.RIGHT
     local KEYS = B.TRIANGLE | B.SQUARE | PADS | X | L3
@@ -5096,7 +5210,7 @@ C.bag_setup = function()
                 if relocate(bag.from, bag.cur) then bag.mode = nil C.chime(GRID, "DECIDE", PLAIN, a, q) else C.chime(GRID, "ERROR") end
             elseif down & PADS ~= 0 then move(down) end
         elseif bag.box and down & PADS ~= 0 then C.box.move(down, move)
-        elseif bag.box and yes and q and C.box.why(q) then C.chime(GRID, "ERROR")
+        elseif bag.box and yes and q and C.box.why(q) then C.box.stays(q) C.chime(GRID, "ERROR")
         elseif down & PADS ~= 0 then move(down)
         elseif yes and q then bag.mode, bag.menu = "menu", { list = commands(q), at = 1 } C.chime(GRID, "DECIDE", PLAIN, q)
         elseif no or down & B.TRIANGLE ~= 0 then C.bag_close()
@@ -5104,6 +5218,7 @@ C.bag_setup = function()
     end
     function C.bag_open()                           -- with Triangle, or next to the item box (box.lua)
         bag.open, bag.fade, bag.mode, bag.flash = true, 0, nil, nil
+        bag.push, bag.walked = nil, true            -- the stick they came walking with does not move the cursor until it is let go of
         C.chime(ALL, "OPEN")
         layout()
         bag.cur = gun.ty and seek("a" .. gun.ty) or bag.cur
@@ -5123,6 +5238,19 @@ C.bag_setup = function()
             end
         end
     end
+    local function lever()                          -- the left stick as if it were the D-pad: one direction at a time, and it holds on to the one it has
+        local v, was = C.pad and C.pad:call("get_AxisL"), bag.push
+        local x, y = v and v.x or 0, v and v.y or 0
+        local wide, tall = abs(x), abs(y)
+        if max(wide, tall) < 0.4 then bag.walked = nil end
+        if bag.walked then return 0 end
+        if was then
+            local along, across = was == B.LEFT and -x or was == B.RIGHT and x or was == B.UP and y or -y, was & (B.LEFT | B.RIGHT) ~= 0 and tall or wide
+            if along >= 0.4 and across < along * 1.5 then return was end
+        end
+        if max(wide, tall) < 0.6 then return 0 end
+        return wide > tall and (x < 0 and B.LEFT or B.RIGHT) or y > 0 and B.UP or B.DOWN
+    end
     function C.bag_keys(b, down)                    -- every frame; what is used here does not reach the rest
         C.keys_down = nil
         local jack = C.p2:call("get_IsJack") == true
@@ -5135,8 +5263,13 @@ C.bag_setup = function()
             return b & mask
         end
         layout()
-        -- held while choosing how many, or going along the list of the item box: it goes on by itself
-        local side = b & (bag.mode == "menu" and B.LEFT | B.RIGHT or bag.box and bag.box.at and B.UP | B.DOWN or 0)
+        if bag.box then
+            local push = b & PADS == 0 and lever() or 0
+            if push ~= 0 and push ~= bag.push then down = down | push end
+            b, bag.push = b | push, push ~= 0 and push or nil
+        end
+        -- held while choosing how many, or with the item box open, along its list or around the slots: it goes on by itself
+        local side = b & (bag.mode == "menu" and B.LEFT | B.RIGHT or bag.box and (bag.box.at and B.UP | B.DOWN or PADS) or 0)
         bag.held = side ~= 0 and side == bag.side and (bag.held or 0) + 1 or 0
         bag.side = side
         press(bag.held > 20 and bag.held % (bag.mode == "menu" and 3 or 5) == 0 and down | side or down)
@@ -5339,7 +5472,7 @@ C.bag_setup = function()
             for i, s in ipairs(wrap(short, 21, 420)) do if i <= 5 then hud.words(s, 1460, 784 + i * 27, 0xD0D0D0, a, 21) end end
         end
         local help = C.note and C.note.s or bag.mode == "menu" and bag.menu.list[bag.menu.at][3]
-            or b and q and (C.box.why(q) or b.at and say("take_help", C.T("Choose what to take out.", "Elegí qué sacar.")) or say("store_help", C.T("Choose what to store.", "Elegí qué guardar."))) or mixing and say("mixing", C.T("Choose what to combine it with.", "Elegí con qué combinarlo."))
+            or b and q and (C.box.why(q) or C.box.where(q) or b.at and say("take_help", C.T("Choose what to take out.", "Elegí qué sacar.")) or say("store_help", C.T("Choose what to store.", "Elegí qué guardar."))) or mixing and say("mixing", C.T("Choose what to combine it with.", "Elegí con qué combinarlo."))
             or moving and say("moving", C.T("Choose where to move it.", "Elegí a dónde moverlo.")) or set and say("padding", C.T("Choose an arrow and confirm.", "Elegí una flecha y confirmá.")) or nil
         local keys
         if bag.mode then keys = buttons("ok", "back") elseif q and b then keys = buttons("ok", "close") elseif q then keys = buttons("move", "ok", "close") else keys = buttons("close") end
@@ -5544,7 +5677,7 @@ end
 re.on_pre_application_entry("UpdateBehavior", function()
     C.n = C.n + 1
     local R = C.R
-    if C.n % 15 == 0 then
+    if C.n % 15 == 0 or C.p1 and not alive(C.p1) then       -- or as soon as the game no longer has them, on going back to its main menu
         local c = try("player 1", player1)
         ready = c and ready + 1 or 0
         C.p1 = c and c:add_ref() or nil
