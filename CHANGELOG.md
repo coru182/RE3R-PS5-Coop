@@ -4,7 +4,7 @@ Numbers are the builds of `re3coop.elf`, written in the first line of the log.
 
 ## 45: 0.1.0-alpha
 
-Not yet confirmed on console. Builds 44 and 45 change nothing in how weapons, enemies or the inventory work.
+Not yet confirmed on console. Builds 44 and 45 change nothing in how weapons, enemies or the inventory work, unless it is asked for in the menu.
 
 - The co-op menu has two more pages. *Help* has player 2's buttons. *Report* marks the moment in which something looks wrong, and says where the report is, where to send it, how the last run ended and which version this is.
 - *Mark this moment* writes in the report where both characters are and what they are doing, their weapons, both cameras and the enemies nearby, and again once a second for five seconds.
@@ -13,6 +13,10 @@ Not yet confirmed on console. Builds 44 and 45 change nothing in how weapons, en
 - It is no longer tied to one executable. With any other version of RE3 for PS5, from another region or with another update, it looks in the installed file for everything it needs. If it is all there, it says that the version is new to it and tries it when the payload is sent again. If something is missing, the report says what, and which version it is.
 - *Weapons on joining*: with *Only their own*, Carlos arrives with his rifle, his pistol, his knife and grenades, and player 1 hands over the rest.
 - *Start over with their things* puts player 2's ammo, healing items, shortcuts and weapons back as they were the first time.
+- *Enemies with two players*: as always, tougher (one and a half times) or twice as tough. It only counts while player 2 is playing, and only for how much it takes to bring them down; they stagger and lose limbs as before.
+- *Getting up alone*: when player 2 is down and nobody comes, they get up with little health after 30 seconds, after 60, or never. It was always 40, and nothing said so. Their half counts it now.
+- **Options** on the second controller stops the game and goes on with it, as on the first one.
+- *Aim assist* for player 2: as player 1 has it in the game's options, off, half way or full. It is the game's own, the one that slows the stick down over an enemy.
 - With *Join automatically* on, if the last run ended right after player 2 joined, the next one waits for the buttons.
 - If player 2 pushes the stick one way and another for five seconds and their character stays where it is, their half says how to get out of it, and the report keeps what the character was doing. It was seen after some scenes.
 

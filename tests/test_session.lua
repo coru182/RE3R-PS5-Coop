@@ -41,8 +41,10 @@ end
 local singles, killed = {}, {}
 local C, H, S, W
 local names = {}                                        -- of the sounds of the game, by their number
+local hooks = {}                                        -- what the mod does after a function of the game, by its name
 sdk = {
-    find_type_definition = function(n) return { get_method = function(_, k) return { call = function(_, _, g) killed[#killed + 1] = g g.alive = false if g.owner then g.owner.alive = false end end } end, name = n,
+    hook = function(m, before, after) assert(before == nil) hooks[m.name] = after end, to_float = function(x) return x.float end, float_to_ptr = function(x) return { float = x } end,
+    find_type_definition = function(n) return { get_method = function(_, k) return { name = k, call = function(_, _, g) killed[#killed + 1] = g g.alive = false if g.owner then g.owner.alive = false end end } end, name = n,
         get_field = function(_, k) if W and W.mute then error("no such thing") end return not k:find("ROTATE") and { get_data = function() local id = #names + 1 names[id] = n .. "." .. k return id end } or nil end } end,
     call_native_func = function() return language end,
     get_managed_singleton = function(n) return singles[(n:gsub("^offline%.", ""))] end,
@@ -76,7 +78,7 @@ end
 local function world(o)                                 -- o: file (options), items (player2.json), past (last_run.json), npc, jill, tongue, pad
     o = o or {}
     lines, missing, files, killed, screen, language = {}, {}, { ["coop_settings.json"] = o.file, ["player2.json"] = o.items, ["last_run.json"] = o.past }, {}, {}, o.tongue or 1
-    W = { at = { x = 0, y = 0, z = 0 }, busy = false, coming = false, prefabs = {}, outs = {}, removed = {}, let = {}, kept = 0, rays = 0, brought = 0, forgot = 0, chosen = 0 }
+    W = { at = { x = 0, y = 0, z = 0 }, busy = false, coming = false, prefabs = {}, outs = {}, removed = {}, let = {}, asks = {}, kept = 0, rays = 0, brought = 0, forgot = 0, chosen = 0 }
     local layer = make("via.motion.TreeLayer", { get_Frame = function() if not W.paused then W.beat = (W.beat or 0) + 1 end return W.beat or 0 end })
     W.motion = make("via.motion.Motion", { getLayer = function(_, i) return i == 0 and layer or nil end })
     W.tr2 = make("via.Transform", { get_Position = function() return W.at end })
@@ -90,11 +92,12 @@ local function world(o)                                 -- o: file (options), it
     singles["gamemastering.NpcManager"] = make("NpcManager", { get_ActivePartnerCondition = function() return W.npc end, set_IsRequestSaveIgnoreNpc = function(_, v) W.ignore = v end })
     singles["SurvivorAssignManager"] = make("SurvivorAssignManager", { sceneOut = function(_, ty, why, mode) W.outs[#W.outs + 1] = { ty, why, mode } W.out_at = C.n end })
     W.mask = make("ButtonMaskBit", {}, { Bits = 0 })
-    singles["InputSystem"] = make("InputSystem", {}, { Inhibit = W.mask })
+    W.force = make("ButtonMaskBit", {}, { Bits = 0 })
+    singles["InputSystem"] = make("InputSystem", {}, { Inhibit = W.mask, Force = W.force })
     W.rung, W.about = {}, {}                            -- the sounds of the game's menus that were asked for, and about what
     local about = make("EsWwisePropertyIngameBehavior")
     for _, k in ipairs({ "ItemId", "CombinedItemId", "WeaponId", "NewDecideType" }) do about.m["set_" .. k] = function(_, v) W.about[k] = v end end
-    singles["gui.GUIMaster"] = make("GUIMaster", { getWwisePropertyIngameBehavior = about,
+    singles["gui.GUIMaster"] = make("GUIMaster", { getWwisePropertyIngameBehavior = about, get_IsOpenPause = function() return W.halted == true end,
         get_WwiseTargetOperationTrigger = {}, wwiseTriggerTarget = function(_, id) W.rung[#W.rung + 1] = names[id]:gsub("^offline%.gui%.[%w_]+%.GUI_", "") end })
     C = { n = 1000, p1 = nil, pad = o.pad ~= false and pad(o.pad) or nil, pad1 = pad() }
     C.keep = function() W.kept = W.kept + 1 end
@@ -117,6 +120,7 @@ local function frames(n, playing)                       -- n frames; the game ma
         C.p1 = playing ~= false and W.p1 or nil
         if W.out_at and W.npc and C.n - W.out_at > (W.slow or 3) then W.npc.alive = false W.npc = nil W.out_at = nil end
         S.step(playing ~= false)
+        if W.force.f.Bits ~= 0 then W.asks[#W.asks + 1] = { at = C.n, bits = W.force.f.Bits } end
         if playing ~= false and C.joined and not C.leaving and not C.sweeping and not C.p2 and not W.empty then
             if W.npc then C.claim(W.npc, false) C.p2, C.tr2, C.view = W.npc, W.tr2, true
             else
@@ -405,12 +409,12 @@ check("without that part of the mod it cannot be asked for", C.board.open == 2 a
 press(C.pad, CIRCLE)
 check("the report says which options there are when it starts and when they change", (function()
     world({ file = { camera = 120 } })
-    local first = said("[session] build " .. S.BUILD .. ", options: aim 100, auto false, camera 120, damage 2, endless 0, invert false, start 0, triggers true, vibration true")
+    local first = said("[session] build " .. S.BUILD .. ", options: aim 100, alone 30, assist -1, auto false, camera 120, damage 2, endless 0, enemies 100, invert false, start 0, triggers true, vibration true")
     frames(100) both() frames(400) lines = {}
     pages(menu(2), 1) press(C.pad, CIRCLE)
     local quiet = not said("options:")
     pages(menu(2), 1) press(C.pad, RIGHT) press(C.pad, CIRCLE)
-    return first and quiet and said("[session] options: aim 100, auto false, camera 120, damage 2, endless 1")
+    return first and quiet and said("[session] options: aim 100, alone 30, assist -1, auto false, camera 120, damage 2, endless 1")
 end)())
 clean("the pages to read and to report")
 
@@ -438,6 +442,91 @@ press(C.pad, CIRCLE) frames(130) both() frames(60)
 check("the next time, only their own", C.bare == true)
 clean("which weapons, and starting over")
 
+---------------------------------------------------------------- tougher enemies, getting up alone and the help for aiming
+world() frames(100)
+local function takes(x) return hooks.getRankEnemyDamageRate({ float = x }).float end
+S.set.enemies = 200
+check("alone, a hit takes from an enemy what the game says", takes(0.8) == 0.8)
+both() frames(400)
+check("with two players and twice as tough, half", takes(0.8) == 0.4 and said("enemies take 200 %: what a hit takes goes from 0.80 to 0.40"))
+S.set.enemies = 150
+check("tougher, two thirds", math.abs(takes(1.2) - 0.8) < 1e-9)
+S.set.enemies = 100
+check("normal, what the game says", takes(1.2) == 1.2)
+menu(2) for _ = 1, 3 do press(C.pad, DOWN) end
+check("it is chosen in the first page", shows("Enemies with two players") ~= nil and shows("Getting up alone") ~= nil and shows("Normal") ~= nil and shows("30 s") ~= nil)
+press(C.pad, RIGHT)
+check("with its name", S.set.enemies == 150 and shows("Tougher") ~= nil and files["coop_settings.json"].enemies == 150)
+press(C.pad, RIGHT)
+check("and up to twice", S.set.enemies == 200 and shows("Twice as tough") ~= nil)
+press(C.pad, DOWN) press(C.pad, RIGHT)
+check("how long they wait to get up", S.set.alone == 60 and shows("60 s") ~= nil)
+press(C.pad, RIGHT)
+check("or never", S.set.alone == 0 and shows("Never") ~= nil and files["coop_settings.json"].alone == 0)
+pages(C.pad, 2) press(C.pad, DOWN) press(C.pad, DOWN)
+check("the help for aiming, as player 1 has it", shows("Aim assist") ~= nil and shows("Like player 1") ~= nil and S.set.assist == -1)
+press(C.pad, RIGHT)
+check("or their own", S.set.assist == 0 and files["coop_settings.json"].assist == 0)
+press(C.pad, RIGHT) press(C.pad, RIGHT)
+check("up to the most", S.set.assist == 100 and shows("Full") ~= nil)
+press(C.pad, UP) press(C.pad, UP) press(C.pad, UP) press(C.pad, CROSS)
+check("all of them go back to the usual", S.set.assist == -1 and S.set.enemies == 100 and S.set.alone == 30)
+press(C.pad, CIRCLE)
+clean("tougher enemies")
+world({ file = { enemies = 5, alone = 9999, assist = -40 } })
+check("nothing makes them weaker, and the rest keeps within its limits", S.set.enemies == 100 and S.set.alone == 600 and S.set.assist == -1)
+
+---------------------------------------------------------------- either controller stops the game
+world() frames(100)
+local PAUSE = 1 << 20
+C.pad.b = OPTIONS frames(20) C.pad.b = 0 frames(5)
+check("before joining, the second controller does not stop the game", #W.asks == 0)
+both() frames(400)
+check("nor does joining", #W.asks == 0)
+C.pad.b = OPTIONS frames(3) C.pad.b = 0 frames(1)
+check("a tap of Options stops it", #W.asks == 1 and W.asks[1].bits == PAUSE)
+frames(10)
+check("for the game it is pressed for only one frame", #W.asks == 1 and W.force.f.Bits == 0 and said("player 2 presses the pause, to stop the game"))
+W.halted, C.menu = true, true frames(30)
+check("(stopped)", #W.asks == 1)
+C.pad.b = OPTIONS frames(3) C.pad.b = 0 frames(10)
+check("and another one goes on", #W.asks == 2 and said("player 2 presses the pause, to go on"))
+W.halted, C.menu = false, false frames(30)
+C.pad.b = OPTIONS frames(5)
+check("held, it waits for a moment", #W.asks == 2)
+frames(200)
+check("and it counts once, however long it is held", #W.asks == 3)
+C.pad.b = 0 frames(10)
+check("letting go does nothing else", #W.asks == 3)
+C.menu = true C.pad.b = OPTIONS frames(20) C.pad.b = 0 frames(5) C.menu = false
+check("not from the inventory or the map of player 1", #W.asks == 3)
+W.busy = true C.pad.b = OPTIONS frames(20) C.pad.b = 0 frames(5) W.busy = false
+check("nor in a scene", #W.asks == 3)
+C.pad.b = CROSS frames(5) C.pad.b = CROSS | OPTIONS frames(20) C.pad.b = OPTIONS frames(20) C.pad.b = 0 frames(5)
+check("nor with another button", #W.asks == 3)
+menu(2) C.pad.b = OPTIONS frames(20) C.pad.b = 0 frames(5)
+check("nor in the menu of the mod", #W.asks == 3 and C.board.open == 2)
+press(C.pad, CIRCLE)
+W.force.f.Bits = 0x200                                  -- the story is pressing something by itself
+C.pad.b = OPTIONS frames(3) C.pad.b = 0 frames(1)
+check("what the story presses by itself stays", W.force.f.Bits == PAUSE | 0x200)
+frames(5)
+check("also afterwards", W.force.f.Bits == 0x200)
+W.force.f.Bits, W.asks = 0, {}
+C.pad.b = OPTIONS frames(3) C.pad.b = TOUCH | OPTIONS frames(10) C.pad.b = OPTIONS frames(20) C.pad.b = 0 frames(200)
+check("Options and right after the touchpad is leaving, without stopping the game", #W.asks == 0 and C.session.stage == "out", C.session.stage)
+both() frames(400)
+C.pad.b = TOUCH frames(30) C.pad.b = TOUCH | OPTIONS frames(10) C.pad.b = OPTIONS frames(20) C.pad.b = 0 frames(200)
+check("and so is the touchpad first", #W.asks == 0 and C.session.stage == "out", C.session.stage)
+both() frames(400)
+C.pad.b = OPTIONS frames(3) C.pad.b = 0 frames(1) frames(1, false)
+check("going to the title in that very frame does not leave it pressed", #W.asks == 1 and W.force.f.Bits == 0)
+frames(100)
+W.force = nil singles["InputSystem"].f.Force = nil W.force = make("ButtonMaskBit", {}, { Bits = 0 })
+C.pad.b = OPTIONS frames(3) C.pad.b = 0 frames(5)
+check("without the game's list nothing happens", #W.asks == 1)
+clean("either controller stops the game")
+
 ---------------------------------------------------------------- the menu sounds like the options of the game
 world() frames(100) both() frames(400)
 check("without the menu there is no sound", rang())
@@ -454,7 +543,7 @@ C.pad.b = L3R3 frames(70) C.pad.b = 0 frames(5) W.rung = {}
 W.busy = true frames(3) W.busy = false
 check("also when a scene closes it", not C.board.open and rang("OPTION_MAIN_CLOSE"))
 both() frames(200)
-C.pad.b = L3R3 frames(70) C.pad.b = 0 frames(5) press(C.pad, UP) W.rung = {} press(C.pad, CROSS)
+C.pad.b = L3R3 frames(70) C.pad.b = 0 frames(5) press(C.pad, DOWN) press(C.pad, DOWN) W.rung = {} press(C.pad, CROSS)
 check("what cannot be done now has the sound of an error", rang("OPTION_SUB_ERROR"))
 press(C.pad, CIRCLE) W.rung = {}
 S.chime("INVENTORY_ITEMGRID", "DECIDE")

@@ -48,8 +48,8 @@ A runtime that loads into the running game, embeds Lua 5.4 and offers a scriptin
 - **Their own inventory**, made of the game's own interface and sounds: combine, equip and set D-pad shortcuts while player 1 keeps playing
 - **Share what you find:** *Give to Carlos* and *Give to Jill*, in both inventories, for ammo, healing items, weapons and grenades
 - **Enemies go after both players**, wherever each one is, and can grab either of them
-- **Down, not out:** when player 2 runs out of health, player 1 can help them up
-- **Co-op menu in the game:** infinite ammo, damage, starting weapons, camera speed, vibration, and player 2's buttons at a glance
+- **Down, not out:** when player 2 runs out of health, player 1 can help them up, or they get up alone after a while
+- **Co-op menu in the game:** infinite ammo, damage, tougher enemies, starting weapons, camera speed, aim assist, vibration, and player 2's buttons at a glance
 - **DualSense for player 2:** light bar with their health, adaptive triggers and vibration
 - **English and Spanish**, following the language of the game
 - **Made to be reported:** mark the moment in which something looks wrong, and the report tells what was going on
@@ -83,6 +83,7 @@ Seen on a PS5 Pro, mostly in the opening of the game. The [changelog](CHANGELOG.
 | Light bar, adaptive triggers, vibration | Works. That each controller only shakes with its own player has not been confirmed |
 | Players far apart | Works. When the game unloads the area where player 2 was left, they come back to player 1 |
 | The turns that player 2's camera makes by itself: R3, quick turn, grabs, after a perfect dodge | New, not confirmed |
+| Tougher enemies, getting up alone after the time chosen, pausing with the second controller, aim assist for player 2 | New, not confirmed |
 | Enemies noticing player 2 far from player 1 | Not confirmed since it was redone |
 | Cutscenes, bosses, later areas, long sessions | Hardly tried |
 | Jill as player 2, in the chapters where player 1 is Carlos | Not tried yet |
@@ -146,6 +147,7 @@ Player 1 plays with the game's normal controls. Player 2's are also in the co-op
 | Open a door | Player&nbsp;2 | Walk into it |
 | Cross a half-open shutter or a narrow gap | Player&nbsp;2 | **Cross** next to it |
 | Help player 2 up | Player&nbsp;1 | Stand next to them for a few seconds |
+| Pause | Either | **Options**. The same button goes on with the game |
 
 Games never receive the Create button, which is why joining uses the touchpad.
 
@@ -163,11 +165,14 @@ Everything is in the co-op menu, and is kept in `/data/re3core/data/coop_setting
 
 | In the menu | Key | Values |
 |---|---|---|
+| Enemies with two players | `enemies` | `100` normal, `150` tougher, `200` twice as tough: how much it takes to bring them down while player 2 is playing |
+| Getting up alone | `alone` | Seconds until player 2 gets up without help: `30`, `60`, or `0` for never |
 | Infinite ammo | `endless` | `0` off, `1` player 2, `2` both players |
 | Damage taken | `damage` | `2` normal, `1` half, `0` none |
 | Weapons on joining | `start` | `0` all, `1` only their own: a rifle, a pistol, knife and grenades for Carlos |
 | Join automatically | `auto` | `true`, `false` |
 | Camera speed, Aiming speed | `camera`, `aim` | `40` to `250`, in percent of the speeds chosen in the game's own options |
+| Aim assist | `assist` | How much the stick slows down over an enemy: `-1` like player 1, `0` off, `50` half, `100` full |
 | Invert vertical axis | `invert` | `true`, `false` |
 | Vibration, Trigger effect | `vibration`, `triggers` | `true`, `false` |
 

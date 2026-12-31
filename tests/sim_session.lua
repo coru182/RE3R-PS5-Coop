@@ -18,6 +18,7 @@ local function press(i, b, n) hold[i] = b wait(n or 4) hold[i] = 0 wait(4) end
 local TOUCH, OPTIONS, STICKS, CROSS, CIRCLE, UP, DOWN, RIGHT, R1, TRIANGLE = 0x4000, 0x8000, 4096 | 8192, 32, 128, 1, 2, 8, 1024, 16
 -- The sounds of the menus: the numbers the game has for them, read from its type database and handed to its own player.
 local rung, single, gui = {}, sdk.get_managed_singleton, nil
+local force, asked = nil, 0                             -- the game's list of buttons that count as pressed
 function sdk.get_managed_singleton(n)
     if n ~= "offline.gui.GUIMaster" then return single(n) end
     gui = gui or single(n) or sdk.create_instance(n):add_ref()
@@ -33,12 +34,26 @@ local plan = coroutine.wrap(function()
     local S, s = __session, C.session
     local mask = sdk.create_instance("offline.InputSystem.ButtonMaskBit"):add_ref()
     sdk.get_managed_singleton("offline.InputSystem"):set_field("Inhibit", mask)
+    force = sdk.create_instance("offline.InputSystem.ButtonMaskBit"):add_ref()
+    sdk.get_managed_singleton("offline.InputSystem"):set_field("Force", force)
+    local rank = sdk.find_type_definition("offline.GameRankSystem")
+    local system, damage = sdk.create_instance("offline.GameRankSystem"):add_ref(), rank:get_method("getRankEnemyDamageRate")
+    local function takes(x) local v = damage:call(system) if math.abs(v - x) > 0.001 then say("a hit takes " .. tostring(v)) end return math.abs(v - x) <= 0.001 end
     wait(120)
     check("alone until asked", s.stage == "out" and not C.joined and not C.p2 and not C.view)
     press(2, TOUCH | OPTIONS)
     till("comes in", function() return C.p2 ~= nil and C.view end)
     check("made by the mod", C.made ~= nil and not C.story)
     wait(200)
+    check("what a hit takes from an enemy", takes(0.8))
+    S.set.enemies = 200
+    check("half with two players, when it is asked for", takes(0.4))
+    wait(5)
+    S.set.enemies = 100
+    check("and as always", takes(0.8))
+    asked = 0
+    press(2, OPTIONS)
+    check("the second controller asks for the pause, for one frame", asked == 1 and force:get_field("Bits") == 0)
     hold[2] = STICKS
     till("its menu opens", function() return C.board.open == 2 end)
     hold[2] = 0 wait(30)
@@ -97,7 +112,9 @@ function __session.start(c, h)
             local ok, e = pcall(plan)
             if not ok then say("FAIL " .. tostring(e)) end
         end
-        return step(ready)
+        local ret = step(ready)
+        if force and force:get_field("Bits") == 1 << 20 then asked = asked + 1 end
+        return ret
     end
     return r
 end

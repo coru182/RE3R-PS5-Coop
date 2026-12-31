@@ -122,7 +122,8 @@ static uint64_t f_same(void *c, uint64_t t) { (void)c; return t; }
 static uint64_t f_tname(void *c, uint64_t t) { (void)c; (void)t; static const char n[] = "via.GameObject"; uint64_t o = str_new(sizeof n - 1); for (size_t i = 0; i < sizeof n - 1; i++) ((uint16_t *)(uintptr_t)(o + 0x14))[i] = (uint16_t)n[i]; return o; }
 static uint64_t f_nada(void) { return 0; }
 static uint32_t new_type;
-static uint64_t comps[N_TYPES], ord_obj; static int want_pet;
+static uint64_t comps[N_TYPES], ord_obj, rate_at; static int want_pet;
+static float rate_min = 1e9f, rate_max = -1;             /* what the game gets from the one that answers with a decimal number */
 /* getComponent: a different object for each type asked for; vec: always (0.3, 0.9) */
 static uint64_t f_comp(void *c, uint64_t go, uint64_t t) { (void)c; (void)go; uint64_t i; memcpy(&i, (void *)(uintptr_t)(t + 0xF0), 8); if (i >= N_TYPES) return 0; if (!comps[i]) { comps[i] = obj((uint32_t)i, 0x1000); w64(comps[i] + 0x10, the_go); } return comps[i]; }
 static uint64_t f_vec(float *o, void *c, uint64_t t) { (void)c; (void)t; o[0] = .3f; o[1] = .9f; return A(o); }
@@ -162,7 +163,7 @@ static void redirect(uint8_t *mt) {
     }
     const struct { uint32_t m; void *f; } to[] = {{M_CHAR, f_char}, {M_PAD, f_pad}, {M_SUB, f_sub}, {M_STR, f_same}, {M_TNAME, f_tname}};
     for (size_t j = 0; j < 5; j++) if (to[j].m) memcpy(mt + to[j].m * 16ull + 8, &to[j].f, 8);
-    /* FIXED: "method:oTYPE" always the same object, "vN" a number, "nTYPE" a new object each time (local) */
+    /* FIXED: "method:oTYPE" always the same object, "vN" a number, "fN" the decimal number with those bits, "nTYPE" a new object each time (local) */
     uint8_t *code = mmap(NULL, 65536, 7, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     for (char *f = getenv("FIXED"); f && *f; f = strchr(f, ',') ? strchr(f, ',') + 1 : NULL) {
         unsigned m, v; char k;
@@ -176,6 +177,11 @@ static void redirect(uint8_t *mt) {
         else if (k == 'c') at = A(f_comp);
         else if (k == 'w') at = A(f_vec);
         else if (k == 'p') at = A(f_prio);
+        else if (k == 'f') {                                     /* a function of its own among the game's, so that it can be hooked */
+            static const uint8_t c[] = {0x55, 0x48,0x89,0xE5, 0x90, 0xB8,0,0,0,0, 0x66,0x0F,0x6E,0xC0, 0x5D, 0xC3};
+            memcpy(&rate_at, mt + m * 16ull + 8, 8); at = rate_at;
+            memcpy((void *)(uintptr_t)at, c, sizeof c); memcpy((void *)(uintptr_t)(at + 6), &v, 4);
+        }
         else { code[0] = 0x48; code[1] = 0xB8; memcpy(code + 2, &x, 8); code[10] = 0xC3; code += 16; }
         memcpy(mt + m * 16ull + 8, &at, 8);
     }
@@ -223,6 +229,7 @@ static void *loop(void *x) {
         if (cond_slot && i == 1500 && strcmp(mode, "noplayer")) w64(cond_slot, cond);
         if (hp && i == 3000 && !strcmp(mode, "hit")) ((void (*)(void *, uint64_t, int))(void *)(g + 0x1dd7950))(ctx, A(hp) - 0x54, 350);
         if (ord_obj && i > 2000) { ((void (*)(void *, uint64_t))(void *)(g + 0xbcd3c0))(ctx, ord_obj); memcpy(&want_pet, (void *)(uintptr_t)(ord_obj + 0x54), 4); }
+        if (rate_at) { float v = ((float (*)(void *, uint64_t))(uintptr_t)rate_at)(ctx, 0); if (v < rate_min) rate_min = v; if (v > rate_max) rate_max = v; }
         for (int k = 0; entries && k < 6; k++) { uint8_t *e = entries + (40 + k * 7) * 0xD0; void (*m)(void *); memcpy(&m, e + 8, 8); m(e); }
         calls++;
         usleep(4000);
@@ -290,5 +297,5 @@ bool plat_exe_find(const char *t, const void *w, size_t n, void *out, size_t m, 
 bool plat_exe_read(const char *t, uint64_t at, void *b, size_t n) { (void)t; FILE *f = fopen(getenv("EBOOT"), "rb"); bool ok = f && !fseek(f, (long)at, SEEK_SET) && fread(b, 1, n, f) == n; if (f) fclose(f); return ok; }
 bool plat_version(const char *t, char *out, size_t n) { (void)t; snprintf(out, n, "01.002.003"); return true; }
 uint32_t plat_firmware(void) { return 0x14230000; }
-void plat_notify(const char *m) { printf("[notice] %s (order %d)\n", m, want_pet); if (g) { printf("game calls %lu, foreign hits %lu, with damage %lu, stages %lu, taken %ld, released %ld, resources %ld\n", calls, blows, bad, moments, taken, given, res_made); printf("hijos %ld, rechazados %ld, prioridades %ld, invalidas %ld\n", kids, refused, prios, badprio); if (bad) _exit(99); } }
+void plat_notify(const char *m) { printf("[notice] %s (order %d)\n", m, want_pet); if (g) { if (rate_at) printf("decimal answers from %.2f to %.2f\n", rate_min, rate_max); printf("game calls %lu, foreign hits %lu, with damage %lu, stages %lu, taken %ld, released %ld, resources %ld\n", calls, blows, bad, moments, taken, given, res_made); printf("hijos %ld, rechazados %ld, prioridades %ld, invalidas %ld\n", kids, refused, prios, badprio); if (bad) _exit(99); } }
 const char *plat_dir(void) { return getenv("OUT"); }

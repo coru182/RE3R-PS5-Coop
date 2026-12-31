@@ -23,8 +23,10 @@ function S.text(en, es) return es and S.lang() == "es" and es or en end
 
 ---------------------------------------------------------------- options
 local FILE = "coop_settings.json"
-local USUAL = { camera = 100, aim = 100, invert = false, vibration = true, triggers = true, endless = 0, damage = 2, start = 0, auto = false }
-local LIMITS = { camera = { 40, 250 }, aim = { 40, 250 }, endless = { 0, 2 }, damage = { 0, 2 }, start = { 0, 1 } }
+-- assist: how much the stick slows down over an enemy, as the option of the game, and -1 as player 1 has it; enemies: how much they take to
+-- fall with two players, in %; alone: seconds until player 2 gets up without help, and 0 is never.
+local USUAL = { camera = 100, aim = 100, assist = -1, invert = false, vibration = true, triggers = true, endless = 0, damage = 2, start = 0, auto = false, enemies = 100, alone = 30 }
+local LIMITS = { camera = { 40, 250 }, aim = { 40, 250 }, assist = { -1, 100 }, endless = { 0, 2 }, damage = { 0, 2 }, start = { 0, 1 }, enemies = { 100, 300 }, alone = { 0, 600 } }
 local set, kept = {}, nil
 S.set, S.USUAL = set, USUAL
 function S.save()                               -- the program outside the game writes the file, without stopping it
@@ -356,7 +358,11 @@ function S.start(C, H)
                     enabled = function() return C.joined or C.pad ~= nil, { en = "There is no second controller.", es = "No hay un segundo control." } end, action = function() C.toggle(true) end, close = true },
                 { label = { en = "Bring player 2 to player 1", es = "Traer al jugador 2 con el 1" },
                     help = { en = "The same as pressing L3 and R3 for a moment on the second controller.", es = "Lo mismo que apretar L3 y R3 un momento en el segundo control." },
-                    enabled = function() return here(), ALONE end, action = fetch, close = true } },
+                    enabled = function() return here(), ALONE end, action = fetch, close = true },
+                option("enemies", { en = "Enemies with two players", es = "Enemigos con dos jugadores" }, { en = "How much it takes to bring them down while player 2 is playing.", es = "Cuánto aguantan mientras juega el jugador 2." },
+                    { values = { { 100, { en = "Normal", es = "Normales" } }, { 150, { en = "Tougher", es = "Más resistentes" } }, { 200, { en = "Twice as tough", es = "El doble de resistentes" } } } }),
+                option("alone", { en = "Getting up alone", es = "Levantarse solo" }, { en = "How long player 2 waits to get up, with little health, if player 1 does not come.", es = "Cuánto espera el jugador 2 para levantarse, con poca vida, si el jugador 1 no viene." },
+                    { values = { { 30, "30 s" }, { 60, "60 s" }, { 0, { en = "Never", es = "Nunca" } } } }) },
             { title = { en = "PLAYER 2", es = "JUGADOR 2" },
                 option("endless", { en = "Infinite ammo", es = "Balas infinitas" },
                     { en = "The reserve never runs out. With Both, the ammo player 1 carries is refilled too, and that stays in the saved game.",
@@ -380,6 +386,8 @@ function S.start(C, H)
                 { head = { en = "PLAYER 2'S CAMERA", es = "CÁMARA DEL JUGADOR 2" } },
                 option("camera", { en = "Camera speed", es = "Velocidad de cámara" }, { en = "How fast player 2's camera turns.", es = "Qué tan rápido gira la cámara del jugador 2." }, PERCENT),
                 option("aim", { en = "Aiming speed", es = "Velocidad al apuntar" }, { en = "How fast it turns while player 2 aims.", es = "Qué tan rápido gira mientras el jugador 2 apunta." }, PERCENT),
+                option("assist", { en = "Aim assist", es = "Ayuda para apuntar" }, { en = "The right stick slows down while an enemy is under player 2's reticle.", es = "El stick derecho se frena mientras hay un enemigo bajo la mira del jugador 2." },
+                    { values = { { -1, { en = "Like player 1", es = "Igual al jugador 1" } }, { 0, { en = "Off", es = "No" } }, { 50, { en = "Half", es = "A medias" } }, { 100, { en = "Full", es = "Completa" } } } }),
                 option("invert", { en = "Invert vertical axis", es = "Invertir eje vertical" }, { en = "Pushing the right stick up looks down.", es = "Con el stick derecho hacia arriba, la cámara mira hacia abajo." }, { values = "switch" }),
                 { head = { en = "SECOND CONTROLLER", es = "SEGUNDO CONTROL" } },
                 option("vibration", { en = "Vibration", es = "Vibración" }, { en = "When player 2 shoots or gets hurt.", es = "Cuando el jugador 2 dispara o lo lastiman." }, { values = "switch" }),
@@ -409,7 +417,8 @@ function S.start(C, H)
                     { en = "The same as player 1. Jill steps aside; Carlos charges and, timed right, punches.", es = "Igual que el jugador 1. Jill se corre; Carlos embiste y, a tiempo, pega un puñetazo." }),
                 info({ en = "Break free", es = "Soltarse" }, { en = "Tap Cross", es = "Cruz varias veces" }, { en = "When an enemy grabs player 2.", es = "Cuando un enemigo agarra al jugador 2." }),
                 info({ en = "Help player 2 up", es = "Levantar al jugador 2" }, { en = "Stand next to them", es = "Quedarse al lado" },
-                    { en = "When player 2 runs out of health, player 1 stays close to them for a few seconds.", es = "Cuando el jugador 2 se queda sin vida, el jugador 1 se queda cerca unos segundos." }) },
+                    { en = "When player 2 runs out of health, player 1 stays close to them for a few seconds.", es = "Cuando el jugador 2 se queda sin vida, el jugador 1 se queda cerca unos segundos." }),
+                info({ en = "Pause", es = "Pausa" }, "Options", { en = "Either controller stops the game, and the same button goes on with it.", es = "Cualquiera de los dos controles frena el juego, y con el mismo botón sigue." }) },
             { title = { en = "REPORT", es = "INFORME" },
                 { label = { en = "Mark this moment", es = "Marcar este momento" }, close = true,
                     help = { en = "Something looks wrong? The report will say what was going on right now.", es = "¿Viste algo mal? El informe va a decir qué estaba pasando justo ahora." },
@@ -432,6 +441,48 @@ function S.start(C, H)
         },
     })
     C.board = board
+
+    ------------------------------------------------ how much enemies take
+    -- The game multiplies what each hit takes from an enemy by a number that depends on the difficulty. With two players it can be smaller: they
+    -- stagger and lose their head as always, but it takes more to bring them down.
+    try("enemies", function()
+        sdk.hook(sdk.find_type_definition(N .. "GameRankSystem"):get_method("getRankEnemyDamageRate"), nil, function(ret)
+            if set.enemies <= 100 or not C.p2 then return ret end
+            local was = sdk.to_float(ret)
+            local rate = was * 100 / set.enemies
+            if not s.tough then s.tough = true told(string.format("enemies take %d %%: what a hit takes goes from %.2f to %.2f", set.enemies, was, rate)) end
+            return sdk.float_to_ptr(rate)
+        end)
+    end)
+
+    ------------------------------------------------ either controller stops the game
+    -- Options alone on the second controller. With the touchpad it means leaving, so it waits for a moment without anything else, or for it to
+    -- be let go. The game has a list of buttons that count as pressed, next to the one of the blocked ones: the one of the pause goes there for
+    -- one frame, and the game does the rest, as when player 1 presses it.
+    local PAUSE, WAITS = 1 << 20, 6                 -- InputDefine.Kind, and frames
+    local function force(on)
+        local is = single("InputSystem")
+        local list = is and obj(is:get_field("Force"))
+        if not list then return false end
+        local now = list:get_field("Bits") or 0
+        list:set_field("Bits", on and now | PAUSE or now & ~PAUSE)
+        return true
+    end
+    local function stop_game(b)                     -- b: the buttons of the second controller
+        local go = false
+        if b & OPTIONS == 0 then go = (s.alone or 0) > 0 s.alone = 0
+        elseif b ~= OPTIONS or s.alone == nil then s.alone = -1
+        elseif s.alone >= 0 then
+            s.alone = s.alone + 1
+            if s.alone >= WAITS then go, s.alone = true, -1 end
+        end
+        if not go or not here() or C.leaving or board.open or H.busy() then return end      -- in a scene it would ask whether to skip it
+        local gui = single("gui.GUIMaster")
+        local paused = gui and gui:call("get_IsOpenPause") == true
+        if C.menu and not paused then return end        -- the inventory and the map are player 1's
+        s.forced = force(true)
+        told(not s.forced and "the pause cannot be asked for" or "player 2 presses the pause, " .. (paused and "to go on" or "to stop the game"))
+    end
 
     ------------------------------------------------ player 2 cannot move
     -- After some scenes their character stays where it is, whatever is pressed. When someone pushes the stick one way and another for five
@@ -474,6 +525,7 @@ function S.start(C, H)
     end
     function S.step(ready)                          -- before the buttons do anything else; ready: player 1 is in the game
         s.ready = ready
+        if s.forced then s.forced = nil try("pause", force, false) end      -- first of all, whatever happens next: it is only for one frame
         local pads = { ready and C.pad1 and pressed(C.pad1) or false, ready and C.pad and pressed(C.pad) or false }
         if board.open and (not ready or C.menu or H.busy()) then board.shut() end
         board.step(pads)
@@ -508,6 +560,7 @@ function S.start(C, H)
             say("Player 2: hold the touchpad and press Options to join", "Jugador 2: mantené el panel táctil y apretá Options para entrar", 6)
         end
         s.both = both
+        try("pause", stop_game, b)
         if set.auto and s.stage == "out" and not s.tried and C.pad and C.n - s.seen > 60 and not H.busy() then
             s.tried = true
             if S.past and S.past.soon == true and not s.waited then     -- so that nobody is left with a game that goes down every time it loads

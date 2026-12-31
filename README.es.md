@@ -47,8 +47,8 @@ Un programa que se carga en el juego ya abierto, trae Lua 5.4 y ofrece una API p
 - **Su propio inventario**, hecho con la interfaz y los sonidos del juego: combina, equipa y asigna accesos rápidos mientras el jugador 1 sigue jugando
 - **Compartir lo que encuentran:** *Dar a Carlos* y *Dar a Jill*, en los dos inventarios, para balas, curas, armas y granadas
 - **Los enemigos van contra los dos**, esté donde esté cada uno, y pueden agarrar a cualquiera
-- **Caído, no muerto:** si el jugador 2 se queda sin vida, el jugador 1 lo puede levantar
-- **Menú de co-op dentro del juego:** balas infinitas, daño, armas al entrar, velocidad de cámara, vibración y los botones del jugador 2 a mano
+- **Caído, no muerto:** si el jugador 2 se queda sin vida, el jugador 1 lo puede levantar, o se levanta solo después de un rato
+- **Menú de co-op dentro del juego:** balas infinitas, daño, enemigos más resistentes, armas al entrar, velocidad de cámara, ayuda para apuntar, vibración y los botones del jugador 2 a mano
 - **DualSense para el jugador 2:** la luz del control con su vida, gatillos adaptativos y vibración
 - **En español y en inglés**, según el idioma del juego
 - **Hecho para reportar:** marcás el momento en que algo se ve mal y el informe cuenta qué estaba pasando
@@ -82,6 +82,7 @@ Visto en una PS5 Pro, sobre todo en el comienzo del juego. El [historial de camb
 | Luz del control, gatillos adaptativos, vibración | Anda. No está confirmado que cada control vibre solo con lo de su jugador |
 | Jugadores lejos uno del otro | Anda. Cuando el juego descarga la zona donde quedó el jugador 2, vuelve al lado del jugador 1 |
 | Los giros que la cámara del jugador 2 hace sola: R3, media vuelta, agarres, después de esquivar justo a tiempo | Nuevo, sin confirmar |
+| Enemigos más resistentes, levantarse solo en el tiempo elegido, pausa con el segundo control, ayuda para apuntar del jugador 2 | Nuevo, sin confirmar |
 | Enemigos que notan al jugador 2 lejos del jugador 1 | Sin confirmar desde que se rehízo |
 | Escenas, jefes, zonas siguientes, sesiones largas | Casi sin probar |
 | Jill como jugador 2, en los capítulos donde el jugador 1 es Carlos | Sin probar |
@@ -145,6 +146,7 @@ El jugador 1 usa los controles de siempre. Los del jugador 2 están también en 
 | Abrir una puerta | Jugador&nbsp;2 | Caminar contra ella |
 | Pasar por una persiana a medio abrir o un hueco angosto | Jugador&nbsp;2 | **X** al lado |
 | Levantar al jugador 2 | Jugador&nbsp;1 | Quedarse al lado unos segundos |
+| Pausa | Cualquiera | **Options**. Con el mismo botón sigue el juego |
 
 Los juegos nunca reciben el botón Create, por eso para entrar se usa el panel táctil.
 
@@ -162,11 +164,14 @@ Todo está en el menú de co-op y queda en `/data/re3core/data/coop_settings.jso
 
 | En el menú | Clave | Valores |
 |---|---|---|
+| Enemigos con dos jugadores | `enemies` | `100` normales, `150` más resistentes, `200` el doble: cuánto aguantan mientras juega el jugador 2 |
+| Levantarse solo | `alone` | Segundos hasta que el jugador 2 se levanta sin ayuda: `30`, `60`, o `0` para nunca |
 | Balas infinitas | `endless` | `0` no, `1` jugador 2, `2` los dos |
 | Daño que recibe | `damage` | `2` normal, `1` la mitad, `0` nada |
 | Armas al entrar | `start` | `0` todas, `1` solo las suyas: un rifle, una pistola, cuchillo y granadas para Carlos |
 | Entrar automáticamente | `auto` | `true`, `false` |
 | Velocidad de cámara, Velocidad al apuntar | `camera`, `aim` | `40` a `250`, en porcentaje de las velocidades elegidas en las opciones del juego |
+| Ayuda para apuntar | `assist` | Cuánto se frena el stick sobre un enemigo: `-1` igual al jugador 1, `0` no, `50` a medias, `100` completa |
 | Invertir eje vertical | `invert` | `true`, `false` |
 | Vibración, Efecto de los gatillos | `vibration`, `triggers` | `true`, `false` |
 

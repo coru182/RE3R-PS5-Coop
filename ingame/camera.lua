@@ -273,14 +273,15 @@ function __camera(C, H)
     function M.ready() return wheel() ~= nil end
     -- While aiming, the game slows the stick down when something to aim at is under the reticle, as much as the level chosen in its options
     -- (PlayerCameraController.updateAimAssistRate): twice as much for a moment when it gets there, and little by little to what it says.
+    -- Player 2 can have a level of their own, from the menu of the mod.
     local function brake(w, dt)
         if C.n >= (w.level_at or 0) then
             w.level_at = C.n + 60
-            local o = single("OptionManager")
-            local rate = o and o:call("get_CameraAimAssistRate")
-            w.slow = sane(rate, 0, 1) and rate or 1
-            local a, level = o and obj(o:call("get_AimAssist")), min(100, option(35, 0))
+            local o, own = single("OptionManager"), __session and __session.set and __session.set.assist or -1
+            local a, level = o and obj(o:call("get_AimAssist")), own >= 0 and own or min(100, option(35, 0))
             local function at(name, usual) local c = a and obj(a:get_field(name)) local v = c and c:call("evaluate(System.Single)", level) return sane(v, 0, 5) and v or usual end
+            local rate = own == 0 and 1 or own > 0 and at("RateCurve", 1) or own < 0 and o and o:call("get_CameraAimAssistRate")
+            w.slow = sane(rate, 0, 1) and rate or 1
             w.ease = { at("DampingRateCurve", 0.8), at("DampingTimeCurve", 0.2) }
             local s = string.format("aiming at something slows the stick down to %.2f (level %s), %.2f in %.2f s", w.slow, tostring(level), w.ease[1], w.ease[2])
             if s ~= w.level_s then w.level_s = s told(s) end

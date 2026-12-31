@@ -64,7 +64,7 @@ local function placed()                             -- camera.CameraPositionPara
     return o
 end
 local options = { [8] = 60, [9] = 60, [35] = 50, [47] = 5, [42] = 3, [15] = 0, [43] = 0 }
-local assist = { rate = 0.6, data = thing("AimAssistOptionUserData", {}, { DampingRateCurve = line(0.4, 0.41), DampingTimeCurve = line(0.1, 0.102) }) }      -- at level 50, 0.9 in 0.2 s
+local assist = { rate = 0.6, data = thing("AimAssistOptionUserData", {}, { DampingRateCurve = line(0.4, 0.41), DampingTimeCurve = line(0.1, 0.102), RateCurve = line(1, 0.992) }) }      -- at level 50, 0.9 in 0.2 s, and 0.6
 local TURN = { InputCurve = thing("via.AnimationCurve", { ["evaluate(System.Single)"] = function(_, x) return x < 0.2 and 0 or (x - 0.2) / 0.8 end }), InputPitchLimitCurve = line(0, 1), NormalSpeedCurve = line(1, 1), HoldSpeedCurve = line(0.5, 0.5), TwirlSpeed = 150 }
 local twirl = thing("TwirlerCameraSettings", {}, TURN, { [0x38] = -50, [0x3C] = 100, [0x40] = 0.9, [0x44] = 0.1 })
 local first = thing("offline.camera.PlayerCameraController", {}, { TwirlerCameraSettings = twirl, _AvoidRate = thing("DampingFloat", {}, {}, { [0x18] = 0.5, [0x1C] = 0.9 }) })
@@ -149,6 +149,17 @@ check(near(a, -75 * 0.6 * 0.6, 0.5) and near(b, 150 * 0.6 * 0.8, 0.5), "and stay
 a = hold(1, 0) check(near(a, -75, 0.5), "up to the usual") assist.rate = 1 C.n, C.R.far.aim = C.n + 60, true a = hold(1, 0, true, 1) check(near(a, -75, 0.5), "with the help turned off in the game there is none") assist.rate = 0.6 C.n = C.n + 60
 C.R.far.aim = false hold(1, 0) C.R.far.aim = true hold(1, 0, true, 1) be(0) a = hold(1, 0, false, 1) check(near(a, -150, 0.5), "and when they stop aiming, the usual at once") C.R.far = nil
 check(said("aiming at something slows the stick down to 0.60 (level 50), 0.90 in 0.20 s") ~= nil, "how much it is is written in the log")
+do      -- player 2 with a level of their own, from the menu of the mod
+    local function own(v) __session = { set = { assist = v } } C.n = C.n + 60 C.R.far.aim = false hold(1, 0) C.R.far.aim = true return (hold(1, 0)) end
+    C.R.far = { aim = false } be(3) options[35], assist.rate = 0, 1
+    check(near(own(-1), -75, 0.5), "with player 1's help turned off, none for player 2 either")
+    check(near(own(50), -75 * 0.6, 0.5), "with their own half way, it slows down all the same") check(near(own(100), -75 * 0.2, 0.5), "and all of it, more")
+    options[35], assist.rate = 50, 0.6
+    check(near(own(0), -75, 0.5), "turned off for them, it does not slow down though player 1 has it") check(near(own(-1), -75 * 0.6, 0.5), "and as player 1 has it, the same as theirs")
+    check(said("aiming at something slows the stick down to 0.20 (level 100)") ~= nil, "the log says which level it is")
+    local data = assist.data assist.data = nil check(near(own(100), -75, 0.5), "without the game's numbers there is no help") assist.data = data
+    __session = nil C.n = C.n + 60 C.R.far.aim = false hold(1, 0) be(0) C.R.far = nil
+end
 hold(0, 0) a = hold(1, 0, false, 1) check(a > -150 * (1 - left(0.9, 0.1, 1 / 60)) - 1 and a < -40, "it does not start all at once")
 check(near(M.pitch(0, 0.1, 1 / 60), 0.1) and near(M.pitch(0.85, 0.1, 1 / 60), 50 * pi / 180) and near(M.pitch(-0.85, -0.1, 1 / 60), -50 * pi / 180), "up and down, as far as the game lets")
 carlos.kind = 3 for _ = 1, 3 do step() end

@@ -25,7 +25,8 @@ L=[f"{ci}:n{t('via.gui.Text')}",o('via.SceneManager::get_CurrentScene()','via.Sc
 L5='System.Collections.Generic.List`1<offline.SurvivorPrefabInfo>'
 N='offline.survivor.npc.'
 CD='via.hid.GamePad.WrappedArrayContainer_ConnectingDevices'
-L+=[o('offline.SurvivorManager::get_PrefabInfoList()',L5),v(L5+'::get_Count()',1),o(L5+'::get_Item(System.Int32)','offline.SurvivorPrefabInfo'),
+L+=[f"{M['offline.GameRankSystem::getRankEnemyDamageRate()']}:f1061997773",        # 0.8, as the game keeps it
+ o('offline.SurvivorManager::get_PrefabInfoList()',L5),v(L5+'::get_Count()',1),o(L5+'::get_Item(System.Int32)','offline.SurvivorPrefabInfo'),
  v('offline.SurvivorPrefabInfo::get_RoleType()',2),v('offline.PrefabInfo::get_Status()',3),o('offline.SurvivorPrefabInfo::get_GameObject()','via.GameObject'),
  o('offline.SurvivorManager::getInstantiateFolder(offline.SurvivorDefine.RoleType)','via.Folder'),
  v('offline.SurvivorPrefabInfo::get_SurvivorType()',13),o(N+'NpcCondition::get_NpcController()',N+'NpcController'),o(N+'NpcCondition::get_NpcActionOrderer()',N+'NpcActionOrderer'),

@@ -591,12 +591,17 @@ do  -- player 2's life: hits lower it, they go down, they are helped up
     C.p2.grab = true W.run(200) C.p2.grab = nil W.run(2) check(life.now == 850, "a long grab without a word takes life away too")
     C.p2.grab = true W.run(50) W.hit(100) W.run(100) C.p2.grab = nil W.run(2) check(life.now == 750, "and with a word only what the hit takes")
     W.hit(5000) W.run(2) check(C.down and C.p2.hp > 1, "goes down without the game taking them for dead")
-    W.words = "" paint("JILL", "CARLOS") check(W.words:find("CARLOS FUERA DE COMBATE", 1, true) and W.words:find("JILL tiene que venir", 1, true), "both halves say they are down")
+    W.words = "" paint("JILL", "CARLOS") check(W.words:find("CARLOS FUERA DE COMBATE", 1, true) and W.words:find("JILL te puede levantar, o esperá 30 s", 1, true), "both halves say they are down, and for how long")
     check(W.hit(50) == "salteado", "no hits while down")
     C.p1.x = 9 W.run(100) check(C.down ~= nil, "does not get up at once")
     W.run(160) check(not C.down and life.now == 600 and C.p2.hp == 1200, "player 1 next to them helps them up with half the life")
-    W.run(130) C.p1.x = -40 W.hit(5000) W.run(2000) check(C.down ~= nil, "from far away they stay down")
-    W.run(500) check(not C.down and life.now == 360, "and after a while they get up alone")
+    W.run(130) C.p1.x = -40 W.hit(5000) W.run(1700) W.words = "" paint("JILL", "CARLOS") check(C.down ~= nil and W.words:find("o esperá 2 s", 1, true), "from far away they stay down, and it counts what is left")
+    W.run(200) check(not C.down and life.now == 360, "and after half a minute they get up alone")
+    __session = { set = { alone = 60 } }        -- what is chosen in the menu
+    W.run(130) W.hit(5000) W.run(3500) check(C.down ~= nil, "with a minute chosen in the menu, a minute") W.run(200) check(not C.down, "and no more than that")
+    __session.set.alone = 0
+    W.run(130) W.hit(5000) W.run(20000) W.words = "" paint("JILL", "CARLOS") check(C.down ~= nil and W.words:find("JILL tiene que venir", 1, true), "never: only player 1 can help them up")
+    __session.set.alone = 30 W.run(1) check(not C.down, "if it is changed while they wait, it counts from when they went down") __session = nil
     W.run(130) W.hit(5000) W.run(2) C.p1.x = 9 W.run(100) C.p1.grab = true W.run(300)
     W.words = "" paint("JILL", "CARLOS") check(C.down and life.raise >= 100 and W.words:find("LEVANTANDO A CARLOS", 1, true), "if player 1 is grabbed, the progress is neither lost nor goes on")
     C.p1.grab = nil W.run(60) check(not C.down and life.now == 600, "and once free they finish helping them up")

@@ -2506,7 +2506,7 @@ end
 ---------------------------------------------------------------- player 2's life
 -- The game never lowers a companion's life: hits only move its body. Life is kept here, with the damage each
 -- hit carries, and the game's own stays full so that no attack kills them or ends the game.
-local FALL_HP, RAISE, ALONE, SAFE = 100, 150, 2400, 120     -- the game's life while down; frames to be helped up, to get up alone and without damage after getting up
+local FALL_HP, RAISE, SAFE = 100, 150, 120      -- the game's life while down; frames to be helped up, and without damage after getting up
 local life = { hit = 0, logs = 0 }
 C.life = life
 local function told_life(s) if life.logs < 40 then life.logs = life.logs + 1 log.info(s) end end
@@ -2585,7 +2585,9 @@ local function life_step()                      -- every frame
         elseif not life.close then life.raise = max(0, life.raise - 0.5) end
         if life.held ~= held and life.close then told_life(string.format("helping player 2 up: %d of %d, player 1 grabbed %s", floor(life.raise), RAISE, tostring(held))) end
         life.held = held
-        local alone = C.n - C.down > ALONE
+        local wait = __session and __session.set and __session.set.alone or 30      -- seconds until they get up alone, from the menu; 0 is never
+        life.wait = wait > 0 and wait * 60 - (C.n - C.down) or nil
+        local alone = life.wait ~= nil and life.wait < 0
         if life.raise >= RAISE or alone then
             life.now, life.safe, C.down = floor(life.full * (alone and 0.3 or 0.5)), C.n + SAFE, nil
             told_life("player 2 got up, " .. (alone and "alone" or "with help"))
@@ -2710,7 +2712,8 @@ local function hud_setup()       -- in its own function: Lua allows 200 locals p
         draw.filled_rect(960, 0, 960, 1080, tone(0, 0.3))
         edge(0x1818B0, 0.4)
         words(C.T("DOWN", "FUERA DE COMBATE"), 1440, 470, RED, 1, 44, true)
-        words((k > 0 and C.T("%s is helping you up", "%s te levanta") or C.T("%s has to come next to you", "%s tiene que venir a tu lado")):format(name1), 1440, 530, WHITE, 0.9, 26, true)
+        words((k > 0 and C.T("%s is helping you up", "%s te levanta") or life.wait and C.T("%s can help you up, or wait %d s", "%s te puede levantar, o esperá %d s")
+            or C.T("%s has to come next to you", "%s tiene que venir a tu lado")):format(name1, max(0, math.ceil((life.wait or 0) / 60))), 1440, 530, WHITE, 0.9, 26, true)
         gauge(1290, 578, 300, 6, k, WHITE, 1)
         -- on player 1's half, who is the one that can help them up
         words(life.close and C.T("HELPING %s UP", "LEVANTANDO A %s"):format(name2) or C.T("%s IS DOWN  %d m", "%s FUERA DE COMBATE  %d m"):format(name2, floor((life.away or 0) + 0.5)), 480, 150, life.close and WHITE or RED, 1, 28, true)
