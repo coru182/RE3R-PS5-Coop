@@ -1024,7 +1024,7 @@ do  -- Carlos with Jill's weapons
                 if m == "get_LocalPosition" then return at.p elseif m == "get_LocalRotation" then return at.q elseif m == "get_ParentJoint" then return w.from or "r_weapon"
                 elseif m == "getJointByName" and joints[v] then return thing(function() return on(on(w.hand, at), joints[v]) end) end
             end)
-            g.call = function(_, m, n) if m == "get_GameObject" then return { call = function() return t end } elseif m:find("executeReload") then w.feeds[#w.feeds + 1] = { ty, n, w.as, w.C.n } elseif m == "executeEndReload" then w.ends[#w.ends + 1] = { ty, w.as } if w.obeys then w.over = true end
+            g.call = function(_, m, n) if m == "get_GameObject" then return { call = function() return t end } elseif m:find("executeReload") then w.feeds[#w.feeds + 1] = { ty, n, w.as, w.C.n } elseif m == "executeEndReload" then w.ends[#w.ends + 1] = { ty, w.as } if w.obeys then w.over = true end elseif m == "getReloadableBulletNumber" then return w.room or 4 elseif m == "get_Motion" then return ty == 11 and w.pump and { call = function(_, k) return k == "getLayerCount" and 1 or w.pump end } or nil
                 elseif m == "get_WeaponParts" then return w.parts and w.parts[g.ty] elseif m == "get_MuzzleJoint" then return w.muzzle and thing(function() return w.muzzle end) end end
             g.at, g.hundred, g.one = at, hundred, one
             w.weapons[ty] = g
@@ -1047,10 +1047,10 @@ do  -- Carlos with Jill's weapons
         w.setup = function() assert(load(CARLOS, "carlos"))(C, gun, "offline.", { info = function(s) w.lines[#w.lines + 1] = s end }, sdk, { get_hook_storage = function() return w.kept end },
             function(o, n) return o and (n:find("DynamicMotion") and w.dm or n:find("PlayerLookAt") and { get_field = function() return w.work end }) end, function(o) return o and o.id or 0 end, function(o) return o end, function(_, f, ...) return f(...) end, math.abs, math.min, math.max, math.sqrt, function() return w.straight end) end
         w.dm = { call = function(_, m, g) if m == "hasMotionResource" then return w.loaded[g] == true end w.asks[#w.asks + 1] = g if w.arrives then w.loaded[g] = true end end }
-        for i = 0, 5 do
+        for i = 0, 6 do                             -- the last one is not the character's: it is the weapon's own
             local l = { rate = 1, frame = 0, long = 40 }
             l.call = function(_, m, v)
-                if m == "get_BlendRate" then return l.rate elseif m == "set_BlendRate" then l.rate = v elseif m == "get_Frame" then return l.frame elseif m == "get_EndFrame" then return l.long
+                if m == "get_BlendRate" then return l.rate elseif m == "set_BlendRate" then l.rate = v elseif m == "get_Frame" then return l.frame elseif m == "get_EndFrame" then return l.long elseif m == "set_Frame" then l.moves = (l.moves or 0) + 1 if not l.stubborn then l.frame = v end
                 elseif m == "get_HighestWeightMotionNode" then return l.name and { call = function() return l.name end } end
             end
             w.layers[i] = l
@@ -1109,10 +1109,10 @@ do  -- Carlos with Jill's weapons
     for i = 1, 5 do w.hand = pose(i, 1 + i / 10, -i, spin(i, 1, 2 - i, 40 * i)) w.run(1) check(w.off(carlos, on(on(w.hand, p7.at), p7.hundred)) < 1e-6, "however he moves, " .. i) end
     hers = on(on(w.hand, p31.at), p31.hundred) check(w.off(jill, hers) < 1e-9 and jill.group == 0x100011F, "Jill's magnum is not touched")
     carlos.arm.on = 0 w.run(1) check(w.off(carlos, hers) < 1e-9, "nor is an arm the game leaves free, as when reloading") carlos.arm.on = 1
-    w.equip(carlos, 32) w.run(2) check(carlos.group == 0x1000007 and w.off(carlos, on(on(w.hand, p7.at), p7.hundred)) < 1e-6, "the other magnum is the same")
+    w.equip(carlos, 32) w.run(40) check(carlos.group == 0x1000020 and w.off(carlos, on(on(w.hand, p31.at), p31.hundred)) < 1e-9, "the one from the shop was made for both of them: it is left as it is") w.equip(carlos, 31) w.run(2)
     local n = carlos.picks w.run(300) check(carlos.picks == n, "and nothing is asked again on every frame")
     w.loaded[7] = nil w.run(6) check(carlos.group == 0x1000004, "if he gives that pistol away another one is used") w.loaded[4], w.loaded[3] = nil, nil w.run(6)
-    check(carlos.group == 0x1000020 and w.asks[1] == 7, "without any, the magnum's own motions while a pistol's are asked for") w.arrives = true w.run(70) check(carlos.group == 0x1000004, "and they are used when they arrive")
+    check(carlos.group == 0x100011F and w.asks[1] == 7, "without any, the magnum's own motions while a pistol's are asked for") w.arrives = true w.run(70) check(carlos.group == 0x1000004, "and they are used when they arrive")
     -- a magnum before any pistol
     w = world() w.setup() C, p7, p31 = w.C, w.weapons[7], w.weapons[31] carlos = w.person(1, 0) carlos.hold = true w.equip(carlos, 31) w.run(1)
     local G18 = { 0.0637, -0.0468, -0.0178, -0.9625, 0.2373, -0.1313, -0.1620, -0.8914, -0.4234, -0.2175, -0.3862, 0.8964 }      -- measured on the console
@@ -1142,11 +1142,11 @@ do  -- Carlos with Jill's weapons
         carlos.reload, w.layers[3].name = false, nil w.run(3)
     end
     load_it(100, 55) check(#w.feeds == 0, "if the weapon says when the bullets go in, nothing is added") local from = C.n load_it(100) check(#w.feeds == 1 and w.feeds[1][1] == 31 and w.feeds[1][2] == -1 and w.feeds[1][3], "if it says nothing, they are put in, as player 2")
-    check(w.feeds[1][4] - from == 62, "when the magazine goes in, and only once: " .. w.feeds[1][4] - from)
-    load_it(30) check(#w.feeds == 1, "cut short, they do not") w.equip(carlos, 7) load_it(100) check(#w.feeds == 1, "and the other weapons are left alone")
+    check(w.feeds[1][4] - from == 75, "when they go in with Jill, and only once: " .. w.feeds[1][4] - from)
+    load_it(30) check(#w.feeds == 1, "cut short, they do not") w.equip(carlos, 7) load_it(100) check(#w.feeds == 1, "and the other weapons are left alone") w.equip(carlos, 32) load_it(100) check(#w.feeds == 1, "the one from the shop too") w.equip(carlos, 7)
     local function pistol() carlos.reload, w.layers[3].name = true, "pl0000_1200_HG_Hold_Reload" for f = 1, 80 do w.layers[3].frame = f w.run(1, function() if f == 47 then C.fed(w.weapons[7].id) end end) end carlos.reload, w.layers[3].name = false, nil w.run(3) end
-    pistol() w.equip(carlos, 31) from = C.n load_it(100) check(#w.feeds == 2 and w.feeds[2][4] - from == 48, "after seeing his pistol, at the same moment as with it: " .. (w.feeds[2] or { 0, 0, 0, 0 })[4] - from)
-    check(w.said("player 2 (Carlos) reloaded weapon 7") and w.said("they went in at 46") and w.said("put in at 61"), "and the log tells how each one was")
+    pistol() w.equip(carlos, 31) from = C.n load_it(100) check(#w.feeds == 2 and w.feeds[2][4] - from == 75, "whenever they go in with his pistol: " .. (w.feeds[2] or { 0, 0, 0, 0 })[4] - from)
+    check(w.said("player 2 (Carlos) reloaded weapon 7") and w.said("they went in at 46") and w.said("put in at 74"), "and the log tells how each one was")
     -- the shotgun: the pretend game fires on every frame with R2 held, unless its own ban says no
     w = world() w.setup() C = w.C carlos = w.person(2, 0) jill = w.person(1, 2) carlos.hold = true w.equip(carlos, 11) w.equip(jill, 11) w.run(40)
     local shots, last, gaps, seen_by_pad = 0, nil, {}, 0
@@ -1162,15 +1162,15 @@ do  -- Carlos with Jill's weapons
         end
     end
     w.gun.arm = {}
-    w.run(1, pull(carlos)) check(shots == 1 and C.waits(), "the shotgun fires at once") w.run(61, pull(carlos)) check(shots == 1, "and holding R2 brings nothing more for a second")
-    w.run(130, pull(carlos)) check(shots == 4 and gaps[1] == 62 and gaps[2] == 62 and gaps[3] == 62, "then one shell at a time, at Jill's pace: " .. table.concat(gaps, " "))
-    w.run(70) check(not C.waits(), "and R2 is free again") check(math.abs(w.layers[4].rate - 0.3) < 1e-6, "the motion of the shot is weakened while aiming")
+    w.run(1, pull(carlos)) check(shots == 1 and C.waits(), "the shotgun fires at once") w.run(73, pull(carlos)) check(shots == 1, "and holding R2 brings nothing more for a second")
+    w.run(150, pull(carlos)) check(shots == 4 and gaps[1] == 74 and gaps[2] == 74 and gaps[3] == 74, "then one shell at a time, at Jill's pace: " .. table.concat(gaps, " "))
+    w.run(80) check(not C.waits(), "and R2 is free again") check(math.abs(w.layers[4].rate - 0.3) < 1e-6, "the motion of the shot is weakened while aiming")
     carlos.hold = false w.run(1) check(w.layers[4].rate == 1, "and given back when lowering the weapon") carlos.hold = true w.run(1) carlos.jack = true w.run(1) check(w.layers[4].rate == 1, "or when grabbed") carlos.jack = nil w.run(1)
-    w.equip(carlos, 7) w.run(1) check(w.layers[4].rate == 1, "or when changing weapon") w.equip(carlos, 11) w.run(70)
+    w.equip(carlos, 7) w.run(1) check(w.layers[4].rate == 1, "or when changing weapon") w.equip(carlos, 11) w.run(80)
     w.layers[4].rate = 0 w.run(5) check(w.layers[4].rate == 0, "if the game turns that layer off it stays off") w.layers[4].rate = 0.8 w.run(5) check(math.abs(w.layers[4].rate - 0.24) < 1e-6, "and what it puts back is weakened again") w.layers[4].rate = 1 w.run(1)
-    w.straight, shots = 0.5, 0 w.run(80, pull(carlos)) check(math.abs(w.layers[4].rate - 0.15) < 1e-6, "if the barrel strays too far it is weakened more, never to nothing")
-    w.run(70) shots, gaps, last = 0, {}, nil w.run(30, pull(carlos, false)) check(shots == 2 and gaps[1] == 20, "and even if the game did not listen, not two shells together")
-    w.run(70) shots = 0 carlos.kind = 2 w.run(61) w.run(10, pull(carlos)) check(shots == 10, "with Jill's motions the game decides")
+    w.straight, shots = 0.5, 0 w.run(90, pull(carlos)) check(math.abs(w.layers[4].rate - 0.15) < 1e-6, "if the barrel strays too far it is weakened more, never to nothing")
+    w.run(80) shots, gaps, last = 0, {}, nil w.run(30, pull(carlos, false)) check(shots == 2 and gaps[1] == 20, "and even if the game did not listen, not two shells together")
+    w.run(80) shots = 0 carlos.kind = 2 w.run(61) w.run(10, pull(carlos)) check(shots == 10, "with Jill's motions the game decides")
     C.real = nil carlos.kind = 0 w.run(61) shots = 0 w.run(10, pull(carlos)) check(shots == 10, "and a companion has its own way")
     C.p2 = nil w.run(1) check(not C.waits(), "when they leave nothing is left waiting")
     -- how fast each one fires: the pretend game's motion of the shot forbids the next one for a while, and near the end keeps the order
@@ -1192,23 +1192,22 @@ do  -- Carlos with Jill's weapons
     end
     local function pad() return w.button ~= 0 and not C.waits() end           -- what the game sees of controller 2
     w = world() w.setup() C = w.C carlos, jill = w.person(2, 0), w.person(1, 2) carlos.hold, jill.hold = true, true
-    local his = shooter(carlos, 31, 12) w.run(5) w.button = 2048 w.run(201, function() his.go(pad) end)
-    check(his.n == 5 and his.gaps[1] == 50 and his.gaps[4] == 50, "with a magnum his motion would let him fire every 12 frames: he does it every " .. tostring(his.gaps[1]))
+    local his = shooter(carlos, 31, 12) w.run(5) w.button = 2048 w.run(233, function() his.go(pad) end)
+    check(his.n == 5 and his.gaps[1] == 58 and his.gaps[4] == 58, "with a magnum his motion would let him fire every 12 frames: he does it every " .. tostring(his.gaps[1]))
     w.button = 0 w.run(60, function() his.go(pad) end) check(his.n == 5 and carlos.bits.waits == 0, "and only while R2 is held")
     check(w.said("player 2 (Carlos) fires weapon 31: the next shot is forbidden for 12 frames"), "the log has how long his own motion forbids it")
     local hers = shooter(jill, 31, 44, 30) w.run(5) w.run(1, function() hers.go(true) end) w.run(60, function() hers.go() end)
     check(w.said("player 1 (not Carlos) fires weapon 31: the next shot is forbidden for 44 frames, a press counts from 30"), "and Jill's, and from when a press counts")
-    w.button = 2048 his.last = nil w.run(110, function() his.go(pad) end) check(his.gaps[5] == 50, "one shot of hers is not enough: something could have cut it short") w.button = 0 w.run(70, function() his.go(pad) end)
+    w.button = 2048 his.last = nil w.run(110, function() his.go(pad) end) check(his.gaps[5] == 58, "one shot of hers is not enough: something could have cut it short") w.button = 0 w.run(70, function() his.go(pad) end)
     w.run(1, function() hers.go(true) end) w.run(60, function() hers.go() end) check(w.said("weapon 31: 44 frames between shots for Carlos too"), "with two alike it is known")
     his.last, his.gaps = nil, {} w.button = 2048 w.run(100, function() his.go(pad) end) check(his.gaps[1] == 44 and his.gaps[2] == 44, "and Carlos fires as fast as her: " .. tostring(his.gaps[1])) w.button = 0 w.run(60, function() his.go(pad) end)
-    local function tap(at)                          -- one shot and then a short press, some frames later
+    local function tap(at, to)                      -- one shot and then a press, some frames later
         his.last, his.n = nil, 0
-        for f = 1, 90 do w.button = (f == 1 or f >= at and f < at + 3) and 2048 or 0 w.run(1, function() his.go(pad) end) end
+        for f = 1, 90 do w.button = (f == 1 or f >= at and f < to) and 2048 or 0 w.run(1, function() his.go(pad) end) end
         return his.n, his.gaps[#his.gaps]
     end
-    local n, g = tap(38) check(n == 2 and g == 44, "a press just before the end counts for the next shot, which comes at once: " .. n .. " " .. tostring(g))
-    n = tap(12) check(n == 1 and carlos.bits.waits == 0, "one long before does not, as with Jill")
-    n = tap(38) w.button = 0 w.run(200, function() his.go(pad) end) check(his.n == 2, "and it is only one shot")
+    local n, g = tap(38, 41) check(n == 1 and carlos.bits.waits == 0, "a press that is over before he can fire is lost, as with Jill")
+    n, g = tap(38, 50) check(n == 2 and g == 44, "and one that is still on counts at once: " .. n .. " " .. tostring(g))
     his = shooter(carlos, 7, 12) his.last = nil w.button = 2048 w.run(5) w.run(100, function() his.go(pad) end) check(his.gaps[1] == 12, "his own pistol fires as his motions say") w.button = 0
     w.equip(carlos, 31) w.run(1) his = shooter(carlos, 31, 12) w.run(3) w.button = 2048 w.run(1, function() his.go(pad) end) check(C.waits(), "after a shot of the magnum R2 waits") w.equip(carlos, 7) w.run(1) check(not C.waits(), "but not if he changes weapon")
     w = world() w.setup() C = w.C w.parts = { [11] = 3 } carlos, jill = w.person(2, 0), w.person(1, 2) carlos.hold, jill.hold = true, true
@@ -1216,48 +1215,91 @@ do  -- Carlos with Jill's weapons
     check(w.said("player 2 (Carlos) fires weapon 11 with upgrades 3: the next shot is forbidden for no frames"), "and the log says which upgrades it has")
     hers = shooter(jill, 11, 40) w.run(5) for _ = 1, 2 do w.run(1, function() hers.go(true) end) w.run(60, function() hers.go() end) end
     w.button = 2048 his.last, his.gaps = nil, {} w.run(120, function() his.go(pad) end) check(his.gaps[1] == 40, "and at Jill's pace once it is known: " .. tostring(his.gaps[1])) w.button = 0 w.run(60, function() his.go(pad) end)
-    w.parts[11] = 0 w.run(61) w.button = 2048 his.last, his.gaps = nil, {} w.run(130, function() his.go(pad) end) check(his.gaps[1] == 62, "without it, the slow one again: " .. tostring(his.gaps[1]))
-    -- cutting the reload of the shotgun short to fire
-    local R2, shell = 2048, { [30] = true, [60] = true, [90] = true, [120] = true }
-    local function fresh(i, kind)
-        w = world() w.setup() C, shots, w.obeys = w.C, 0, true
-        carlos = w.person(i, kind or 0) carlos.hold, carlos.rounds = true, 0
-        w.equip(carlos, 11) w.run(20)
+    w.parts[11] = 0 w.run(61) w.button = 2048 his.last, his.gaps = nil, {} w.run(130, function() his.go(pad) end) check(his.gaps[1] == 74, "without it, the slow one again: " .. tostring(his.gaps[1]))
+    -- the reload of the shotgun, as measured on the console: shells at 47, 64, 86 and 105, and then a second motion that ends 15 frames before
+    -- it is over. Jill's is 72 frames long, Carlos's 190. Only the mod can shorten his; pulling the trigger is what cuts either of them short.
+    local R2, shell, who = 2048, { [47] = true, [64] = true, [86] = true, [105] = true }, nil
+    local l3
+    local function comes(i, kind)                   -- a character with an empty shotgun
+        who = w.person(i, kind or 0) who.hold, who.rounds, who.long, carlos = true, 0, kind == 2 and 72 or 190, who
+        w.equip(who, 11) w.run(20)
     end
+    local function fresh(i, kind) w = world() w.setup() C, shots, w.obeys, l3 = w.C, 0, true, w.layers[3] comes(i, kind) end
     local function fires()                          -- the game with this weapon: the order that waits, or the trigger held, if it can attack
-        carlos.no = 0
-        w.hooks.updatePrecedeOrder[1]({ 0, carlos.ord })
-        local held = w.button & R2 ~= 0 or w.trigger
-        if carlos.no & 4 ~= 0 or carlos.reload or carlos.free == false or not (carlos.bits.waits & 4 ~= 0 or held and not C.waits()) then return end
-        if carlos.rounds <= 0 or C.paced(w.weapons[11].id) then return end
-        shots, carlos.rounds, w.shot_at = shots + 1, carlos.rounds - 1, C.n
-        carlos.bits.waits = carlos.bits.waits & ~4
+        who.no = 0
+        w.hooks.updatePrecedeOrder[1]({ 0, who.ord })
+        local held = who.id == 12 and w.button & R2 ~= 0 and not C.waits() or who.id == 11 and w.trigger
+        if who.no & 4 ~= 0 or who.reload or who.free == false or not (who.bits.waits & 4 ~= 0 or held) then return end
+        if who.rounds <= 0 or C.paced(w.weapons[11].id) then return end
+        shots, who.rounds, w.shot_at = shots + 1, who.rounds - 1, C.n
+        who.bits.waits = who.bits.waits & ~4
     end
-    local function loads(press, let_go, most)       -- a whole reload: a shell goes in every 30 frames; R2 between two frames
-        local n = 0
-        carlos.reload, w.layers[3].name, w.layers[3].long, w.over = true, "pl0000_1200_SG_Hold_Reload", 190, nil
-        while carlos.reload and n < (most or 134) do
+    local function loads(press, let_go, direct)     -- a whole reload: how long it takes. R2 between two frames. Direct: Jill leaves it without a second motion, that many frames later
+        local n, out, full, was = 0, nil, nil, w.trigger
+        w.leaves = nil
+        who.reload, l3.name, l3.long, l3.frame, l3.moves, w.over, w.room = true, "pl_1200_SG_Hold_Reload", 190, 0, 0, nil, 4 - who.rounds
+        local pump = w.pump
+        if pump then pump.name, pump.long, pump.frame, pump.moves = "wp_1200_Reload", 190, 0, 0 end
+        while who.reload and n < 400 do
             n = n + 1
-            w.button = press and n >= press and n < let_go and R2 or 0
-            w.layers[3].frame = n
-            w.run(1, function() if shell[n] then carlos.rounds = carlos.rounds + 1 C.fed(w.weapons[11].id) end fires() end)
-            if w.over then carlos.reload = false end
+            local pull = press and n >= press and n < let_go or false
+            if who.id == 12 then w.button = pull and R2 or 0 else w.trigger = pull end
+            if who.kind == 2 and pull and not was and who.rounds > 0 then w.over = true if direct then w.leaves = n + direct end end
+            was = pull
+            l3.frame = l3.frame + 1
+            if pump then                            -- the weapon follows him, one frame later
+                pump.frame = pump.frame + 1
+                if out == n - 1 then pump.name, pump.long, pump.frame = "wp_1201_Reload", w.pump_long, 0 end
+            end
+            w.run(1, function()
+                if out then who.reload = l3.frame < l3.long - 15
+                elseif w.leaves then who.reload = n < w.leaves
+                else
+                    if shell[n] and who.rounds < 4 then who.rounds = who.rounds + 1 C.fed(w.weapons[11].id) full = who.rounds == 4 and n end
+                    if w.over or full and n >= full + 11 then out, l3.name, l3.long, l3.frame = n, "pl_1201_SG_Hold_Reload", who.long, 0 end
+                end
+                fires()
+            end)
         end
-        carlos.reload, w.layers[3].name = false, nil
+        local held = let_go and let_go > n
+        who.reload, l3.name, w.button, w.trigger = false, nil, held and who.id == 12 and R2 or 0, held and who.id == 11 or false
         return n
     end
-    fresh(2) local n = loads() check(n == 134 and carlos.rounds == 4 and #w.ends == 0, "without touching anything the shotgun fills up")
-    w.run(5, fires) check(shots == 0, "and nothing is fired by itself")
-    fresh(2) n = loads(70, 75) check(n <= 72 and carlos.rounds == 2 and w.ends[1][2], "pulling the trigger ends the reload, as player 2, with what was in: frame " .. n)
-    w.button = 0 w.run(10, fires) check(shots == 1 and carlos.rounds == 1, "and one shell is fired, even if it was only a tap") w.run(200, fires) check(shots == 1 and carlos.bits.waits == 0, "only one, and no order stays behind")
-    fresh(2) n = loads(5, 9) check(n >= 30 and n <= 33 and carlos.rounds == 1, "with nothing in yet, it waits for the first shell: frame " .. n) w.run(6, fires) check(shots == 1, "and fires it")
-    fresh(2) w.button = R2 w.run(1) n = loads(1, 999) check(n == 134 and #w.ends == 0, "holding it from before is not asking for it: the magazine is filled")
-    fresh(2) carlos.hold = false n = loads(70, 75) check(n == 134, "nor is pulling it without aiming")
-    fresh(2) w.obeys = false n = loads(70, 75, 300) check(n == 300 and #w.ends == 60, "if the game did not listen, it is not asked forever: " .. #w.ends)
-    fresh(2) loads(70, 75) carlos.free = false w.button = 0 w.run(60, fires) carlos.free = true w.run(60, fires) check(shots == 0 and carlos.bits.waits == 0, "if he could not fire in the end, the shot does not come later")
-    fresh(2, 2) n = loads(70, 75) check(n == 134 and #w.ends == 0, "Jill's own way is left alone")
-    fresh(2) w.equip(carlos, 7) n = loads(70, 75) check(#w.ends == 0, "and so are the other weapons")
-    fresh(1) w.trigger = false w.run(1) carlos.reload, carlos.rounds = true, 1 w.run(3) w.trigger = true w.run(1) check(#w.ends == 1 and not w.ends[1][2], "and Carlos as player 1, with his own controller and as himself")
+    local function near(a, b, by) return math.abs(a - b) <= (by or 2) end
+    fresh(1, 2) local n = loads() check(near(n, 172) and l3.moves == 0, "Jill fills it up from empty in 172 frames, and nobody touches her: " .. n)
+    fresh(1, 2) who.rounds = 1 n = loads() check(near(n, 153), "and with one in, in 153: " .. n)
+    fresh(2) n = loads() check(near(n, 172) and who.rounds == 4 and l3.moves == 1 and #w.ends == 0, "Carlos too: his second motion is moved forward, once: " .. n)
+    w.run(5, fires) check(shots == 0, "and nothing is fired by itself") check(w.said("on the way out from 116, moved 1 times from frame 1 to 120 and then at 121"), "with the details in the log")
+    fresh(2) who.rounds = 1 n = loads() check(near(n, 153) and l3.moves == 1, "with one in as well: " .. n)
+    fresh(1) n = loads() check(near(n, 172) and l3.moves == 1, "and as player 1")
+    fresh(2) l3.stubborn = true n = loads() check(near(n, 291) and l3.moves == 5, "if the game does not let it be moved, it is not insisted on: " .. n .. " " .. l3.moves)
+    fresh(2) C.real = nil n = loads() check(l3.moves == 0, "a companion reloads in its own way")
+    -- the weapon has a motion of its own, where the pump moves
+    local function with_pump(long) fresh(2) w.pump, w.pump_long = w.layers[6], long end
+    with_pump(190) n = loads() check(near(n, 172) and w.pump.moves == 1 and near(w.pump.frame, l3.frame), "if the weapon's own motion is as long as his, it goes along: " .. w.pump.frame .. " and " .. l3.frame)
+    w.run(1) check(w.said("the weapon's own wp_1201_Reload at 124 of 190, moved 1 times"), "with the details in the log too")
+    with_pump(72) n = loads() check(near(n, 172) and w.pump.moves == 0 and near(w.pump.frame, 56), "if it is as long as Jill's, it is already in step: " .. w.pump.frame)
+    with_pump(190) w.pump.stubborn = true loads() check(w.pump.moves == 5, "and it is not insisted on either: " .. w.pump.moves)
+    fresh(1, 2) w.pump, w.pump_long = w.layers[6], 72 loads() w.run(1) check(w.pump.moves == 0 and w.said("the weapon's own wp_1201_Reload at 4 of 72"), "Jill's is only looked at")
+    -- cutting it short to fire
+    fresh(2) n = loads(70, 75) check(near(n - 70, 57) and who.rounds == 2 and w.ends[1][2] and l3.moves == 1, "pulling the trigger ends the reload, as player 2, with what was in: " .. n - 70 .. " frames later")
+    check(#w.ends <= 2, "it is asked for until it is on its way out: " .. #w.ends)
+    w.run(10, fires) check(shots == 1 and who.rounds == 1, "and one shell is fired, even if it was only a tap") w.run(200, fires) check(shots == 1 and who.bits.waits == 0, "only one, and no order stays behind")
+    fresh(2) n = loads(5, 9) check(near(n, 172) and #w.ends == 0, "a tap with nothing in yet does nothing, as with Jill")
+    fresh(2) n = loads(5, 999) check(near(n - 48, 57) and who.rounds <= 1, "held, it counts from the first shell: " .. n - 48)
+    fresh(2) w.button = R2 w.run(1) n = loads(1, 999) check(near(n, 172) and #w.ends == 0, "holding it from before is not asking for it: the magazine is filled")
+    fresh(2) who.hold = false n = loads(70, 75) check(near(n, 172) and #w.ends == 0, "nor is pulling it without aiming")
+    fresh(2) w.obeys = false n = loads(20, 999) check(near(n, 172) and #w.ends == 30, "if the game did not listen, it is not asked forever: " .. #w.ends)
+    fresh(2) n = loads(130, 135) check(near(n, 172) and #w.ends == 0, "on its way out there is nothing to ask") w.run(5, fires) check(shots == 1, "but he fires as soon as he can")
+    fresh(2) loads(70, 75) who.free = false w.run(60, fires) who.free = true w.run(60, fires) check(shots == 0 and who.bits.waits == 0, "if he could not fire in the end, the shot does not come later")
+    local function his(press, let_go) w.run(1) C.p1, w.trigger = nil, false comes(2) return loads(press or 70, let_go or 75) - (press or 70) end
+    fresh(1, 2) n = loads(70, 75) check(near(n - 70, 57) and #w.ends == 0 and l3.moves == 0, "Jill's own way is left alone: " .. n - 70)
+    fresh(1, 2) who.long = 50 n = loads(70, 999) w.run(3, fires) check(near(n - 70, 35) and shots > 0, "if she needs less") n = his() check(near(n, 35), "so does he, from then on: " .. n)
+    fresh(1, 2) n = loads(70, 999, 12) w.run(3, fires) check(near(n - 70, 12, 1) and shots > 0, "also if she skips that second motion") n = his() check(near(n, 12, 3) and w.said("cut short in 13 frames: the same for Carlos"), "he goes to the end of his: " .. n)
+    fresh(1, 2) who.long = 50 loads(120, 999) w.run(3, fires) check(shots > 0, "she fires") n = his() check(near(n, 57), "but not from a press of hers when it was full: " .. n)
+    fresh(1, 2) loads(70, 78, 12) w.run(40, fires) check(shots == 0, "she does not") n = his() check(near(n, 57), "nor if she did not fire: something else ended it: " .. n)
+    fresh(2) w.equip(who, 7) n = loads(70, 75) check(#w.ends == 0 and l3.moves == 0, "and the other weapons are left alone")
+    fresh(1) n = loads(70, 75) check(near(n - 70, 57) and not w.ends[1][2], "and Carlos as player 1, with his own controller and as himself")
     check(w.said("player 2 (Carlos)") == false, "each player has their own lines")
     -- what turns while aiming
     fresh(2) local function set(n) return { id = 7000 + n, add_ref = function(s) return s end, call = function() return "x/look_" .. n .. ".user" end } end

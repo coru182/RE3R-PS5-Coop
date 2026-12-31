@@ -2,9 +2,19 @@
 
 Numbers are the builds of `re3coop.elf`, written in the first line of the log.
 
-## 40: 0.1.0-alpha
+## 41: 0.1.0-alpha
 
 Not yet confirmed on console.
+
+- Carlos gets out of reloading the shotgun as fast as Jill, when it is full and when R2 cuts it short. His motion for that loads the whole weapon a second time before he can fire again: it took him 287 frames to fill it up and her 172. He now goes straight to the end of it, and the weapon's own motion goes with him.
+- The shotgun waits 74 frames between two shots and the magnum 58, as measured on console with Jill. They were 62 and 50.
+- The bullets of the magnum go in at the same moment of the reload as with Jill.
+- A press of R2 that ends before the next shot is possible no longer counts for Carlos, as it does not for Jill. Held, it does.
+- The RAI-DEN keeps Carlos's own motions and pace. It was treated like Jill's magnum, but it is sold in the shop for both of them and its motions are complete.
+
+## 40: 0.1.0-alpha
+
+On console Carlos holds the magnum well from the first time and his weapon points at what the reticle marks. Cutting the reload of the shotgun short did not let him fire any sooner: the game did end it, but his way out of it takes three seconds. The log compared both players with the shotgun and the magnum.
 
 - Carlos's weapon points at what the reticle marks, with every weapon and also looking up and down. His back and arms were following player 1's camera. How far the reticle's target is now counts enemies too, not only walls, as for player 1.
 - Pulling R2 while Carlos reloads the shotgun ends the reload and fires with the shells that are already in, as with Jill.

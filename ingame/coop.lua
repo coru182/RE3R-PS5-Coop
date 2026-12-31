@@ -3363,21 +3363,22 @@ C.vital_setup = function()
 end
 C.vital_setup()
 ---------------------------------------------------------------- Carlos with Jill's weapons
--- In his own chapters Carlos only has a rifle and a pistol. The game also has motions of his for the shotgun and the magnums, but they were
--- left unfinished: with the shotgun nothing says when the next shell can be fired and he has to fill it up before firing again, and with a
--- magnum nobody says when the bullets go in, it fires as fast as a pistol and there is no good place for his left hand. What is missing is
--- done here, for whichever of the two players is Carlos. How both players handle each weapon goes to the log, to compare them.
+-- In his own chapters Carlos has a rifle and a pistol, and what is bought in the shop is for both of them. The game also has motions of his
+-- for Jill's shotgun and her magnum, but they were left unfinished: with the shotgun nothing says when the next shell can be fired and he
+-- loads it twice before he is ready, and with the magnum nobody says when the bullets go in, it fires as fast as a pistol and there is no
+-- good place for his left hand. What is missing is done here, for whichever of the two players is Carlos; with the rest he keeps what the
+-- game gives him. How both players handle each weapon goes to the log, to compare them.
 C.carlos_setup = function()
-    local SHOTGUN, MAGNUM, PISTOL, GUNS = 11, { [31] = true, [32] = true }, { [3] = true, [4] = true, [7] = true }, { 7, 4, 3 }
-    local PACE, SEMI = { [SHOTGUN] = 62, [31] = 50, [32] = 50 }, 36      -- frames between two shots, as with Jill; the shotgun with its first upgrade, the semi-automatic barrel
+    local SHOTGUN, MAGNUM, PISTOL, GUNS = 11, { [31] = true }, { [3] = true, [4] = true, [7] = true }, { 7, 4, 3 }
+    local PACE, SEMI = { [SHOTGUN] = 74, [31] = 58 }, 36      -- frames between two shots, measured with Jill; the shotgun with its first upgrade, the semi-automatic barrel, is a guess
     local LAYER, ATTACK, TRIGGER = 4, 4, 256        -- the layer with the motion of the shot; the order to fire; its button
     local men, by, logs = { {}, {} }, {}, 0         -- one for each player, and the same ones by the address of the character, if it is Carlos
     local watch = 0                                 -- until when the orders to fire are looked at
     local function told(s) if logs < 200 then logs = logs + 1 log.info("[carlos] " .. s) end end
     local function named(m) return m.parts and m.parts ~= 0 and string.format("%d with upgrades %d", m.ty, m.parts) or tostring(m.ty) end
     local function as(m, f, ...) if m.i == 2 and C.R and C.R.as then return C.R.as(f, ...) end return f(...) end      -- each player asks as themselves
-    ------------------------------------------------ magnums: the motions
-    -- A magnum uses the motions of a pistol of his, all of them: standing, aiming, firing and reloading. The set is a number made of pieces:
+    ------------------------------------------------ the magnum: the motions
+    -- The magnum uses the motions of a pistol of his, all of them: standing, aiming, firing and reloading. The set is a number made of pieces:
     -- the last 8 bits are the weapon, the 4 before them its parts, and further up health and clothes.
     local function lend(m, c)                       -- which pistol: one whose motions the character has loaded
         local rush = MAGNUM[m.ty]
@@ -3393,7 +3394,7 @@ C.carlos_setup = function()
         end
         if has == m.lent then return end
         m.lent = has
-        told(string.format("player %d: a magnum uses the motions of %s", m.i, has and "pistol " .. has or "its own"))
+        told(string.format("player %d: the magnum uses the motions of %s", m.i, has and "pistol " .. has or "its own"))
         local bank = rush and obj(c:call("get_TargetBankController"))
         if bank then bank:call("updateTargetBankType()") end
     end
@@ -3406,11 +3407,11 @@ C.carlos_setup = function()
         if not MAGNUM[v & 0xFF] then return ret end
         return sdk.to_ptr(v - (v & 0xFFF) + m.lent)
     end)
-    ------------------------------------------------ magnums: the left hand
+    ------------------------------------------------ the magnum: the left hand
     -- Each weapon has two points for the left hand, _100 for big arms like Carlos's and _101 for Jill's, and before the arm is solved the game
-    -- copies the one that applies to its order. On the magnums Carlos's is out of place. With a pistol in his hand, its point is measured from
-    -- the joint that holds the weapon: that is where his left hand goes with a magnum too. A place is twelve numbers: the position and three axes.
-    -- Until a pistol is measured it is what his G18 (weapon 7) measures, taken from the console, so that a magnum is held well from the start.
+    -- copies the one that applies to its order. On the magnum Carlos's is out of place. With a pistol in his hand, its point is measured from
+    -- the joint that holds the weapon: that is where his left hand goes with the magnum too. A place is twelve numbers: the position and three axes.
+    -- Until a pistol is measured it is what his weapon 7 measures, taken from the console, so that the magnum is held well from the start.
     local grip, wide, spots = { 0.0637, -0.0468, -0.0178, -0.9625, 0.2373, -0.1313, -0.1620, -0.8914, -0.4234, -0.2175, -0.3862, 0.8964, joint = "r_weapon" }, nil, {}
     local function place(t)
         local p, x, y, z = t:call("get_Position"), t:call("get_AxisX"), t:call("get_AxisY"), t:call("get_AxisZ")
@@ -3460,7 +3461,7 @@ C.carlos_setup = function()
         return r
     end
     local function joint(t) return tostring(t:call("get_ParentJoint")) end
-    local function spot(m, c, t)                    -- where his left hand goes on this magnum, seen from the magnum
+    local function spot(m, c, t)                    -- where his left hand goes on the magnum, seen from the magnum
         local s = spots[m.ty]
         if s and (s.sure or not grip) then return s end
         local how
@@ -3510,9 +3511,11 @@ C.carlos_setup = function()
         if m then try("left hand", left, m, C["p" .. m.i], o) end
     end, nil)
     ------------------------------------------------ reloading
-    -- The bullets go in when the weapon's own motion says so. A magnum in Carlos's hands never does: they go in when his pistol's would.
-    -- Jill can fire in the middle of loading the shotgun, with the shells that are in. Carlos's motions do not let him, so when the trigger is
-    -- pulled again the game is asked to end the reload, the way it does when the magazine is full, and then to fire.
+    -- The bullets go in when the weapon's own motion says so. The magnum in Carlos's hands never does: they go in when they would with Jill.
+    -- The shotgun is loaded shell by shell, and when it is full, or when Jill pulls the trigger with something to fire, a second motion takes
+    -- over: the weapon goes up, the pump is worked and she aims again. Carlos's is not cut to size: it loads the whole weapon once more before
+    -- getting there, three seconds in which he cannot fire. It is moved forward to where the loading is over, and so is the motion of the
+    -- weapon itself, where the pump moves, if it is as long as his.
     local is_on = sdk.find_type_definition(N .. "InputSystem"):get_method("isOn(offline.InputDefine.Kind)")
     local function pulled(m)                        -- the trigger of that player's controller
         if m.i == 1 then return is_on:call(nil, TRIGGER) == true end
@@ -3530,31 +3533,59 @@ C.carlos_setup = function()
         end
     end
     local function feed(m, r) r.ours = C.n - r.t as(m, function() m.gun:call("executeReload(System.Int32)", -1) end) end
-    local at = 0.62                                 -- how much of the motion has gone by when they go in, until a pistol of his tells
+    local AT = 0.75                                 -- how much of the motion has gone by when they go in, with Jill
+    local OUT, LEFT, quick = 56, 15, nil            -- that second motion: the frames it takes Jill, those left of it when she can fire, and what it takes her from the trigger, once seen
+    local function along(m, r, f, to)               -- he is at frame f of to: and the weapon?
+        local b = obj(m.gun:call("get_Motion"))
+        local l = b and b:call("getLayerCount") > 0 and obj(b:call("getLayer", 0))
+        local n = l and obj(l:call("get_HighestWeightMotionNode"))
+        if not n then return end
+        local g, long = l:call("get_Frame"), l:call("get_EndFrame")
+        if r.moved and (r.also or 0) < 5 and abs(long - to) <= 10 and g < 30 and g < f - 3 then
+            r.also = (r.also or 0) + 1
+            l:call("set_Frame", f + 0.0)
+        end
+        if C.n - r.t == r.out + 4 then r.own = string.format(", the weapon's own %s at %.0f of %.0f", tostring(n:call("get_MotionName")), g, long) end
+    end
+    local function leave(m, r, l, f, to)            -- it is on, at its frame f of to
+        if not r.out then
+            r.out, r.at = C.n - r.t, f
+            r.goal = to - LEFT - (r.from and quick and max(4, quick - C.n + r.from) or OUT - f)
+        elseif r.moved and not r.kept then r.kept = f end
+        if m.real and f < r.goal - 1 and (r.moved or 0) < 5 then
+            r.moved = (r.moved or 0) + 1
+            l:call("set_Frame", r.goal + 0.0)
+            f = r.goal
+        end
+        along(m, r, f, to)
+    end
     local function reload(m, c)
         local r = m.load
         if m.gun and c:call("get_IsReload") == true then
             local pull = pulled(m)
             if not r then
                 r = { t = C.n, ty = m.ty, name_of = named(m), far = 0, marks = {}, had = rounds(c), was = pull, held = pull }
+                r.room = as(m, function() return m.gun:call("getReloadableBulletNumber") end) or 0
                 m.load, m.fire = r, nil
             end
+            if not pull then r.new = nil elseif not r.was then r.new, r.pull = true, r.pull or C.n - r.t end
+            r.was = pull
+            if r.new and not r.from and m.ty == SHOTGUN and c:call("get_IsHold") == true and rounds(c) > 0 then r.from = C.n end
             local b = obj(c:call("get_Motion"))
             for i = 1, b and min(7, b:call("getLayerCount") - 1) or 0 do
                 local l = obj(b:call("getLayer", i))
                 local n = l and obj(l:call("get_HighestWeightMotionNode"))
                 local name = n and tostring(n:call("get_MotionName")) or ""
-                if name:find("Reload", 1, true) then r.name, r.far = name, max(r.far, l:call("get_Frame") / max(1, l:call("get_EndFrame"))) end
+                if name:find("Reload", 1, true) then
+                    local f, to = l:call("get_Frame"), max(1, l:call("get_EndFrame"))
+                    if name ~= r.name then r.name, r.far = name, 0 end
+                    r.far = max(r.far, f / to)
+                    if m.ty == SHOTGUN and name:find("_1201_", 1, true) then leave(m, r, l, f, to) end
+                end
             end
-            if PISTOL[m.ty] and m.real and r.fed and not r.seen then r.seen = true if r.far > 0.3 and r.far < 0.9 then at = r.far end end
-            if MAGNUM[m.ty] and m.real and not r.fed and not r.ours and r.far >= at then feed(m, r) end
-            if pull and not r.was then
-                r.pull = r.pull or C.n - r.t
-                if m.real and m.ty == SHOTGUN and c:call("get_IsHold") == true then r.cut = r.cut or 0 end
-            end
-            r.was = pull
-            if r.cut and r.cut < 60 and rounds(c) > 0 then
-                r.cut, r.from = r.cut + 1, r.from or C.n
+            if MAGNUM[m.ty] and m.real and not r.fed and not r.ours and r.far >= AT then feed(m, r) end
+            if r.from and m.real and not r.out and (r.asks or 0) < 30 then       -- the game's own way to end it, the one it uses when the magazine is full
+                r.asks = (r.asks or 0) + 1
                 as(m, function() m.gun:call("executeEndReload") end)
             end
             return
@@ -3562,27 +3593,26 @@ C.carlos_setup = function()
         if not r then return end
         m.load = nil
         if MAGNUM[r.ty] and r.ty == m.ty and m.gun and m.real and not r.fed and not r.ours and r.far >= 0.6 then feed(m, r) end
-        if r.from then m.fire, watch = C.n + 40, max(watch, C.n + 60) end
+        local took = r.from and C.n - r.from
+        if took and m.real then m.fire, watch = C.n + 40, max(watch, C.n + 60) end
+        m.cut = took and not m.on and #r.marks < r.room and took <= 90 and { t = C.n, took = took } or nil      -- she cut it short, if a shot comes now
         m.loads = m.loads or {}
         m.loads[r.ty] = (m.loads[r.ty] or 0) + 1
         if m.loads[r.ty] > (r.pull and 8 or 3) then return end
         m.after = { t = C.n, ty = r.ty }
-        told(string.format("player %d (%s) reloaded weapon %s in %d frames with %s, up to %.0f%%, from %d to %d: %s%s%s", m.i, m.on and "Carlos" or "not Carlos", r.name_of, C.n - r.t, tostring(r.name), r.far * 100, r.had, rounds(c),
+        told(string.format("player %d (%s) reloaded weapon %s in %d frames with %s, up to %.0f%%, from %d to %d with room for %d: %s%s%s%s", m.i, m.on and "Carlos" or "not Carlos", r.name_of, C.n - r.t, tostring(r.name), r.far * 100, r.had, rounds(c), r.room,
             #r.marks > 0 and "they went in at " .. table.concat(r.marks, " ") or r.ours and "put in at " .. r.ours or "none went in", (r.held and ", trigger held from before" or "") .. (r.pull and ", trigger pulled at " .. r.pull or ""),
-            r.from and string.format(", asked to end at %d and over %d frames later", r.from - r.t, C.n - r.from) or ""))
+            r.out and string.format(", on the way out from %d%s", r.out, r.moved and string.format(", moved %d times from frame %.0f to %.0f and then at %s", r.moved, r.at, r.goal, r.kept and string.format("%.0f", r.kept) or "?") or "") .. (r.own or "") .. (r.also and ", moved " .. r.also .. " times" or "") or "",
+            took and string.format(", cut short at %d and over %d frames later", r.from - r.t, took) or ""))
     end
     ------------------------------------------------ how fast they fire
     -- With R2 held the game asks for a shot on every frame, and the motion of the shot is what forbids the next one until it is over. Carlos's
-    -- does not with the shotgun: all the shells came out at once. And with a magnum his is a pistol's, which lets him fire much faster than
+    -- does not with the shotgun: all the shells came out at once. And with the magnum his is a pistol's, which lets him fire much faster than
     -- Jill. The game itself is told that firing is forbidden, for as long as it is with Jill: that is measured when she fires the same weapon.
     local limits = {}                               -- the pace of whoever is not Carlos, by weapon and upgrades
     local function pace(m)
         local l = limits[m.ty * 8 + (m.parts or 0)]
         return l and l.sure or m.ty == SHOTGUN and (m.parts or 0) & 1 ~= 0 and SEMI or PACE[m.ty]
-    end
-    local function early(m)                         -- how long before the end a new press of the trigger already counts for the next shot
-        local l = limits[m.ty * 8 + (m.parts or 0)]
-        return l and l.sure and l.from and max(5, l.sure - l.from) or 20
     end
     local function bans(m, b)                       -- the game's own prohibition after a shot, before anything is added to it
         local s, d = m.ban, C.n - m.ban.t
@@ -3600,14 +3630,21 @@ C.carlos_setup = function()
         local l = limits[k] or {}
         limits[k] = l
         if l.last and abs(d - l.last) <= 2 and not l.sure then      -- twice the same: it was not cut short by anything
-            l.sure, l.from = d, s.from
+            l.sure = d
             if PACE[m.ty] then told(string.format("weapon %s: %d frames between shots for Carlos too", named(m), d)) end
         end
         l.last = d
     end
     local function shoots(m)                        -- for the log: how fast each weapon fires, and how soon after a reload
         local d = C.n - (m.fired or -999)
-        m.fired, m.ban, m.pull, watch = C.n, { t = C.n }, true, C.n + 210
+        if m.cut then
+            if C.n - m.cut.t <= 15 and m.cut.took < (quick or 999) then
+                quick = m.cut.took
+                told(string.format("the reload of the shotgun is cut short in %d frames: the same for Carlos", quick))
+            end
+            m.cut = nil
+        end
+        m.fired, m.ban, watch = C.n, { t = C.n }, C.n + 210
         m.gaps = m.gaps or {}
         local g = m.gaps[m.ty] or { n = 0, d = 999 }
         m.gaps[m.ty] = g
@@ -3621,7 +3658,7 @@ C.carlos_setup = function()
         for _, m in ipairs(men) do
             if m.arm == arm and (m.ty ~= SHOTGUN or not m.real) then
                 shoots(m)
-                if m.real and PACE[m.ty] then m.till, m.tap, m.fire = C.n + pace(m), nil, m.fire and C.n - 1 end
+                if m.real and PACE[m.ty] then m.till, m.fire = C.n + pace(m), m.fire and C.n - 1 end
             end
             if m.real and m.ty == SHOTGUN and m.arm == arm then
                 local d = C.n - (m.shot or -999)
@@ -3632,7 +3669,7 @@ C.carlos_setup = function()
                 end
                 shoots(m)
                 if m.fire then m.fire = C.n - 1 end
-                m.shot, m.till, m.tap, m.shots = C.n, C.n + pace(m), nil, (m.shots or 0) + 1
+                m.shot, m.till, m.shots = C.n, C.n + pace(m), (m.shots or 0) + 1
                 if m.shots <= 12 then told(string.format("player %d: shell %d, %s frames after the one before, forbidden %d times", m.i, m.shots, d < 999 and tostring(d) or "many", m.kept or 0)) end
                 return false
             end
@@ -3662,15 +3699,6 @@ C.carlos_setup = function()
             m.given = C.n
         end
     end, nil)
-    local function again(m)                         -- between two shots: a press just before the end counts, as with Jill
-        if not m.till then return end
-        local pull = pulled(m)
-        if pull and not m.pull then m.tap = C.n end
-        m.pull = pull
-        if C.n < m.till then return end
-        if m.tap and not pull and m.till - m.tap <= early(m) then m.fire, watch = C.n + 10, max(watch, C.n + 30) end
-        m.till, m.tap = nil, nil
-    end
     ------------------------------------------------ the shotgun
     -- The motion of its shot turns his whole body, with the weapon at his waist, and is added on top of the one for aiming. It is weakened.
     local function soften(m, c, hold)
@@ -3706,7 +3734,7 @@ C.carlos_setup = function()
     end
     ------------------------------------------------ where the barrel points
     -- While aiming, the game turns his back and his arms until the barrel points at what the reticle marks. How much each joint turns is written
-    -- down for each weapon, and with one that is not in the list only the head would turn: he gets what another weapon of his has. A magnum,
+    -- down for each weapon, and with one that is not in the list only the head would turn: he gets what another weapon of his has. The magnum,
     -- which uses the motions of a pistol, turns like that pistol.
     local VALUE, OTHERS = "getValue(offline.EquipmentDefine.WeaponType)", { 21, 22, 7, 4, 3 }
     local function eyes(m, c)                       -- the part of the game that does it (LookAtBase.Work)
@@ -3799,7 +3827,7 @@ C.carlos_setup = function()
             g = a and obj(a:call("get_GameObject"))
             local t = g and obj(g:call("get_Transform"))
             m.ty, m.arm, m.aim, m.gun, m.root = ty, a and addr(a), 0, a and a:add_ref() or nil, t and t:add_ref() or nil
-            m.till, m.tap, m.fire, m.ban, m.parts = nil, nil, m.fire and C.n - 1, nil, nil
+            m.till, m.fire, m.ban, m.parts = nil, m.fire and C.n - 1, nil, nil
         end
         if a and (not m.parts or C.n % 60 == i) then m.parts = (a:call("get_WeaponParts") or 0) & 7 end
         m.aim = hold and m.aim + 1 or 0
@@ -3809,7 +3837,6 @@ C.carlos_setup = function()
         else m.till, m.fire = nil, m.fire and C.n - 1 end
         reload(m, c)
         if m.on then
-            again(m)
             soften(m, c, hold)
             if m.aim == 45 and C.n - (m.shot or -999) > 90 then report(m, c) end
         end
