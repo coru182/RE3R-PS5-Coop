@@ -433,8 +433,41 @@ function S.start(C, H)
     })
     C.board = board
 
-    ------------------------------------------------ every frame
+    ------------------------------------------------ player 2 cannot move
+    -- After some scenes their character stays where it is, whatever is pressed. When someone pushes the stick one way and another for five
+    -- seconds and nothing happens, the report keeps what the character was doing, and player 2 reads how to get out of it.
     local HINT = 2700                               -- frames between two hints
+    local PUSHED, STAYS, MARKS = 300, 0.15, 5       -- frames pushing, metres, and how many times it goes into the report
+    local function beat(c)                          -- how far their motion is: nobody's goes on while the game is stopped by something to read
+        local m = obj(c:call("get_Motion"))
+        local l = m and obj(m:call("getLayer", 0))
+        return l and l:call("get_Frame") or 0
+    end
+    local function stuck(l)                         -- l: their stick
+        local k = s.push
+        if not l or not here() or not s.greeted or C.menu or C.down or board.open or H.busy() or C.bag and C.bag.open or (C.mask or 0) & 1 ~= 0 then s.push = nil return end
+        if l.x * l.x + l.y * l.y < 0.4 then
+            if k and C.n - k.last > PUSHED then s.push = nil end
+            return
+        end
+        local p = C.tr2:call("get_Position")
+        if not k or (p.x - k.x) ^ 2 + (p.y - k.y) ^ 2 + (p.z - k.z) ^ 2 > STAYS * STAYS then k = { x = p.x, y = p.y, z = p.z, n = 0, ways = 0 } s.push = k end
+        local now = beat(C.p1) + beat(C.p2)
+        k.last, k.beat, now = C.n, now, now ~= k.beat
+        if not now then return end
+        k.n = k.n + (C.p2:call("get_IsJack") == true and 0.3 or 1)          -- a grab holds them for a while
+        k.ways = k.ways | 1 << floor(math.atan(l.y, l.x) / (math.pi / 2) + 0.5) % 4      -- right, up, left, down
+        if k.n < PUSHED or k.ways & (k.ways - 1) == 0 then return end
+        s.push, s.stuck = nil, (s.stuck or 0) + 1
+        told("player 2 pushes the stick and does not move")
+        if s.stuck <= MARKS and C.report then C.report.mark(2, "player 2 cannot move") end
+        if C.n - (s.freed or -99999) > HINT then
+            s.freed = C.n
+            say("Stuck? Hold the touchpad and press Options to leave, and again to come back", "¿No se mueve? Mantené el panel táctil y apretá Options para salir, y otra vez para volver a entrar", 8, 2)
+        end
+    end
+
+    ------------------------------------------------ every frame
     local function pressed(p)
         local l = p:call("get_AxisL")
         return { buttons = p:call("get_Button") or 0, x = l.x, y = l.y }
@@ -485,6 +518,7 @@ function S.start(C, H)
             else join() end
         end
         try("sweep", sweep)
+        try("stuck", stuck, pads[2])
         if C.n % 4 == 0 then try("saves", clean_saves) end
         local gone = C.p2 ~= nil and not C.pad      -- without its controller player 2 stands still: better to say why
         if gone ~= (s.gone == true) then

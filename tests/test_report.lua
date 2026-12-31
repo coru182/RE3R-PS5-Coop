@@ -119,6 +119,8 @@ check("and it ends the same way", said("the mod: co-op") ~= nil and said("errors
 R = world(2) singles = {} C.p1.m.get_StayArea = false
 R.mark(nil)
 check("without the managers of the game", said("marked by player ?, frame 1000, part ? of the story, difficulty ?") ~= nil and said("in ?, health 900") ~= nil and said("enemies: 0 in all; none") ~= nil)
+R = world(2) R.mark(2, "player 2 cannot move")
+check("one that nobody asked for says why", R.n == 1 and said("[mark 1] ================ player 2 cannot move, frame 1000, part") ~= nil and said("marked by") == nil)
 R = world(2) W.scenario, W.location = 999, 77
 R.mark(1)
 check("a number without a name is written as it is", said("part 999 of the story") ~= nil and said("in 77/st03_101_0") ~= nil)

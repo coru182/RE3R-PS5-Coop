@@ -132,10 +132,10 @@ function __report(C, H)
         for e, t in pairs(H.errors or {}) do n, last = n + t, e end
         return string.format("co-op %.2f ms (max %.1f), hooks %s, waits %s, memory %s KB, errors so far %d%s", a or 0, x or 0, tostring(h), tostring(m), tostring(k), n, last and ", one of them " .. last or "")
     end
-    function R.mark(who)                            -- who: the player that asked for it; gives its number
+    function R.mark(who, why)                       -- who: the player that asked for it; why: when nobody did. Gives its number
         R.n = R.n + 1
         local s, d = story()
-        line("", string.format("================ marked by player %s, frame %d, part %s of the story, difficulty %s", tostring(who or "?"), C.n, s, d))
+        line("", string.format("================ %s, frame %d, part %s of the story, difficulty %s", why or "marked by player " .. tostring(who or "?"), C.n, s, d))
         for i = 1, 2 do
             part("player " .. i, person, i)
             part("player " .. i .. " moves", motion, i)

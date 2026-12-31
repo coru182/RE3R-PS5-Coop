@@ -14,6 +14,7 @@ Not yet confirmed on console. Builds 44 and 45 change nothing in how weapons, en
 - *Weapons on joining*: with *Only their own*, Carlos arrives with his rifle, his pistol, his knife and grenades, and player 1 hands over the rest.
 - *Start over with their things* puts player 2's ammo, healing items, shortcuts and weapons back as they were the first time.
 - With *Join automatically* on, if the last run ended right after player 2 joined, the next one waits for the buttons.
+- If player 2 pushes the stick one way and another for five seconds and their character stays where it is, their half says how to get out of it, and the report keeps what the character was doing. It was seen after some scenes.
 
 ## 44: 0.1.0-alpha
 

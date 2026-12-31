@@ -60,6 +60,7 @@ local function person(ty, in_world)                     -- a character with its 
     local c = make("offline.survivor.npc.NpcCondition", { get_SurvivorType = ty, get_GameObject = go, get_IsJack = false, get_NpcController = ctrl, get_HitPointController = hp, get_JackDominator = jack,
         get_Think = make("Think", { get_BehaviorTree = tree }), get_Equipment = make("Equipment", { get_Arms = { arm } }) })
     c.go, c.arm, c.tree, c.ctrl, c.hp, c.jack = go, arm, tree, ctrl, hp, jack
+    c.m.get_Motion = W.motion
     go.owner = c
     if in_world then W.npc = c end
     return c
@@ -75,7 +76,10 @@ end
 local function world(o)                                 -- o: file (options), items (player2.json), past (last_run.json), npc, jill, tongue, pad
     o = o or {}
     lines, missing, files, killed, screen, language = {}, {}, { ["coop_settings.json"] = o.file, ["player2.json"] = o.items, ["last_run.json"] = o.past }, {}, {}, o.tongue or 1
-    W = { busy = false, coming = false, prefabs = {}, outs = {}, removed = {}, let = {}, kept = 0, rays = 0, brought = 0, forgot = 0, chosen = 0 }
+    W = { at = { x = 0, y = 0, z = 0 }, busy = false, coming = false, prefabs = {}, outs = {}, removed = {}, let = {}, kept = 0, rays = 0, brought = 0, forgot = 0, chosen = 0 }
+    local layer = make("via.motion.TreeLayer", { get_Frame = function() if not W.paused then W.beat = (W.beat or 0) + 1 end return W.beat or 0 end })
+    W.motion = make("via.motion.Motion", { getLayer = function(_, i) return i == 0 and layer or nil end })
+    W.tr2 = make("via.Transform", { get_Position = function() return W.at end })
     dofile("ingame/menu.lua") dofile("ingame/session.lua")
     __draw = {}
     S = __session
@@ -95,7 +99,7 @@ local function world(o)                                 -- o: file (options), it
     C = { n = 1000, p1 = nil, pad = o.pad ~= false and pad(o.pad) or nil, pad1 = pad() }
     C.keep = function() W.kept = W.kept + 1 end
     C.start_over = function() W.over = (W.over or 0) + 1 return true end
-    C.report = { n = 0, mark = function(who) C.report.n, W.marked = C.report.n + 1, who end }
+    C.report = { n = 0, mark = function(who, why) C.report.n, W.marked, W.why = C.report.n + 1, who, why end }
     C.rays_back = function() W.rays = W.rays + 1 end
     C.bring = function() W.brought = W.brought + 1 end
     C.forget = function() W.forgot = W.forgot + 1 C.p2, C.tr2, C.view, C.story = nil, nil, nil, nil end
@@ -105,7 +109,7 @@ local function world(o)                                 -- o: file (options), it
         let_go = function(c) W.let[#W.let + 1] = c end, busy = function() return W.busy end, coming = function() return W.coming end }
     if o.npc then person(o.npc, true) end
     S.start(C, H)
-    W.p1 = make("PlayerCondition", { get_SurvivorType = o.jill == false and 0 or 2 })
+    W.p1 = make("PlayerCondition", { get_SurvivorType = o.jill == false and 0 or 2, get_Motion = W.motion })
 end
 local function frames(n, playing)                       -- n frames; the game makes the character some frames after player 2 joins
     for _ = 1, n or 1 do
@@ -114,7 +118,7 @@ local function frames(n, playing)                       -- n frames; the game ma
         if W.out_at and W.npc and C.n - W.out_at > (W.slow or 3) then W.npc.alive = false W.npc = nil W.out_at = nil end
         S.step(playing ~= false)
         if playing ~= false and C.joined and not C.leaving and not C.sweeping and not C.p2 and not W.empty then
-            if W.npc then C.claim(W.npc, false) C.p2, C.tr2, C.view = W.npc, {}, true
+            if W.npc then C.claim(W.npc, false) C.p2, C.tr2, C.view = W.npc, W.tr2, true
             else
                 W.coming = true
                 W.wait = (W.wait or 0) + 1
@@ -123,7 +127,7 @@ local function frames(n, playing)                       -- n frames; the game ma
                     local c = person(0, true)
                     local i = make("PrefabInfo", { get_RoleType = 2, get_GameObject = c.go }) i.go, i.npc = c.go, c
                     W.prefabs = { make("PrefabInfo", { get_RoleType = 1, get_GameObject = c.go }), i }
-                    C.claim(c, true) C.p2, C.tr2, C.view = c, {}, true
+                    C.claim(c, true) C.p2, C.tr2, C.view = c, W.tr2, true
                 end
             end
         end
@@ -543,6 +547,58 @@ world({ file = { auto = true }, past = "?" })
 frames(200)
 check("a file that is not what it should be does not matter", C.joined and S.past == nil)
 clean("after another one")
+
+---------------------------------------------------------------- player 2 cannot move
+local STUCK = "Stuck? Hold the touchpad and press Options"
+local function push(x, y, n, walks) C.pad.x, C.pad.y = x, y for _ = 1, n do if walks then W.at = { x = W.at.x + x * walks, y = 0, z = W.at.z + y * walks } end frames(1) end C.pad.x, C.pad.y = 0, 0 end
+local function joined(o) world(o) frames(100) both() frames(60) end
+joined()
+push(0, 1, 400, 0.03)
+check("walking is not being stuck", C.report.n == 0 and shows(STUCK) == nil)
+push(0, 1, 700)
+check("nor is pushing against a wall", C.report.n == 0 and shows(STUCK) == nil)
+push(1, 0, 3)
+check("one way and another for five seconds, and nothing: it is", C.report.n == 1 and W.marked == 2 and W.why == "player 2 cannot move" and said("player 2 pushes the stick and does not move"))
+check("player 2 reads how to get out of it, on their half", (shows(STUCK) or 0) > 960)
+frames(600) push(0, 1, 200) push(-1, 0, 200)
+check("again: the report has it, and the message waits", C.report.n == 2 and shows(STUCK) == nil)
+frames(3000) push(0, 1, 200) push(-1, 0, 200)
+check("later on it is said again", C.report.n == 3 and shows(STUCK) ~= nil)
+for _ = 1, 4 do push(0, 1, 200) push(-1, 0, 200) end
+check("and five times in the report are enough", C.report.n == 5 and C.session.stuck >= 7)
+joined()
+for _ = 1, 8 do push(0, 1, 60) push(1, 0, 60, 0.03) end
+check("who gets away is not stuck", C.report.n == 0)
+joined()
+push(0.2, 0.3, 400) push(-0.3, 0.1, 400)
+check("a stick that is barely pushed does not count", C.report.n == 0)
+push(0, 1, 200) frames(400) push(1, 0, 200)
+check("nor what was pushed long before", C.report.n == 0)
+joined()
+W.paused = true push(0, 1, 400) push(1, 0, 400)
+check("a game stopped by something to read is not being stuck", C.report.n == 0)
+W.paused = false push(0, 1, 200) push(1, 0, 200)
+check("when it goes on, it counts", C.report.n == 1)
+for _, k in ipairs({ { "player 1's inventory", function(v) C.menu = v or nil end }, { "a scene", function(v) W.busy = v end }, { "being down", function(v) C.down = v or nil end },
+    { "their inventory", function(v) C.bag = { open = v } end }, { "what the game itself does not let them do", function(v) W.mask.f.Bits = v and 1 or 0 end } }) do
+    joined()
+    k[2](true) push(0, 1, 200) push(1, 0, 200)
+    check("not with " .. k[1], C.report.n == 0)
+    k[2](false) push(0, 1, 200) push(1, 0, 200)
+    check("but after it", C.report.n == 1)
+end
+joined()
+C.p2.m.get_IsJack = true
+push(0, 1, 400) push(1, 0, 400)
+check("a grab may take longer", C.report.n == 0)
+push(0, 1, 400)
+check("but not that long", C.report.n == 1)
+joined({ tongue = 5 })
+push(0, 1, 200) push(1, 0, 200)
+check("in Spanish too", shows("¿No se mueve? Mantené el panel táctil") ~= nil)
+C.report = nil push(0, 1, 200) push(1, 0, 200)
+check("and without the report nothing breaks", C.session.stuck == 2)
+clean("being stuck")
 
 ---------------------------------------------------------------- Spanish
 world({ tongue = 5 })

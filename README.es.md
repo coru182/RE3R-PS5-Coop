@@ -189,7 +189,7 @@ Los avisos del programa que carga el mod están siempre en inglés.
 | *Apagá el trazado de rayos en Opciones, Gráficos* | El mod no lo pudo apagar solo. Apagalo en las opciones del juego |
 | *the last run ended in a crash*, *the last run was cut short* | [Mandá el informe](#reportar-un-problema) de esa vez. Es `re3coop_crash.txt` |
 
-- **El jugador 2 queda trabado** o deja de moverse, por ejemplo después de una escena: que salga y vuelva a entrar. Vuelve como un personaje nuevo al lado del jugador 1.
+- **El jugador 2 queda trabado** o deja de moverse, por ejemplo después de una escena: que salga y vuelva a entrar. Vuelve como un personaje nuevo al lado del jugador 1. El mod se da cuenta solo después de cinco segundos de mover el stick, lo avisa en su mitad y lo anota en el informe.
 - **Se cuelga la consola:** reiniciala, no repitas los mismos pasos y mandá el informe.
 - **Para empezar de cero**, borrá `/data/re3core/data` con el juego cerrado. Ahí están las opciones y las cosas del jugador 2, nunca tus partidas.
 

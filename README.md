@@ -188,7 +188,7 @@ What player 2 carries is in `player2.json`, in the same folder, and is the same 
 | *Turn ray tracing off in Options, Graphics* | The mod could not turn it off by itself. Do it in the game's options |
 | *the last run ended in a crash*, *the last run was cut short* | [Send its report](#reporting-a-problem). It is `re3coop_crash.txt` |
 
-- **Player 2 is stuck** or stops moving, for example after a cutscene: leave and join again. They come back as a new character next to player 1.
+- **Player 2 is stuck** or stops moving, for example after a cutscene: leave and join again. They come back as a new character next to player 1. The mod notices it by itself after five seconds of pushing the stick, says it on their half and writes it in the report.
 - **The console hangs:** restart it, do not repeat the same steps, and send the report.
 - **To start from nothing**, delete `/data/re3core/data` with the game closed. It has the options and player 2's things, never your saves.
 
