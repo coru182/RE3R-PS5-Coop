@@ -68,6 +68,7 @@ test-lua:
 	$(LUA_BIN) tests/test_give.lua
 	$(LUA_BIN) tests/test_box.lua
 	$(LUA_BIN) tests/test_camera.lua
+	$(LUA_BIN) tests/test_names.lua
 	$(LUA_BIN) tests/test_playable.lua
 	$(LUA_BIN) tests/test_report.lua
 test-ctx: tests/test_ctx.c ingame/ctx.c $(wildcard ingame/*.h)

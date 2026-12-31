@@ -29,7 +29,9 @@ enum { NMODULES = sizeof module / sizeof *module };
 #define DETACH 0
 #endif
 #define VERSION "0.1.0-alpha"
-#define BUILD   "46"
+#define BUILD   "47"
+#define WHO     "re3coop " BUILD                         /* which one is running goes in front of everything that is shown */
+#define WHOLE   "re3coop " VERSION ", build " BUILD
 static FILE *flog;
 static double started;
 static double clock_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
@@ -39,6 +41,16 @@ void say(const char *f, ...) {                           /* each line of the rep
     printf("%s\n", s); fflush(stdout);
     unsigned t = (unsigned)(clock_s() - started);
     if (flog) { fprintf(flog, "%3u:%02u %s\n", t / 60, t % 60, s); fflush(flog); fsync(fileno(flog)); }
+}
+/* What only says how it is going is not shown with "Debug messages" off, an option of the co-op menu. It is looked at each time: it may have
+ * changed while the game was open. Problems are always shown. */
+static void tell(const char *m) {
+    static char b[4096]; char p[300], *k;
+    snprintf(p, sizeof p, "%s/data/coop_settings.json", plat_dir());
+    FILE *f = fopen(p, "rb"); size_t n = f ? fread(b, 1, sizeof b - 1, f) : 0;
+    if (f) fclose(f);
+    b[n] = 0; k = strstr(b, "\"messages\"");
+    if (k && !strncmp(k + 10 + strspn(k + 10, " \t\r\n:"), "false", 5)) say("not shown: %s", m); else plat_notify(m);
 }
 /* ---- the reports: re3coop.txt is this run and re3coop_prev.txt the one before it. The report of a crash is easy to lose, because sending the
  * payload again, even with the game closed, starts a new one: it is also kept apart, and the scripts are told how that run ended. */
@@ -76,7 +88,7 @@ static void keep_past(void) {                            /* once it is known tha
     if (past.end == WELL || !copy(r_prev, r_crash)) return;
     bool soon = past.joined >= 0 && past.last - past.joined < 60;        /* right after player 2 joined */
     say("  the run before this one %s%s: its report is kept in re3coop_crash.txt", past.end == CRASHED ? "ended in a crash" : "was cut short", soon ? " right after player 2 joined" : "");
-    plat_notify(past.end == CRASHED ? "re3coop: the last run ended in a crash. Its report is re3coop_crash.txt." : "re3coop: the last run was cut short. Its report is re3coop_crash.txt.");
+    plat_notify(past.end == CRASHED ? WHO ": the last run ended in a crash. Its report is re3coop_crash.txt." : WHO ": the last run was cut short. Its report is re3coop_crash.txt.");
     snprintf(p, sizeof p, "%s/data", plat_dir()); mkdir(p, 0777);
     snprintf(p, sizeof p, "%s/data/last_run.json", plat_dir());
     FILE *f = fopen(p, "wb");
@@ -85,9 +97,9 @@ static void keep_past(void) {                            /* once it is known tha
 static int end(int r, const char *msg) {
     char s[400];
     keep_past();
-    snprintf(s, sizeof s, "re3coop: %s", msg);
+    snprintf(s, sizeof s, WHO ": %s", msg);
     say("RESULT: %s", msg);
-    plat_notify(s);
+    if (r) plat_notify(s); else tell(s);
     if (flog) fclose(flog);
     return r;
 }
@@ -288,7 +300,7 @@ static void save_file(uint64_t mem, const Arena *h) {
         if (f && fclose(f)) ok = false;
         if (ok) { rename(p, k); ok = !rename(t, p); }
     }
-    if (ok) nsaved++; else { static int told; say("  could not save %s", name); if (!told++) plat_notify("re3coop: could not save player 2 data. See re3coop.txt."); }
+    if (ok) nsaved++; else { static int told; say("  could not save %s", name); if (!told++) plat_notify(WHO ": could not save player 2 data. See re3coop.txt."); }
     put(mem + offsetof(Arena, out_state), &zero, 4);
 }
 static uint64_t tsc_rate(void) {
@@ -309,7 +321,7 @@ static uint32_t drain(uint64_t mem, uint32_t from, uint32_t to) {
         char *at = strstr(l, "] @");                     /* the script wants it shown on screen */
         if (!at) continue;
         char m[300];
-        snprintf(m, sizeof m, "re3coop: %s", at + 3);
+        snprintf(m, sizeof m, WHO ": %s", at + 3);
         if (!strncmp(at + 3, "END ", 4)) { finished = true; snprintf(last_msg, sizeof last_msg, "%s", at + 7); }
         else if (!strncmp(at + 3, "FAILED", 6)) { finished = failed = true; snprintf(last_msg, sizeof last_msg, "%s", at + 3); }
         else plat_notify(m);
@@ -391,7 +403,7 @@ static const char *no_game(const Proc *ps, int n, char *msg, size_t size) {
 int main(void) {
     char msg[400];
     started = clock_s();
-    plat_notify("re3coop " VERSION ": starting. Stay in the main menu until the next message.");
+    tell(WHOLE ": starting. Stay in the main menu until the next message.");
     mkdir(plat_dir(), 0777);
     snprintf(r_now, sizeof r_now, "%s/re3coop.txt", plat_dir());
     snprintf(r_prev, sizeof r_prev, "%s/re3coop_prev.txt", plat_dir());
@@ -449,7 +461,7 @@ int main(void) {
         uint8_t room[BRIDGE_ROOM]; bool clean = ptrs_free && plat_peek(pid, cave, room, sizeof room);
         for (size_t i = 0; i < sizeof room && clean; i++) clean = !room[i];
         if (!clean) return end(1, "there is no room for the mod in this version of RE3. Close the game, open it again and retry. Nothing was modified.");
-        plat_notify("re3coop: trying a version of RE3 that is new to the mod. Please send the report, even if everything works.");
+        plat_notify(WHO ": trying a version of RE3 that is new to the mod. Please send the report, even if everything works.");
     }
 
     /* 2. prepare everything on this side */

@@ -2,9 +2,20 @@
 
 Numbers are the builds of `re3coop.elf`, written in the first line of the log.
 
-## 46: 0.1.0-alpha
+## 47: 0.1.0-alpha
 
 Not yet confirmed on console.
+
+- Player 2 opens the item box. The game has two kinds of box, and build 46 only looked for one of them. Whatever lies next to it that player 2 cannot take no longer gets in the way of the button.
+- Player 2 pushes doors as player 1 does: from the same distance, with a hand if they walk and with the shoulder if they run, with the same wait, and with the weight of the door. They bump into the ones that are locked. Until now it opened by itself when they were almost two metres away. This goes for every door that swings, with one leaf or two.
+- When player 1 goes on and the game switches off anything around player 2, they go with player 1. Before, only the map of the floor they were standing on counted, and a wall, a gate or a sign in front of them could be of another one and disappear.
+- The icons over things, and their labels, have the right shape from the first frame. They were drawn too wide for a moment when they appeared, and on coming back from the inventory or the map.
+- The messages at the top of the screen say which build is running. *Debug messages*, on the page *Report* of the co-op menu, turns them off. Problems are always shown.
+- A passage of player 2 could take for its own what another mechanism did at the same moment.
+
+## 46: 0.1.0-alpha
+
+On console, enemies that die far from player 1 now fall smoothly. Player 2 could not open the item box, see build 47. The rest is not confirmed.
 
 - Player 2 opens the item box, with **Cross** next to it. It is the same one for both: what one leaves, the other finds, and it is kept in player 1's save as always. The list is the game's own, next to player 2's inventory and on their half, with the name of each thing, how many there are and a line that says why something cannot be taken out or stored. It does not stop the game. What the story needs has to be taken out by player 1.
 - Enemies that die far from player 1 fall as smoothly as they walked. The game animates an enemy less often the farther it is from player 1; the mod already prevented that for the living ones, but let go of them as soon as they died.

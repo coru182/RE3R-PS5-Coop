@@ -7,7 +7,9 @@ function __box(C, H)
     local try, single, obj, addr = H.try, H.single, H.obj, H.addr
     local bag, G, K, logs = C.bag, C.share, {}, 0
     C.box = K
-    local KIND, STORE = N .. "escape.gimmick.action.EsGimmickItemLocker", N .. "gimmick.action.GimmickItemLockerControl"
+    -- The game has two kinds of box. Both have this control, which keeps the list. A state machine opens most of them for player 1
+    -- (fsmv2.SwitchItemToInventory); the others have a body that does it by itself.
+    local STORE, ITSELF = N .. "gimmick.action.GimmickItemLockerControl", N .. "escape.gimmick.action.EsGimmickItemLocker"
     local COPY = "setData(offline.gamemastering.InventoryManager.ItemData)"
     local WEAPON = "setWeapon(offline.EquipmentDefine.WeaponType, offline.EquipmentDefine.WeaponParts, System.Int32, offline.gamemastering.Item.ID, offline.gamemastering.InventoryManager.ItemExData)"
     local REACH, SEE, AWAY, LID, SOON = 1.7, 4, 2.6, 0.85, 12       -- metres: to open it, to mark it, to leave it by walking away, up to its lid, and to get its list ready
@@ -48,14 +50,16 @@ function __box(C, H)
         if q.arm then return t:get_method("isFatWeapon"):call(nil, q.ty, q.parts) == true end
         return t:get_method("isFatItem"):call(nil, q.id) == true
     end
-    local function stock(e)                         -- the list itself
-        if not e.c then
-            local c = H.comp(e.go, STORE)
-            e.c = c and c:add_ref()
-        end
-        return e.c and obj(e.c:get_field("StorageItems"))
+    local function stock(e)                         -- the list itself: Carlos has another one in his part of the game
+        return obj(e.c:get_field(e.c:call("Is2ndBox") == true and "StorageItems2nd" or "StorageItems"))
     end
-    local function busy(e) return e.g:call("get_Rno") ~= 0 end      -- player 1 is using it: the game works on a copy, which it puts back at the end
+    local function busy(e)                          -- player 1 is using it: the game works on a copy, which it puts back at the end
+        if e.g then return e.g:call("get_Rno") ~= 0 end
+        local m = single("gamemastering.GimmickEventManager")
+        local f = m and obj(m:get_field("_BitCantCallInventory"))
+        return f ~= nil and (f:get_field("Flag") or 0) & 1 ~= 0     -- CantCallInventory.FSM_ADDITEM, from beginning to end
+    end
+    local function here(e) return e.c:call("get_Valid") == true and e.go:call("get_Valid") == true end
     local function first(l, i)                      -- what there is in that place: weapon, item, how many
         local o = obj(l:call("get_Item", i))
         local d = o and obj(o:get_field("DefaultItem"))
@@ -222,23 +226,81 @@ function __box(C, H)
     end
 
     ------------------------------------------------ which one, opening it and closing it
+    local met, lone, info = {}, {}, nil             -- the ones already seen, by their control; those without a body, and for how many searches
+    local function lids(e)                          -- how its lid moves: a state of its body or a motion, by their names; and all of that for the log
+        local fsm, m, names = H.comp(e.go, "via.motion.MotionFsm2"), H.comp(e.go, "via.motion.Motion"), {}
+        for _, w in ipairs({ "Open", "Close" }) do
+            for _, k in ipairs({ w, w:upper(), w:lower() }) do
+                if fsm and not e[w] and fsm:call("hasNode(System.String)", k) == true then e[w] = { state = k } names[#names + 1] = "state " .. k end
+            end
+        end
+        for i = 0, min(4, m and m:call("getActiveMotionBankCount") or 0) - 1 do
+            local bank = obj(m:call("getActiveMotionBank", i))
+            local id = bank and bank:call("get_BankID")
+            for j = 0, id and min(12, m:call("getMotionCount(System.UInt32)", id) or 0) - 1 or -1 do
+                info = info or sdk.create_instance("via.motion.MotionInfo"):add_ref()
+                if m:call("getMotionInfoByIndex(System.UInt32, System.UInt32, via.motion.MotionInfo)", id, j, info) == true then
+                    local s = tostring(info:call("get_MotionName"))
+                    names[#names + 1] = s
+                    for _, w in ipairs({ "Open", "Close" }) do
+                        if not e[w] and s:lower():find(w:lower(), 1, true) then e[w] = { m = m:add_ref(), bank = id, id = info:call("get_MotionID") } end
+                    end
+                end
+            end
+        end
+        return names
+    end
+    local function meet(e, go)                      -- a box, or one whose body has just arrived: where it is and what it is like
+        e.go, e.at, e.Open, e.Close = go:add_ref(), addr(go), nil, nil
+        local body, own = e.c:call("get_MyGimmickBody"), e.c:call("get_GameObject")
+        e.g = H.comp(go, ITSELF) or H.comp(own, ITSELF)
+        e.g = e.g and e.g:add_ref()
+        local p, q = go:call("get_Transform"):call("get_Position"), body and body:call("getCommonCenterPos")
+        e.x, e.y, e.z = p.x, p.y, p.z
+        if q and (q.x - p.x) ^ 2 + (q.z - p.z) ^ 2 < 4 then     -- the middle of what is seen of it
+            e.x, e.z = q.x, q.z
+            if q.y - p.y < 0.15 then e.y = q.y - 0.45 end       -- its place is not on the floor
+        else q = nil end
+        local names, list = body and try("the lid of the item box", lids, e) or {}, stock(e)
+        told(string.format("a box: %s, body %s, %s, at %.2f %.2f %.2f, seen at %s, %s things%s, lid: %s", tostring(own:call("get_Name")), tostring(go:call("get_Name")),
+            e.g and "opens by itself" or "opened by a state machine", p.x, p.y, p.z, q and string.format("%.2f %.2f %.2f", q.x, q.y, q.z) or "the same place", list and list:call("get_Count") or "no",
+            e.c:call("Is2ndBox") == true and " in the second list" or "", #names > 0 and table.concat(names, " ", 1, min(#names, 16)) or "does not move"))
+    end
     local function find()
         local sc = H.native("get_CurrentScene")
-        local all, out = sc and sc:call("findComponents(System.Type)", sdk.typeof(KIND)), {}
-        for _, g in ipairs(all and all:get_elements() or {}) do
-            local go = g:call("get_Valid") == true and g:call("get_GameObject")
+        local all, out, now, bare = sc and sc:call("findComponents(System.Type)", sdk.typeof(STORE)), {}, {}, {}
+        for _, c in ipairs(all and all:get_elements() or {}) do
+            local own = c:call("get_Valid") == true and c:call("get_GameObject")
+            local go = own and c:call("get_MyGimmickBodyObject")
+            if go and go:call("get_Valid") ~= true then go = nil end
+            if own and not go and H.comp(own, "via.render.Mesh") then go = own end
+            local id = addr(c)
+            if own and not go then                  -- without a body there is nothing to open yet; if it never comes, where the control is
+                bare[id] = (lone[id] or 0) + 1
+                if bare[id] == 1 then told("a box without a body for now: " .. tostring(own:call("get_Name"))) end
+                if bare[id] > 3 then go = own end
+            end
             if go then
-                local p = go:call("get_Transform"):call("get_Position")
-                out[#out + 1] = { g = g:add_ref(), go = go:add_ref(), id = addr(g), x = p.x, y = p.y, z = p.z }
+                local e = met[id] or { c = c:add_ref(), id = id }
+                if e.at ~= addr(go) then try("the item box", meet, e, go) end
+                now[id] = e
+                if e.x then out[#out + 1] = e end
             end
         end
         if #out ~= #list then told("item boxes in the scene: " .. #out) end
-        list = out
+        list, met, lone = out, now, bare
     end
     local function lid(e, open)                     -- it moves and sounds as when player 1 uses it
+        local w = open and "Open" or "Close"
         try("the lid of the item box", function()
-            e.g:call("playMotion(System.String)", open and "Open" or "Close")
-            e.g:call("callSe(via.GameObject, System.String, System.String, System.Boolean)", e.go, "SE_Trigger", open and "OPEN" or "CLOSE", false)
+            if e.g then
+                e.g:call("playMotion(System.String)", w)
+                e.g:call("callSe(via.GameObject, System.String, System.String, System.Boolean)", e.go, "SE_Trigger", w:upper(), false)
+            elseif e.Open and e.Close then          -- one that could not be closed again stays as it is
+                local k = e[w]
+                if k.state then e.c:call("get_MyGimmickBody"):call("playMotion(System.String)", k.state)
+                else obj(k.m:call("getLayer", 0)):call("changeMotion(System.UInt32, System.UInt32, System.Single)", k.bank, k.id, 0.0) end
+            end
         end)
     end
     local function saved()                          -- the list the game keeps in the save
@@ -262,13 +324,14 @@ function __box(C, H)
     function K.shut()                               -- the inventory has just been closed (coop.lua)
         local b = bag.box
         bag.box, calm = nil, C.n + 20
-        if b and b.e.g:call("get_Valid") == true and not busy(b.e) then lid(b.e, false) end
+        if b and here(b.e) and not busy(b.e) then lid(b.e, false) end
     end
-    local seen = {}
+    local seen, why = {}, 0
     local function watch(e)                         -- for the log: from where player 1 opens it
         local on = busy(e)
-        if on and not seen[e.id] and logs < 100 then
-            local p, z = C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position"), e.go:call("get_Transform"):call("get_AxisZ")
+        local p = on and not seen[e.id] and logs < 100 and C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position")
+        if p and (p.x - e.x) ^ 2 + (p.z - e.z) ^ 2 < 9 then     -- a state machine marks all of them at once
+            local z = e.go:call("get_Transform"):call("get_AxisZ")
             local dx, dz = p.x - e.x, p.z - e.z
             told(string.format("player 1 opens it from %.2f in front, %.2f to its side and %.2f up", dx * z.x + dz * z.z, dx * z.z - dz * z.x, p.y - e.y))
         end
@@ -279,24 +342,24 @@ function __box(C, H)
         C.chest = nil
         if not C.p1 or not C.p2 or not C.tr2 or C.menu then if b then C.bag_close() end return end
         if C.n - at >= 60 then at = C.n find() end
-        if C.n % 5 == 0 then for _, e in ipairs(list) do if e.g:call("get_Valid") == true then watch(e) end end end
+        if C.n % 5 == 0 then for _, e in ipairs(list) do if here(e) then watch(e) end end end
         local p = C.tr2:call("get_Position")
         if __pieces and __pieces.box_make then
             for _, e in ipairs(list) do if (e.x - p.x) ^ 2 + (e.z - p.z) ^ 2 < SOON * SOON then __pieces.box_make() break end end
         end
         if b then
             local e = b.e
-            if e.g:call("get_Valid") ~= true or busy(e) or (e.x - p.x) ^ 2 + (e.z - p.z) ^ 2 > AWAY * AWAY then return C.bag_close() end
+            if not here(e) or busy(e) or (e.x - p.x) ^ 2 + (e.z - p.z) ^ 2 > AWAY * AWAY then return C.bag_close() end
             if C.n - b.t >= 30 then K.read() end
             return
         end
-        if bag.open or C.down or C.hold or C.near or C.gate or not H.gun().list or C.p2:call("get_IsJack") == true then return end
+        if bag.open or C.down or C.hold or C.gate or not H.gun().list or C.p2:call("get_IsJack") == true then return end
         local yaw = C.yaw or 0
         local fx, fz, best, far = sin(yaw), cos(yaw), nil, SEE
         for _, e in ipairs(list) do
             local dx, dy, dz = e.x - p.x, e.y - p.y, e.z - p.z
             local r = sqrt(dx * dx + dz * dz)
-            if r < far and abs(dy) < 1.2 and e.g:call("get_Valid") == true and e.go:call("get_Draw") == true and not busy(e) then
+            if r < far and abs(dy) < 1.2 and here(e) and e.go:call("get_Draw") == true and not busy(e) then
                 if C.n - (e.t or -99) >= 10 then    -- nothing in between, from the chest to its lid; the box itself may get in the way at the end
                     local h = dy + LID - 1.3
                     local l = sqrt(r * r + h * h)
@@ -305,10 +368,20 @@ function __box(C, H)
                 if e.free then best, far = e, r end
             end
         end
-        if not best then return end
-        local dx, dz = best.x - p.x, best.z - p.z
-        local near = far < REACH and (far < 0.6 or dx * fx + dz * fz > 0.2 * far)
-        C.chest = { x = best.x, y = best.y + LID, z = best.z, near = near }
-        if near and (C.tap or 0) & X ~= 0 and C.n >= calm then C.chest = nil open(best, far) end
+        local x = (C.tap or 0) & X ~= 0
+        if best then
+            local front = far < 0.01 and 1 or ((best.x - p.x) * fx + (best.z - p.z) * fz) / far      -- 1 if they face it
+            local close = far < REACH and (far < 0.6 or front > 0.2)
+            -- C.near is an item that goes first: C.items has compared it with where the box was on the frame before.
+            C.chest = { x = best.x, y = best.y + LID, z = best.z, close = close, front = front, near = close and not C.near }
+            if x and C.chest.near and C.n >= calm then C.chest = nil return open(best, far) end
+        end
+        for _, e in ipairs(x and why < 12 and C.n >= calm and list or {}) do        -- for the log: why it does not open
+            local r = sqrt((e.x - p.x) ^ 2 + (e.z - p.z) ^ 2)
+            if r < 2.5 and here(e) then
+                why = why + 1
+                told(string.format("X at %.2f m from the box, %.2f above it: in sight %s, in use %s, drawn %s, an item first %s", r, p.y - e.y, tostring(e.free), tostring(busy(e)), tostring(e.go:call("get_Draw")), tostring(C.near ~= nil)))
+            end
+        end
     end
 end

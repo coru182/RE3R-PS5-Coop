@@ -1207,7 +1207,7 @@ local function shape_setup()     -- in its own function: Lua allows 200 locals p
     local VIEW_TYPE, VIEW_SIZE = 0x1D8, 0x1E0       -- via.gui.View: 0 = screen, 1 = in the world; size it was designed for
     local BIG, SMALL = 0.72, 0.5                    -- height that is kept: comfortable, and the one that always fits
     local FULL = { "Filter", "Fade", "Pillar", "Eyelid", "Danger", "Blood", "Background", "Movie" }     -- they cover the whole screen: left alone
-    local hud = { list = {}, order = {}, at = 0, logged = 0, seen = {}, nodes = {} }
+    local hud = { list = {}, order = {}, at = 0, logged = 0, seen = {}, nodes = {}, known = {}, model = {}, icon = {} }     -- known: the height each interface got, by its name
     local function node(o, at)
         local q = o:read_qword(at)
         return q ~= 0 and sdk.to_managed_object(sdk.to_ptr(q)) or nil
@@ -1279,16 +1279,34 @@ local function shape_setup()     -- in its own function: Lua allows 200 locals p
         end
         return true
     end
+    -- The engine fills the tables of an interface right before drawing it, if the size it keeps is not the one of the output. What it
+    -- puts there depends only on the output and on the size the interface was designed for, so a new one can be given the same as another.
+    local ENTRIES = 29                              -- the scales (10), the ones of the safe area (10) and the anchors (9) are together, 16 bytes each
+    local function design(v) return v:read_float(VIEW_SIZE) * 65536 + v:read_float(VIEW_SIZE + 4) end
+    local function learn(g, v)                      -- keeps what the engine put there
+        local key, m = design(v), { w = g:read_float(FITTED), t = g:read_float(FITTED + 4) }
+        local old = hud.model[key]
+        if old and old.w == m.w and old.t == m.t then return end
+        for i = 0, ENTRIES - 1 do m[i] = { g:read_float(FIT + i * 16), g:read_float(FIT + i * 16 + 4) } end
+        hud.model[key] = m
+    end
+    local function fill(g, v)                       -- one the engine has not got to yet
+        local m = hud.model[design(v)]
+        if not m then return false end
+        for i = 0, ENTRIES - 1 do g:write_float(FIT + i * 16, m[i][1]) g:write_float(FIT + i * 16 + 4, m[i][2]) end
+        g:write_float(FITTED, m.w) g:write_float(FITTED + 4, m.t)
+        return true
+    end
     local function shape(h, on)                     -- corrects the tables of an interface, or gives back the ones it had
         if h.off then return end
         local g, touched = h.g, false
+        if on and h[3] and g:read_float(FIT + 48) == h[3][3] and g:read_float(FIT + 52) == h[3][4] then return end
         local v
         if on then v = on_screen(g) elseif g:call("get_Valid") == true then v = g:call("get_View") end
         if not v then return end
-        if on and g:read_float(FITTED) <= 0 then return end         -- the engine has not filled them yet
-        if on and h[3] and g:read_float(FIT + 48) == h[3][3] and g:read_float(FIT + 52) == h[3][4] then return end
+        if on and g:read_float(FITTED) <= 0 and not (hud.known[h.name] and fill(g, v)) then return end      -- the engine has not filled them yet
         if on and not h.k then
-            local name = name_of(g)
+            local name = h.name
             if not sane(g, v) then
                 h.off = true
                 if not hud.seen[name] and hud.logged < 70 then
@@ -1298,7 +1316,9 @@ local function shape_setup()     -- in its own function: Lua allows 200 locals p
                 end
                 return
             end
-            local notes = measure(h, v)
+            local notes = hud.known[name] and { "as before" } or measure(h, v)
+            h.k = hud.known[name] or h.k
+            hud.known[name] = h.k
             h.quick = h.quick or name:find("Icon") ~= nil or name:find("ItemInfo") ~= nil or name:find("Resist") ~= nil
             for _, t in ipairs(FULL) do if name:find(t) then h.off = true end end
             if not hud.seen[name] and hud.logged < 70 then
@@ -1308,6 +1328,7 @@ local function shape_setup()     -- in its own function: Lua allows 200 locals p
             end
             if h.off then return end
         end
+        if on and sane(g, v) then learn(g, v) end
         for t = 0, 1 do
             for i = 3, 9 do
                 local at, n = (t == 0 and FIT or SAFE) + i * 16, t * 10 + i
@@ -1429,30 +1450,73 @@ local function shape_setup()     -- in its own function: Lua allows 200 locals p
         for _, t in ipairs(LOOSE) do try("icon " .. t[1]:match("[^.]+$"), look, scene, t, was) end
         for a, m in pairs(was) do if not hud.nodes[a] then try("loose icon", put, m, false) end end
     end
-    -- Icons in the world and their label are a new interface each time they appear: waiting for the 60 frame scan leaves them
-    -- squashed until then. They are looked for all the time, one type per frame, and a new one is corrected right there.
-    local FRESH = { LOOSE[3], LOOSE[4], LOOSE[3], LOOSE[4], LOOSE[5], LOOSE[6] }
-    local function fresh(scene)
-        local t = FRESH[C.n % #FRESH + 1]
-        local all, new = scene:call("findComponents(System.Type)", sdk.typeof(t[1])), false
-        for _, b in ipairs(all and all:get_elements() or {}) do
-            local o = b and b:get_field(t[2])
-            local g = o and o:call("get_Component")
-            local a = g and addr(g)
-            if a and not hud.list[a] and on_screen(g) then
-                local id = g:call("get_RenderOutputID")
-                if id == 1 or id == 31 then
-                    if id == 31 then g:call("set_RenderOutputID", 1) end
-                    hud.list[a] = { g = g:add_ref() }
-                    hud.order[#hud.order + 1] = hud.list[a]
-                    new = true
-                    if (hud.found or 0) < 12 then hud.found = (hud.found or 0) + 1 log.info(string.format("new icon %s, corrected %d frames after the last search", name_of(g), C.n - hud.at)) end
+    -- The icons over things and their labels are a new interface each time they appear. The game keeps the ones in use in two lists,
+    -- which are read on every frame: a new one is given its tables, already corrected, before the engine draws it for the first time.
+    local ICONS = { "FloatIconParentDictionary", "ZombieFinishIconParentDictionary" }
+    local function adopt(g)                         -- an interface that may be new
+        local a = addr(g)
+        local h = hud.list[a]
+        if not h then
+            h = { g = g:add_ref(), name = name_of(g) }
+            hud.list[a], hud.order[#hud.order + 1] = h, h
+        end
+        hud.known[h.name] = hud.known[h.name] or BIG
+        h.quick = true
+        if g:call("get_RenderOutputID") == 31 then g:call("set_RenderOutputID", 1) end
+        return h
+    end
+    local function family(go, depth, out)           -- the interfaces of an icon: its own and the ones that hang from it
+        local g = go and comp(go, "via.gui.GUI")
+        if g then out[#out + 1] = adopt(g) end
+        local t = go and depth > 0 and go:call("get_Transform")
+        t = t and t:call("get_Child")
+        for _ = 1, 12 do
+            if not t then break end
+            family(t:call("get_GameObject"), depth - 1, out)
+            t = t:call("get_Next")
+        end
+        return out
+    end
+    function C.icons()                              -- on every frame with the screen split
+        local m = single("gui.GUIMaster")
+        for _, name in ipairs(m and ICONS or {}) do
+            local d = m:get_field(name)
+            local n, e = d and d:get_field("_count") or 0, d and d:get_field("_entries")
+            for i = 0, e and n - 1 or -1 do         -- 24 bytes each from 0x20: two numbers, what it is on, and the icon, or 0 if the place is free
+                local q = e:read_qword(0x30 + i * 24)
+                local k = hud.icon[q]
+                if q ~= 0 and not k then
+                    local b = sdk.to_managed_object(sdk.to_ptr(q))
+                    local go = b and b:call("get_GameObject")
+                    k = go and family(go, 2, {}) or {}
+                    if #k > 0 then
+                        k.b = b:add_ref()           -- while it is held its address is not used for another one
+                        hud.icon[q] = k
+                        if (hud.found or 0) < 12 then
+                            hud.found = (hud.found or 0) + 1
+                            local names = {}
+                            for j, h in ipairs(k) do names[j] = h.name .. (h.g:call("get_Ready") ~= true and " (loading)" or h.g:read_float(FITTED) > 0 and " (already drawn)" or "") end
+                            log.info(string.format("new icon: %s, %d frames after splitting", table.concat(names, " + "), C.n - hud.since))
+                        end
+                    end
+                end
+                if q ~= 0 then
+                    k.at = C.n
+                    for _, h in ipairs(k) do shape(h, true) end
                 end
             end
-            local h = a and hud.list[a]
-            if h then h.quick = true shape(h, true) end
         end
-        if new then look(scene, t, hud.nodes) end
+        for q, k in pairs(hud.icon) do if k.at ~= C.n then hud.icon[q] = nil end end
+    end
+    local function fresh(scene)                     -- a label that does not hang from its icon, in case there is one
+        local lone
+        for _, k in pairs(hud.icon) do lone = lone or #k < 2 end
+        local all = lone and scene:call("findComponents(System.Type)", sdk.typeof(LOOSE[4][1]))
+        for _, b in ipairs(all and all:get_elements() or {}) do
+            local go = b and b:call("get_GameObject")
+            local g = go and comp(go, "via.gui.GUI")
+            if g then shape(adopt(g), true) end
+        end
     end
     function C.shape()                              -- on every frame with the screen split; a few at a time
         if not hud.on then hud.since = C.n end
@@ -1463,10 +1527,17 @@ local function shape_setup()     -- in its own function: Lua allows 200 locals p
             hud.order = {}
             for _, g in ipairs(all and all:get_elements() or {}) do
                 local id = g:call("get_RenderOutputID")
-                if (id == 1 or id == 31) and g:call("get_RenderTarget") == nil and not name_of(g):find("^re3coop") then
+                local name = (id == 1 or id == 31) and g:call("get_RenderTarget") == nil and name_of(g)
+                if name and not name:find("^re3coop") then
                     local a = addr(g)
-                    list[a] = hud.list[a] or { g = g:add_ref() }
+                    list[a] = hud.list[a] or { g = g:add_ref(), name = name }
                     hud.order[#hud.order + 1] = list[a]
+                end
+            end
+            for _, k in pairs(hud.icon) do          -- the icons in use stay, whatever the search says
+                for _, h in ipairs(k) do
+                    local a = addr(h.g)
+                    if not list[a] then list[a], hud.order[#hud.order + 1] = h, h end
                 end
             end
             hud.list, hud.i = list, 0
@@ -1476,7 +1547,7 @@ local function shape_setup()     -- in its own function: Lua allows 200 locals p
         if C.n - hud.since < 30 then
             local new = 24
             for _, h in ipairs(hud.order) do
-                if h.k then try("interface", shape, h, true)
+                if h.k or hud.known[h.name] then try("interface", shape, h, true)
                 elseif new > 0 and C.n - hud.since >= 5 then new = new - 1 try("interface", shape, h, true) end
             end
         else
@@ -1574,26 +1645,28 @@ local function split(on, menu)
 end
 -- If there is a wall between the character and its camera, the camera moves closer. It uses the same ray the character looks for walls with.
 local wall = { k = 1 }
+function C.ray(x, y, z, dx, dy, dz)              -- the scenery on the way, up to 20 centimetres beyond: what it is, how far, out of how much, and where
+    if not wall.filter then
+        local h = single("camera.CameraSystem"):get_field("AsyncCastHandleTerrain")        -- the scenery filter of player 1's camera
+        local f = h and h:get_field("_FilterInfo")
+        wall.filter = f and f:add_ref()
+        if f then log.info(string.format("wall filter: layer %s, mask %x", tostring(f:call("get_Layer")), f:call("get_MaskBits")))
+        elseif C.n > (wall.told or 600) then wall.told = math.huge log.info("no wall filter") end
+    end
+    local who = C.p2 or C.p1                        -- before player 2 is there, player 1's
+    local w = wall.filter and who and who:call("get_WallHitChecker")
+    local l = sqrt(dx * dx + dy * dy + dz * dz)
+    if not w or l < 0.05 then return end
+    local m = (l + 0.2) / l
+    local h = w:call("castRay(via.vec3, via.vec3, via.physics.FilterInfo)", Vector3f.new(x, y, z), Vector3f.new(x + dx * m, y + dy * m, z + dz * m), wall.filter)
+    local q = h and h:get_field("Position")
+    if q then return h, sqrt((q.x - x) ^ 2 + (q.y - y) ^ 2 + (q.z - z) ^ 2), l, q end
+end
 local function free_part(x, y, z, dx, dy, dz)   -- how much of the camera's arm is free, from 0 to 1
     if wall.off then return 1 end
     local ok, e = pcall(function()
-        if not wall.filter then
-            local h = single("camera.CameraSystem"):get_field("AsyncCastHandleTerrain")    -- the scenery filter of player 1's camera
-            local f = h and h:get_field("_FilterInfo")
-            wall.filter = f and f:add_ref()
-            if f then log.info(string.format("wall filter: layer %s, mask %x", tostring(f:call("get_Layer")), f:call("get_MaskBits")))
-            elseif C.n > (wall.told or 600) then wall.told = math.huge log.info("no wall filter") end
-        end
-        local who = C.p2 or C.p1                    -- before player 2 is there, player 1's
-        local w = wall.filter and who and who:call("get_WallHitChecker")
-        if not w then return 1 end
-        local l = sqrt(dx * dx + dy * dy + dz * dz)
-        if l < 0.05 then return 1 end
-        local m = (l + 0.2) / l
-        local h = w:call("castRay(via.vec3, via.vec3, via.physics.FilterInfo)", Vector3f.new(x, y, z), Vector3f.new(x + dx * m, y + dy * m, z + dz * m), wall.filter)
+        local h, d, l = C.ray(x, y, z, dx, dy, dz)
         if not h then return 1 end
-        local q = h:get_field("Position")
-        local d = sqrt((q.x - x) ^ 2 + (q.y - y) ^ 2 + (q.z - z) ^ 2)
         if (wall.n or 0) < 8 and C.n > (wall.t or 0) then wall.n, wall.t = (wall.n or 0) + 1, C.n + 120 log.info(string.format("wall at %.2f m of %.2f", d, l)) end
         return max(0.15, min(1, (d - 0.2) / l))
     end)
@@ -2777,104 +2850,143 @@ end
 hud_setup()
 
 ---------------------------------------------------------------- doors
--- Player 2 opens doors by pushing them. The game has requestForceOpen, the request player 1 opens them with: the
--- door opens all the way by itself. Jammed ones stay as they are. The other request, requestOpenFromNPC, gives the character
--- an animation led by the companions' behaviour, which is off here.
+-- Player 2 pushes a door as player 1 does. The game opens a closed one when player 1 is 65 centimetres from it with the stick
+-- pointing at it (a TriggerKey of the door, and calcPlDistZ): walking they put a hand on it, and running they charge into it, which
+-- also throws it open harder (requestOpenByLever). It lets a moment go by, and from there on the leaf turns with the push: the
+-- farther from the hinge they lean on it, the faster it picks up speed (PeekedWork.checkPushDoorByPlayer). With nobody
+-- against it it slows down, and with nobody near its middle it closes. All of that is asked about the nearest player, and the
+-- only one the door knows is player 1 (collectPlCharactors). So player 2 makes the same request from the same distance, as
+-- themselves, and is the one the door is told about when they are nearer. Every door that swings is an
+-- EsGimmickDoorBase, with one leaf or two. Automatic ones already open to anybody, and jammed ones stay as they are.
 C.door_setup = function()
     local DOOR = "offline.escape.gimmick.action.EsGimmickDoorBase"
     local REST, DELAY, OPEN, CLOSE = 1, 2, 3, 4     -- EsGimmickDoorBase.PeekedRoutine
-    local PACE, PUSH = 0.033, 4                     -- how much it opens per frame (half a second in all), and frames pushing before asking for it
-    local REACH, FAR, NEAR = 1.7, 50, 2.2           -- metres: from player 2 to the door to open it, from player 2 to player 1, and how far they keep it open
-    local w = { list = {}, at = -1000, push = 0, calm = 0, told = 0 }
-    local function told(s) if w.told < 40 then w.told = w.told + 1 log.info(s) end end
+    local GAP, STUCK, EDGE = 0.65, 1.1, 0.25        -- metres: to the door to open it, the same when they cannot get any nearer, and past its edge
+    local PUSH, LONG = 2, 30                        -- frames pointing at it, from the first distance and from the second
+    local SLOW, FAST, CHARGE = 0.01, 0.0275, { [0] = 0.0875 }       -- how fast it starts to turn (updatePeeked): walking, running, and diving, by character
+    local AIM, FAR, REACH = 0.7071, 50, 1.6         -- 45 degrees, as the game; metres to player 1; and to the middle of the door to be the one who pushes it
+    local w = { list = {}, near = {}, at = -1000, n = -1, push = 0, calm = 0, told = 0, lent = 0 }
+    local function told(s, ...) if w.told < 60 then w.told = w.told + 1 log.info(string.format(s, ...)) end end
     local function name(d) local go = d:call("get_GameObject") return go and tostring(go:call("get_Name")) or "?" end
-    local function part(d) local a = d:get_field("_PeekedWork") a = a and a:get_elements() return a and a[1] end
-    local function state(d)
-        local q = part(d)
-        return string.format("step %s, open %.2f, speed %.2f", tostring(d:get_field("_PeekedRno")), q and q:get_field("Value") or -1, q and q:get_field("Speed") or -1)
-    end
+    local function leaves(d) local a = d:get_field("_PeekedWork") return a and a:get_elements() or {} end
     local function find()
         local sc = native("get_CurrentScene")
-        local all, list = sc and sc:call("findComponents(System.Type)", sdk.typeof(DOOR)), {}
+        local all, list, old = sc and sc:call("findComponents(System.Type)", sdk.typeof(DOOR)), {}, {}
+        for _, e in ipairs(w.list) do old[e.at] = e end
         for _, d in ipairs(all and all:get_elements() or {}) do
-            local q = d:call("get_Center")
-            if q then list[#list + 1] = { d = d:add_ref(), x = q.x, y = q.y, z = q.z } end
+            local e = old[addr(d)] or { d = d:add_ref(), at = addr(d), seen = 0 }
+            if e.seen < 3 then                      -- one that has just loaded may not have its place yet, and then it does not move
+                local q, go, two = d:call("get_Center"), d:call("get_GameObject"), d:call("get_MyDoorType") == 1
+                local z = go and go:call("get_Transform"):call("get_AxisZ")
+                local l = z and sqrt(z.x * z.x + z.z * z.z) or 0
+                if q and l > 0.01 then e.seen, e.x, e.y, e.z, e.nx, e.nz = e.seen + 1, q.x, q.y, q.z, z.x / l, z.z / l end
+                e.half, e.touch = two and 1 or 0.5, two and 1.2 or 0.9      -- half its width, and how near its middle counts as touching it
+            end
+            if e.x then list[#list + 1] = e end
         end
-        if #list ~= #w.list then told("doors in the scene: " .. #list) end
+        if #list ~= #w.list then told("doors in the scene: %d", #list) end
         w.list = list
     end
     local function note(s) C.note = { s = s, t = C.n + 90 } end
-    local function open(e, p, r)
+    local function manner()                         -- how player 2 comes, as the door looks at it: walking, running or diving
+        if C.p2:call("get_IsDodge") == true or C.p2:call("get_IsPunch") == true then return "diving" end
+        return C.p2:call("get_IsJog") == true and "running" or "walking"
+    end
+    local function open(e, p, one, gap)
         local d = e.d
-        if d:call("get_Valid") ~= true or d:call("get_IsOpened") == true then return end
-        local one = C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position")
         local away = sqrt((one.x - p.x) ^ 2 + (one.z - p.z) ^ 2)
         local side = d:call("calcSide(via.vec3)", p)
         local busy, asleep, locked = d:call("get_IsOccupied") == true, d:call("isSleepTrigger") == true, d:call("get_IsLocked") == true
         local latch, own = d:call("isValidTriggerUnlock", side) == true, d:get_field("_bCustomJackPremise") == true
+        local did, how = "no", manner()
         w.calm = C.n + 60
-        local did = "no"
-        if locked or latch then note(C.T("LOCKED", "CERRADA"))
+        if locked or latch then
+            note(C.T("LOCKED", "CERRADA"))
+            if C.real then C.p2:call("set_DoorLockedStop", true) end        -- they bump into it, as player 1 does
+            w.calm = C.n + 120
         elseif away > FAR then note(C.T("%s IS FAR AWAY", "%s ESTÁ LEJOS"):format(C.name1 or C.T("PLAYER 1", "EL JUGADOR 1")))
         elseif not busy and not asleep and not own then
-            did = tostring(d:call("requestForceOpen", side))
-            w.now = { e = e, t = C.n }
+            if C.real then did = tostring(C.R.as(d.call, d, "requestOpenByLever", side)) else did = tostring(d:call("requestForceOpen", side)) end
+            w.calm, e.asked, e.waits = C.n + 5, true, nil
         end
-        told(string.format("door %s: at %.2f m, side %s, stuck %s, lock %s, busy %s, off %s, own %s, player 1 at %.1f m, opens it: %s; %s", name(d), r, tostring(side), tostring(locked), tostring(latch),
-            tostring(busy), tostring(asleep), tostring(own), away, did, state(d)))
+        told("door %s: player 2 pushes it %s from %.2f m, side %s, stuck %s, lock %s, busy %s, off %s, own %s, player 1 at %.1f m, opens it: %s", name(d), how, gap, tostring(side), tostring(locked), tostring(latch),
+            tostring(busy), tostring(asleep), tostring(own), away, did)
     end
-    -- The game opens the door at the pace player 1 pushes it, and it does not see player 2: it waits half a second, opens it
-    -- slower and slower and closes it after three seconds. While player 2 is next to it that wait is cut short, it gets its
-    -- pace and the closing timer stays at zero. requestDoorOpenKeep renews the contact. Afterwards the game closes it.
-    local function let_go(why)
-        told(string.format("door %s: %s after %d frames, %s", name(w.now.e.d), why, C.n - w.now.t, state(w.now.e.d)))
-        w.now, w.calm = nil, C.n
+    -- For the log: how the same door goes with each one, to compare them.
+    local function watch(e, at, who, gap)
+        local d = e.d
+        if at ~= e.step then
+            if at == DELAY then
+                e.since, e.full = C.n, nil
+                told("door %s (%s, %d leaves): opened with player %d at %.2f m; waits walking %.2f, running %.2f, diving %.2f", name(d), d:get_type_definition():get_name(), #leaves(d), who, gap,
+                    d:get_field("WaitTimerWalk") or -1, d:get_field("WaitTimerRun") or -1, d:get_field("WaitTimerDodge") or -1)
+            elseif at == CLOSE and e.since then told("door %s: closes, %d frames after being pushed", name(d), C.n - e.since)
+            elseif at == OPEN and e.step == CLOSE then told("door %s: pushed again while it was closing, by player %d", name(d), who) end
+            e.step = at
+        end
+        if at == OPEN and e.since and not e.full then
+            local q = leaves(d)[1]
+            if q and q:get_field("Value") >= 0.99 then e.full = true told("door %s: fully open %d frames after being pushed, player %d next to it", name(d), C.n - e.since, who) end
+        end
     end
-    local function follow()
-        local n, d = w.now, w.now.e.d
-        local t = C.n - n.t
-        if d:call("get_Valid") ~= true then w.now = nil return end
-        if t == 5 or t == 30 or t == 90 or t == 240 then told(string.format("door %s, after %d frames: %s", name(d), t, state(d))) end
-        local q, p = part(d), C.tr2:call("get_Position")
-        local v, at = q and q:get_field("Value") or 1, d:get_field("_PeekedRno")
-        if not n.full and v >= 0.8 then n.full = C.n told(string.format("door %s: fully open after %d frames", name(d), t)) end
-        local near = (n.e.x - p.x) ^ 2 + (n.e.z - p.z) ^ 2 < NEAR * NEAR
-        if not near and (n.full and C.n - n.full > 60 or not n.full and t > 60) then return let_go("lets go of it") end
-        if at == REST and v < 0.05 and t > 20 then return let_go("it stayed closed, it can be pushed again") end
-        d:call("requestDoorOpenKeep")
-        if near then d:set_field("_TimerForceClose", 0.0) end
-        if at == CLOSE and (n.back or 0) < 5 then
-            n.back = (n.back or 0) + 1
-            d:set_field("_PeekedRno", OPEN)
-            told("door " .. name(d) .. ": it was closing, opening it again")
-            at = OPEN
+    -- What the door reads of player 1 and has to be put right for player 2: how long it waits, how fast it starts to turn after that, and
+    -- that someone who dives or charges into it throws it open at any moment.
+    local LIMIT = { walking = "WaitTimerWalk", running = "WaitTimerRun", diving = "WaitTimerDodge" }
+    local function turns(d, how)
+        local v = how == "diving" and (CHARGE[C.p2:call("get_SurvivorType")] or 0.05) or how == "running" and FAST or SLOW
+        d:set_field("_RequestedForceOpen", how ~= "walking") d:set_field("_RequestedDodgeOpen", how == "diving")
+        for _, one in ipairs(leaves(d)) do one:set_field("Speed", v) end
+    end
+    local function follow(e, at)
+        local d = e.d
+        if e.asked and at ~= REST then
+            local t, limit = d:get_field("_PeekedTimer"), d:get_field(LIMIT[manner()])
+            if at == DELAY and t and limit then t:call("setTimeLimit", limit) end
+            e.asked, e.waits = nil, at == DELAY
         end
-        if at == DELAY then
-            local wait = d:get_field("_PeekedTimer")
-            if wait then wait:set_field("_TransitTime", 999.0) end
-        elseif at == OPEN and v < 1 then
-            if d:get_field("_RequestedForceOpen") ~= true then d:set_field("_RequestedForceOpen", true) end
-            local all = d:get_field("_PeekedWork")
-            for _, one in ipairs(all and all:get_elements() or {}) do
-                if one:get_field("Speed") < PACE then one:set_field("Speed", PACE) end
-            end
-        end
+        if at == OPEN and (e.waits or d:get_field("_RequestedDodgeOpen") ~= true and manner() == "diving") then e.waits = nil turns(d, manner()) end
     end
     function C.doors()
+        for k in pairs(w.near) do w.near[k] = nil end
+        w.n, w.go = C.n, nil
         if not C.p2 or not C.tr2 or not C.p1 then return end
         if C.n - w.at >= 60 then w.at = C.n find() end
-        if w.now then follow() end
-        local v = C.dir
-        if not v or C.down or C.menu or C.n < w.calm or C.p2:call("get_IsJack") == true then w.push = 0 return end
-        local p, best, far = C.tr2:call("get_Position"), nil, REACH
+        local p, one, v = C.tr2:call("get_Position"), C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position"), C.dir
+        if v and (C.down or C.menu or C.n < w.calm or C.p2:call("get_IsJack") == true) then v = nil end
+        local best, gap, far = nil, 0, 1e9
         for _, e in ipairs(w.list) do
-            local dx, dz = e.x - p.x, e.z - p.z
-            local r = sqrt(dx * dx + dz * dz)
-            if r < far and abs(e.y - p.y) < 2.5 and (dx * v.x + dz * v.z) > 0.4 * r then best, far = e, r end
+            local x, z, ox, oz = p.x - e.x, p.z - e.z, one.x - e.x, one.z - e.z
+            local r, o = abs(e.y - p.y) < 2.5 and sqrt(x * x + z * z) or 1e9, abs(e.y - one.y) < 2.5 and sqrt(ox * ox + oz * oz) or 1e9
+            if (r < 2.5 or o < 1.5) and e.d:call("get_Valid") == true then
+                local mine, opened, at = r < REACH and r < o, e.d:call("get_IsOpened") == true, e.d:get_field("_PeekedRno")
+                local across = x * e.nx + z * e.nz
+                if mine then w.near[e.at] = true end
+                if opened and r < e.touch then e.d:call("requestDoorOpenKeep") end
+                if opened and mine then follow(e, at) else e.asked, e.waits = nil, nil end
+                watch(e, at, r < o and 2 or 1, abs(r < o and across or ox * e.nx + oz * e.nz))
+                if v and not opened and r < far and abs(across) < STUCK and abs(x * e.nz - z * e.nx) < e.half + EDGE and (v.x * e.nx + v.z * e.nz) * (across < 0 and 1 or -1) > AIM then
+                    best, gap, far = e, abs(across), r
+                end
+            end
         end
-        if best and w.now and w.now.e.x == best.x and w.now.e.z == best.z then best = nil end      -- it is already being opened
-        w.push = best and w.push + 1 or 0
-        if w.push >= PUSH then w.push = 0 open(best, p, far) end
+        if next(w.near) then w.go = C.p2:call("get_GameObject") end
+        w.push = best and best == w.best and w.push + 1 or best and 1 or 0
+        w.best = best
+        if best and (gap < GAP and w.push >= PUSH or w.push >= LONG) then w.push = 0 open(best, p, one, gap) end
+    end
+    local T = sdk.find_type_definition(DOOR)
+    local m = T and T:get_method("getNearestPlCharactor")
+    if m then
+        local ok, why = pcall(sdk.hook, m, function(args)
+            if w.go and w.n == C.n and w.near[sdk.to_int64(args[2])] then thread.get_hook_storage().mine = true end
+        end, function(ret)
+            local go = thread.get_hook_storage().mine and C.p2 and w.go
+            if not go or go:call("get_Valid") ~= true then return ret end
+            if w.lent == 0 then told("the door takes player 2 as the one who pushes it") end
+            w.lent = w.lent + 1
+            return sdk.to_ptr(addr(go))
+        end)
+        if not ok then log.info("doors do not feel player 2: " .. tostring(why)) end
     end
 end
 C.door_setup()
@@ -2929,11 +3041,15 @@ C.walk_setup()
 ---------------------------------------------------------------- player 2 left far behind
 -- The game loads areas with player 1 in mind: when they walk away it drops the place where player 2 is, who is left in the
 -- void. Each character knows which map it is on (StayAreaController) and the game knows the step of each map: if player 2's
--- is no longer active, or there is no floor, they come back next to player 1.
+-- is no longer active, or there is no floor, they come back next to player 1. But a place is made of several maps, and the wall in front
+-- of player 2 may be of another one than the floor they stand on: what they have around is watched too, and when any of it is
+-- switched off they go with player 1.
 C.stay_setup = function()
     local ACTIVE = 11                               -- EnvironmentStandbyController.Step
     local WAIT, CALM, MOST = 3, 180, 60             -- checks in a row (one every 5 frames), frames between two returns, and metres
-    local s = { was = {}, bad = 0, calm = 0, logs = 0 }
+    local REACH, CLOSE, KEEP = 15, 8, 90            -- metres that are watched around player 2, metres where one thing is enough, and frames that what was seen counts
+    local OWN, SEEN = 1 | 8, 1 | 4 | 8              -- EnvironmentStandbyController.FolderActivateReason: SceneActivate and LinkDraw; and also 4, seen through an open door
+    local s = { was = {}, bad = 0, calm = 0, logs = 0, seen = {}, known = {}, count = 0, turn = 0, lists = 0 }
     local function told(t) if s.logs < 60 then s.logs = s.logs + 1 log.info(t) end end
     local function map(c)                           -- the last valid map and its step; step -1: the game no longer has it
         local a, m = c:call("get_StayArea"), single("EnvironmentStandbyManager")
@@ -2943,6 +3059,71 @@ C.stay_setup = function()
         return id, e and e:call("get_CurrentStep") or -1
     end
     local function floor_at(p) return free_part(p.x, p.y + 1, p.z, 0, -4, 0) < 0.98 end
+    local function near(id, f)                      -- the maps with a number close to that one: those of a place go one after another
+        local m = single("EnvironmentStandbyManager")
+        for i = max(1, id - 20), m and id + 20 or 0 do
+            local ok, e = pcall(m.call, m, "getStandbyController", i)
+            if ok and e then f(i, e, e:get_field("CurrentFolderActivateReason") or 0) end
+        end
+    end
+    -- The map something is of, with the folder that the game switches on and off, or else the folder it is in. The walls and floors of a map are
+    -- one object, which says its number (StaticCompoundController); of the rest, the map is one of the folders above it.
+    local function home(go, id)
+        local f = go:call("get_Folder")
+        local still = f and comp(go, N .. "StaticCompoundController")
+        local n = still and still:get_field("AssignMapID") or 0
+        local k = n > 0 and n or addr(f)
+        if f and not s.known[k] then
+            if s.count > 150 then s.known, s.count = {}, 0 end
+            local e
+            near(n > 0 and n or id, function(i, c)
+                local r = c:get_field("RefFolder")
+                local q, up = r and (i == n and r or n == 0 and f), 0
+                while q and up < 16 and not e do
+                    if addr(q) == addr(r) then e = { c = c, f = r, i = i } end
+                    q, up = q:call("get_Parent"), up + 1
+                end
+            end)
+            e = e or { f = f }
+            s.known[k], s.count = { own = f:add_ref(), f = e.f:add_ref(), c = e.c and e.c:add_ref(), name = tostring(e.f:call("get_Name")) .. (e.i and " (map " .. e.i .. ")" or ", of no map") }, s.count + 1
+            told("around player 2: " .. s.known[k].name)
+        end
+        return f and s.known[k]
+    end
+    local function why_on(of) return of.c:get_field("CurrentFolderActivateReason") or 0 end
+    local function off(of, live)                    -- live: it was active when it was seen
+        if of.c and (of.c:call("get_Valid") ~= true or why_on(of) & SEEN == 0) then return true end
+        return of.f:call("get_Valid") ~= true or of.f:call("get_Draw") ~= true or live and of.f:call("get_Active") ~= true
+    end
+    local function look(p, id)                      -- two rays in each check, out of twelve directions and the floor
+        for _ = 1, 2 do
+            local i = s.turn % 13 + 1
+            local e, a = s.seen[i], i * pi / 6
+            s.turn = i
+            if not (e and C.n - e.t <= KEEP and off(e.of, e.live)) then
+                local h, _, _, q = C.ray(p.x, p.y + 1.2, p.z, i < 13 and sin(a) * REACH or 0, i < 13 and 0 or -2.5, i < 13 and cos(a) * REACH or 0)
+                local go = h and h:get_field("GameObject")
+                local of = go and go:call("get_Valid") == true and home(go, id)
+                if of and (off(of) or of.c and why_on(of) & OWN == 0) then of = nil end
+                s.seen[i] = of and { of = of, live = of.f:call("get_Active") == true, x = q.x, y = q.y, z = q.z, t = C.n } or nil
+            end
+        end
+    end
+    local function lost(p)                          -- what was around them and is not drawn any more, with nothing in front of it
+        local n, best, r = 0, nil, 1e9
+        for i = 1, 13 do
+            local e = s.seen[i]
+            if e and C.n - e.t <= KEEP and off(e.of, e.live) then
+                local dx, dy, dz = e.x - p.x, e.y - p.y - 1.2, e.z - p.z
+                if free_part(p.x, p.y + 1.2, p.z, dx * 0.9, dy * 0.9, dz * 0.9) >= 0.9 then
+                    local d = sqrt(dx * dx + dy * dy + dz * dz)
+                    n, e.t = n + 1, C.n
+                    if d < r then best, r = e, d end
+                end
+            end
+        end
+        if n > 1 or r < CLOSE then return best.of.name, r end
+    end
     -- Next to player 1, where there is room and floor at about their height: first on the sides, then behind, in front and in between,
     -- and then the same closer. If nowhere will do, where they stand; and if the rays do not see their floor either, on the right.
     local SIDES = { { 1, 0, "on the right" }, { -1, 0, "on the left" }, { 0, -1, "behind" }, { 0, 1, "in front" }, { 0.7, -0.7, "behind, on the right" }, { -0.7, -0.7, "behind, on the left" },
@@ -2970,11 +3151,11 @@ C.stay_setup = function()
     function C.bring()
         if not C.real then C.loose() end
         C.p2:call("setPosition", (C.beside()))
-        s.bad, s.calm = 0, C.n + CALM
+        s.bad, s.calm, s.seen = 0, C.n + CALM, {}
     end
     function C.stay()                               -- every 5 frames
-        if not C.p1 or not C.p2 or not C.tr2 then return end
-        if C.menu or C.n < s.calm or C.p1:call("get_IsEvent") == true or C.p2:call("get_IsJack") == true then s.bad = 0 return end
+        if not C.p1 or not C.p2 or not C.tr2 or C.menu then return end
+        if C.p1:call("get_IsEvent") == true then s.bad, s.seen = 0, {} return end       -- a scene changes the maps as it likes
         local one, p = C.p1:call("get_GameObject"):call("get_Transform"):call("get_Position"), C.tr2:call("get_Position")
         local far = sqrt((one.x - p.x) ^ 2 + (one.y - p.y) ^ 2 + (one.z - p.z) ^ 2)
         local id1 = map(C.p1)
@@ -2984,12 +3165,24 @@ C.stay_setup = function()
             s.id, s.at = id, at
             told(string.format("area of player 2: map %d, step %s; player 1 on map %d, at %.1f m", id, tostring(at), id1, far))
         end
+        if id1 ~= s.id1 then s.id1, s.list = id1, C.n + 120 end
+        if s.list and C.n >= s.list and s.lists < 25 then       -- for the log: what the game keeps on for each place of player 1
+            local on = {}
+            s.list, s.lists = nil, s.lists + 1
+            near(id1, function(i, _, m) if m ~= 0 then on[#on + 1] = i .. (m & 1 ~= 0 and "" or m & 8 ~= 0 and " (only drawn)" or " (through a door)") end end)
+            log.info(string.format("with player 1 on map %d the maps switched on are %s; player 2 on map %d, at %.1f m", id1, table.concat(on, ", "), id, far))
+        end
+        local what, r = lost(p)
+        look(p, id > 0 and id or id1)
+        if C.n < s.calm then s.bad = 0 return end
         local why
         if far > MOST then why = "too far away"
         elseif id ~= id1 and at ~= ACTIVE and s.was[id] then why = "its area was unloaded"
+        elseif what and (far > 4 or id ~= id1) then why = string.format("%s, %.1f m from it, was switched off", what, r)
         elseif far > 4 and not floor_at(p) and floor_at(one) then why = "no floor" end
         s.bad = why and s.bad + 1 or 0
-        if s.bad < WAIT then return end
+        -- not in the hands of a zombie, nor while either of them goes through a passage: right after
+        if s.bad < WAIT or C.p2:call("get_IsJack") == true or C.p1:call("get_IsJackFromGimmick") == true or C.pass and (C.pass.now or C.pass.move) then return end
         told(string.format("back to player 1: %s, at %.1f m, map %d step %s, player 1 on map %d", why, far, id, tostring(at), id1))
         C.bring()
         C.note = { s = C.T("BACK WITH %s", "VUELVE CON %s"):format(C.name1 or C.T("PLAYER 1", "EL JUGADOR 1")), t = C.n + 120 }
@@ -3119,9 +3312,11 @@ C.pass_setup = function()
     local function copy(p) return { x = p.x, y = p.y, z = p.z } end
     local function place(c) return copy(c:call("get_GameObject"):call("get_Transform"):call("get_Position")) end
 
-    -- while the game works on player 2's passage (w.own), what it asks of player 1 does not reach them
+    -- While the game works on player 2's passage, what it asks of player 1 does not reach them. The game updates several mechanisms at
+    -- once, each in its own thread: w.own says in which one.
     local function class(n) return sdk.find_type_definition(n) end
-    local function mute() if w.own or C.real and __ctx.inside() then return sdk.PreHookResult.SKIP_ORIGINAL end end
+    local function own() return w.own ~= nil and w.own == thread.get_id() end
+    local function mute() if own() or C.real and __ctx.inside() then return sdk.PreHookResult.SKIP_ORIGINAL end end
     -- Where to face comes from a point of the skeleton of whoever crosses, and the motion is Jill's: in hers that point looks ahead
     -- and in Carlos's it looks back, so he turned around and went in backwards. Without the point the game turns the whole body.
     local function facing(param)
@@ -3130,13 +3325,13 @@ C.pass_setup = function()
         if r and r:get_type_definition():get_full_name():find("TargetRotNullOffset", 1, true) then r:set_field("_NullOfs", nil) end
     end
     sdk.hook(class(N .. "gimmick.action.PlayerJackBase"):get_method("execPlayerJack"), function(args)
-        if not w.own or not C.p2 then return end
+        if not own() or not C.p2 then return end
         args[4] = sdk.to_ptr(addr(C.p2:call("get_GameObject")))
         if C.real then try("facing", facing, args[3]) end
     end, nil)
     -- where along the width they stand: the game takes it from where player 1 is. The place travels as "there is a value" and three numbers
     sdk.hook(class(KINDS[3][1]):get_method("startJackSub"), function(args)
-        if w.own and w.lane and not C.real then __ctx.set(sdk.to_int64(args[3]) + 0x10, "f", w.lane) end
+        if own() and w.lane and not C.real then __ctx.set(sdk.to_int64(args[3]) + 0x10, "f", w.lane) end
     end, nil)
     for _, m in ipairs({ { "camera.CameraSystem", "setOverwriteGimmickParam" }, { "escape.player.EsChangeGimmickTwirlerCamera", "StartCamera" },
         { "escape.player.EsChangeGimmickTwirlerCamera", "EndCamera" }, { "escape.gimmick.action.EsGimmickTownBehviorBase", "setFlag" } }) do
@@ -3144,14 +3339,14 @@ C.pass_setup = function()
     end
     for m, v in pairs({ isFront = 1, isBack = 0 }) do       -- the stick: always forward
         sdk.hook(class(N .. "InputSystem"):get_method(m .. "(" .. N .. "InputDefine.Kind, System.Single, System.Boolean)"), nil, function(ret)
-            if w.own then return sdk.to_ptr(v) end
+            if own() then return sdk.to_ptr(v) end
             return ret
         end)
     end
     for _, k in ipairs(KINDS) do
         sdk.hook(class(k[1]):get_method("updateGimmick"), function(args)
-            if w.now and w.now.id == sdk.to_int64(args[2]) then w.own = true end
-        end, function(ret) w.own = nil return ret end)
+            if w.now and w.now.id == sdk.to_int64(args[2]) then w.own = thread.get_id() end
+        end, function(ret) if own() then w.own = nil end return ret end)
     end
 
     -- Each passage is a straight line: e.p is where the mechanism is, (ux, uz) the way it is crossed, and e[1] and e[2] its entrances, A
@@ -3270,7 +3465,7 @@ C.pass_setup = function()
             return true
         end
         local ok, did
-        w.own = true
+        w.own = thread.get_id()
         if C.real then                              -- while they use it, the mechanism runs as player 2's
             C.R.lend(e.g:call("get_GameObject"))
             ok, did = pcall(C.R.as, go)
@@ -5181,6 +5376,9 @@ C.bag_setup = function()
                 end
             end
         end
+        -- Next to the item box, what is not for player 2 does not get in its way, and what they can take goes first only if they face it more.
+        local c = C.chest and C.chest.close and C.chest
+        if best and c and (not best.ok or near > 0.01 and ((best.x - p.x) * fx + (best.z - p.z) * fz) / near < c.front) then best = nil end
         C.near, C.seen = best and best.ok and best or nil, seen
         if best and down & X ~= 0 and C.n >= w.calm and not C.hold then
             if best.ok then take(best)
@@ -5190,7 +5388,7 @@ C.bag_setup = function()
                 told(string.format("not picked up: item %d x%d, weapon %s, another inside %s, has room %s, tells the game %s", best.id, best.n, tostring(best.o:get_field("WeaponType")),
                     tostring(best.o:get_field("AdditionalItemId")), tostring(best.pos ~= nil), tostring(best.pos ~= nil and best.pos:call("get_AccessItemCallback") ~= nil)))
             end
-        elseif not best and down & X ~= 0 and not C.hold then       -- for the log: why it does not offer what is close
+        elseif not best and not c and down & X ~= 0 and not C.hold then       -- for the log: why it does not offer what is close
             for _, e in ipairs(w.list) do
                 local r = sqrt((e.x - p.x) ^ 2 + (e.z - p.z) ^ 2)
                 if r < 1.8 and abs(e.y - p.y) < 2.5 and (w.why or 0) < 12 then
@@ -5384,10 +5582,14 @@ re.on_pre_application_entry("UpdateBehavior", function()
 end)
 re.on_application_entry("UpdateBehavior", function() try("order", insist) try("height", lean) end)
 re.on_application_entry("LateUpdateBehavior", function()
-    if C.n % 5 == 0 then
-        C.menu = ready > 0 and try("menu", menu_open) or false
-        try("screen", split, ready >= 16 and C.p1 ~= nil and C.tr2 ~= nil and not try("scene", busy), C.menu)
+    -- A menu that opens or closes changes the screen in that very frame: a few frames late, it shows squeezed into one half, and
+    -- the icons of the game come back made for the whole screen.
+    local menu = ready > 0 and try("menu", menu_open) or false
+    if menu ~= C.shown or C.n % 5 == 0 then
+        C.menu, C.shown = menu, menu
+        try("screen", split, ready >= 16 and C.p1 ~= nil and C.tr2 ~= nil and not try("scene", busy), menu)
     end
+    if cam.on then try("new icons", C.icons) end
     if C.n % 30 == 10 and not C.menu then try("lights", C.lights, cam.on == true) end
     try("camera 2", aim_camera)
     if C.real then try("camera of player 2", C.R.after) end
@@ -5407,7 +5609,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     end
 end)
 re.on_frame(function()
-    if C.n == 1 then log.info("@" .. C.T("Mod ready. Load your save.", "Mod listo. Cargá tu partida.")) end
+    if C.n == 1 and __session then __session.news("Mod ready. Load your save.", "Mod listo. Cargá tu partida.") end
     if C.n % 1800 == 0 and C.n > 0 then
         local h, m, k, a, x = __stats()
         local now = os.clock()

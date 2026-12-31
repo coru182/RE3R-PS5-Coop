@@ -29,25 +29,38 @@ end
 items.m.getItemMultipleUseMax = function(id) return KIND[id] == 2 and id ~= 50 and 60 or 1 end
 items.m.getItemDisposable = function(id) return KIND[id] == 2 and id ~= 50 and 2 or 1 end
 local lids, state, away = {}, 0, { x = 0, y = 0, z = 1 }
-local controls = { [N .. "gimmick.action.GimmickItemLockerControl"] = thing({}) }
+-- A box of the game: its control, which has the list, on an object of its own, and the body that is seen. There are two kinds: a state machine opens
+-- one (machine), which marks every box at once while player 1 uses any of them; the other has a component that opens it by itself.
+local machine, gone, bodiless, second, states, motions = false, false, false, false, {}, {}
 local where = { call = function(_, k) return k == "get_AxisZ" and { x = 0, y = 0, z = -1 } or away end }
-local body = thing({ m = { get_Transform = function() return where end, get_Draw = function() return true end } })
-local gone = false
-local gimmick = thing({ m = { get_Valid = function() return not gone end, get_Rno = function() return state end, get_GameObject = function() return body end,
-    playMotion = function(s) lids[#lids + 1] = s end, callSe = function(o, tag, s) assert(o == body and tag == "SE_Trigger") lids[#lids + 1] = s end } })
-local function native() return { call = function(_, _, _) return { get_elements = function() return { gimmick } end } end } end
+local body = thing({ m = { get_Valid = function() return not gone end, get_Transform = function() return where end, get_Draw = function() return true end, get_Name = function() return "body" end } })
+local frame_of = thing({ m = { get_Valid = function() return not gone end, get_Name = function() return "control" end, get_Transform = function() return where end, get_Draw = function() return true end } })
+local gimmick = thing({ m = { get_Rno = function() return state end, playMotion = function(s) lids[#lids + 1] = s end, callSe = function(o, tag, s) assert(o == body and tag == "SE_Trigger") lids[#lids + 1] = s end } })
+local shell = thing({ m = { getCommonCenterPos = function() return { x = away.x, y = away.y + 0.45, z = away.z } end, playMotion = function(s) lids[#lids + 1] = "state " .. s end } })
+local control = thing({ m = { get_Valid = function() return not gone end, get_GameObject = function() return frame_of end, get_MyGimmickBodyObject = function() return not bodiless and body or nil end,
+    get_MyGimmickBody = function() return not bodiless and shell or nil end, Is2ndBox = function() return second end } })
+ALL["gamemastering.GimmickEventManager"] = thing({ f = { _BitCantCallInventory = thing({ f = setmetatable({}, { __index = function(_, k) return k == "Flag" and (machine and state or 0) or nil end }) }) } })
+local layer = thing({ m = { changeMotion = function(bank, id, from) assert(bank == 7 and from == 0.0) lids[#lids + 1] = motions[id] end } })
+local mover = thing({ m = { getActiveMotionBankCount = function() return 1 end, getActiveMotionBank = function() return thing({ m = { get_BankID = function() return 7 end } }) end, getMotionCount = function() return #motions end,
+    getMotionInfoByIndex = function(_, i, o) o.i = i + 1 return motions[i + 1] ~= nil end, getLayer = function() return layer end } })
+local parts_of = { [N .. "escape.gimmick.action.EsGimmickItemLocker"] = function() return not machine and gimmick or nil end, ["via.motion.Motion"] = function() return #motions > 0 and mover or nil end,
+    ["via.motion.MotionFsm2"] = function() return next(states) and thing({ m = { hasNode = function(s) return states[s] == true end } }) or nil end }
+local others = sdk.create_instance
+sdk.create_instance = function(n) if n ~= "via.motion.MotionInfo" then return others(n) end local o o = thing({ m = { get_MotionName = function() return motions[o.i] end, get_MotionID = function() return o.i end } }) o.add_ref = function() return o end return o end
+local function component(o, t) if o == body and parts_of[t] then return parts_of[t]() end end
+local function native() return { call = function(_, _, t) return { get_elements = function() return { control } end } end } end
 local clear = 1
 assert(loadfile("ingame/box.lua"))()
 local function begin(size, ...)                         -- a new player 2 next to a box with that inside
     inside(size, ...)
-    controls[N .. "gimmick.action.GimmickItemLockerControl"].f.StorageItems = store
+    control.f.StorageItems, control.f.StorageItems2nd, second = store, nil, false
     locker.f.gameSaveData.f.SaveData.m.get_Items = function() return store end
     kept, away, state, gone, clear, lids = nil, { x = 0, y = 0, z = 1 }, 0, false, 1, {}
     spot.x, spot.y, spot.z = 0, 0, 0
     fill()
     b = first_start()
     b.real, b.saved = nil, nil
-    __box(C, { try = try, native = native, comp = function(o, t) assert(o == body) return controls[t] end, addr = addr, single = single, obj = obj, free = function() return clear end, gun = function() return gun end })
+    __box(C, { try = try, native = native, comp = component, addr = addr, single = single, obj = obj, free = function() return clear end, gun = function() return gun end })
     C.yaw, C.tap = 0, 0
     tap(TRIANGLE, CIRCLE)                              -- each weapon has had its first rounds
     C.n, rung = C.n + 60, {}
@@ -78,7 +91,7 @@ from(-1) frame() check("with their back to it, only the mark", C.chest and not C
 from(1) clear = 0.1 C.n = C.n + 10 frame() check("nor through a wall", C.chest == nil) clear = 1 C.n = C.n + 10
 state = 1 frame() check("nor while player 1 is using it", C.chest == nil) state = 0
 do local n = 0 __pieces = { box_make = function() n = n + 1 end } from(13) frame() local far = n from(11) frame() check("its list is made ready only when there is one close", far == 0 and n == 1) __pieces = nil from(1) end
-C.near = {} frame() check("what is on the floor goes first", C.chest == nil) C.near = nil
+C.near = {} frame(CROSS) check("what is on the floor, if they face it more, goes first", C.chest and not C.chest.near and C.chest.close and C.chest.front == 1 and not b.box) C.near = nil
 frame(CROSS) check("X opens it, with its lid and its sound", b.box and b.open and table.concat(lids, " ") == "Open OPEN" and rang("COMMON OPEN"))
 check("and it starts at what is inside", row() == "o32" and b.box.list[1].s == "Handgun Ammo" and b.box.list[1].n == 40 and not b.box.list[1].full)
 lids = {} from(2) frame() check("a step away it stays", b.box ~= nil) from(2.7) frame() check("walking away closes it", not b.box and not b.open and table.concat(lids, " ") == "Close CLOSE" and rang("COMMON CLOSE"))
@@ -90,6 +103,51 @@ enter() gone = true lids = {} frame() check("or when that place is no longer the
 enter() C.bag_keys(512, 512) check("or to aim", not b.box and not b.open)
 enter() lids = {} C.bag_close() C.bag_close() check("and its lid moves once", not b.box and #lids == 2)
 C.n = C.n + 60 tap(TRIANGLE) check("Triangle opens only their things", b.open and not b.box) tap(CIRCLE)
+
+------------------------------------------------ the kind a state machine opens
+machine = true
+begin(6, { id = 32, n = 40 }) frame() check("the other kind of box is found too, with the X on its lid", C.chest and C.chest.near and C.chest.y == 0.85)
+frame(CROSS) check("and opens, without moving a lid it does not know how to move", b.box and b.open and #lids == 0 and row() == "o32" and rang("COMMON OPEN"))
+to("o32") tap(CROSS, CROSS) check("what comes out is what the game keeps", text() == "" and b.left[32] ~= nil)
+tap(CIRCLE) check("and closes", not b.box and #lids == 0) C.n = C.n + 60
+state = 1 frame() check("nor with this one while player 1 has a box open, or picks something up", C.chest == nil) state = 0
+enter() check("later it does", b.box ~= nil) state = 1 frame() check("and it closes if player 1 opens one", not b.box) state = 0
+motions = { "sm49_200_idle", "sm49_200_Box_Open", "sm49_200_Box_Close" } begin(6) enter() check("its lid opens with its own motion", b.box and lids[1] == "sm49_200_Box_Open" and #lids == 1) tap(CIRCLE) check("and closes", lids[2] == "sm49_200_Box_Close")
+motions = { "sm49_200_Box_Open" } begin(6) enter() tap(CIRCLE) check("one that could not be closed again stays still", #lids == 0) motions = {}
+states = { OPEN = true, CLOSE = true } begin(6) enter() tap(CIRCLE) check("or with the states of its body", table.concat(lids, " ") == "state OPEN state CLOSE") states = {}
+bodiless = true begin(6) frame() check("without a body there is nothing to open", C.chest == nil) bodiless = false C.n = C.n + 60 frame() check("until it arrives", C.chest and C.chest.near)
+bodiless, states = true, { Open = true, Close = true } begin(6) for _ = 1, 4 do C.n = C.n + 60 frame() end check("one whose body never comes is opened where its control is", C.chest and C.chest.near)
+enter() check("with the same things in it", b.box ~= nil) tap(CIRCLE) check("and nothing to move", #lids == 0) bodiless, states = false, {} C.n = C.n + 60 frame()
+begin(3, { id = 31, n = 9 }) control.f.StorageItems, control.f.StorageItems2nd, second = nil, store, true enter() check("Carlos has a list of his own in his part of the game", row() == "o31") tap(CIRCLE)
+begin(6) shell.m.getCommonCenterPos = function() return { x = 0.3, y = 0, z = 1.1 } end C.n = C.n + 60 begin(6) frame() check("the X goes over what is seen of it", C.chest.x == 0.3 and C.chest.z == 1.1 and math.abs(C.chest.y - 0.4) < 1e-9)
+shell.m.getCommonCenterPos = function() return { x = away.x, y = away.y + 0.45, z = away.z } end
+
+------------------------------------------------ with something on the floor next to it
+do
+    local taken, on = nil, {}
+    local function lies(id, x, z)                       -- an item of the scene
+        local behind = thing({ m = { get_AccessItemCallback = function() return nil end, checkEnableItemPick = function() return true end, vanishItemAndSave = function() taken = id end, setCleared = function() end, isItemSet = function() return false end } })
+        local o = thing({ f = { Type = id, Count = 5, WeaponType = 0, AdditionalItemId = 0 } })
+        o.m = { get_Valid = function() return taken ~= id end, get_Position = function() return { x = x, y = 0, z = z } end, get_ItemPositionsBehavior = function() return behind end, get_ColliderSleep = function() return false end,
+            get_GameObject = function() return body end, unregisterSetItem = function() end }
+        return o
+    end
+    local was = _G.native                               -- the one coop.lua looks for items with
+    _G.native = function() return { call = function() return { get_elements = function() return on end } end } end
+    local function press(...)                           -- some frames as the game runs them: first the items and then the box; X on the last one
+        on, taken, C.note, C.chest = { ... }, nil, nil, nil
+        C.n = C.n + 60
+        for i = 1, 4 do local k = i == 4 and CROSS or 0 C.n = C.n + 1 C.tap = k C.items(k) C.box.step() C.tap = 0 end
+    end
+    begin(6, { id = 32, n = 40 })
+    press(lies(90, 0.2, 0.7)) check("next to the box, what is for player 1 does not get in the way", b.box ~= nil and not C.note and not taken) tap(CIRCLE)
+    from(5) press(lies(90, 0.2, -3.4)) check("away from it, it says who has to take it", not b.box and C.note and C.note.s == "JILL HAS TO TAKE IT") from(1)
+    press(lies(32, 0.9, 0.9)) check("something of theirs to one side: the box they face goes first", b.box ~= nil and not taken) tap(CIRCLE)
+    spot.x, spot.z = 0.5, 0.2 press(lies(32, 0.5, 1)) check("if they face it more than the box, the item", not b.box and taken == 32)
+    check("and the box shows only a mark meanwhile", C.chest == nil or not C.chest.near)
+    spot.x, spot.z = 0, 0 _G.native = was
+end
+machine = false
 
 ------------------------------------------------ taking out
 begin(6, { id = 32, n = 40 }, { id = 90, n = 1 }, { id = 2, n = 1 }, { ty = 11, n = 3, parts = 256 }, { id = 50, n = 1 })

@@ -70,8 +70,8 @@ body:
     id: version
     attributes:
       label: Version of the mod
-      description: At the top of the co-op menu, and in the first line of the report.
-      placeholder: 0.1.0 alpha, build 45
+      description: At the top of the co-op menu, and in the first line of the report. The number after "re3coop" in the messages of the mod is the build.
+      placeholder: 0.1.0 alpha, build 47
     validations:
       required: true
   - type: textarea

@@ -47,7 +47,7 @@ A script can hook any method with a *pre* and a *post* function, as in REFramewo
 - The core files a request in a table. The payload picks it up, relocates the start of the function (`payload/relocate.h`) and writes the jump. The relocator only accepts instructions it knows and refuses anything else.
 - There is almost no free space next to the code, so a hook is a 6 byte jump through a pointer. The pointers live in the zeroed tail of the last data page.
 - The compiler merges identical functions, so one address may belong to many methods. The core counts how many share it, and leaves alone an empty function shared by thousands.
-- Lua is single threaded and the game is not. A lock lets one game thread in at a time, with a time limit, so that a busy thread skips its turn instead of freezing the game.
+- Lua is single threaded and the game is not. A lock lets one game thread in at a time, with a time limit, so that a busy thread skips its turn instead of freezing the game. Between the *pre* and the *post* of a hook the lock is free, and the game updates several objects of a kind at once: what one leaves for the other goes in `thread.get_hook_storage()`, or in something that says which thread it is of, and never in a shared variable.
 
 The scripts also run at fixed moments of a frame (before the behaviours, after the motions, before drawing...). The engine keeps a table with a function pointer for each stage, and the core replaces six of them.
 

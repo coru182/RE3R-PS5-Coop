@@ -70,7 +70,7 @@ Visto en una PS5 Pro, sobre todo en el comienzo del juego. El [historial de camb
 
 | Qué | Cómo está |
 |---|---|
-| Pantalla dividida, cámaras, mira, iluminación | Anda |
+| Pantalla dividida, cámaras, mira, iluminación | Anda. Que los íconos y carteles tengan su forma desde el primer momento es nuevo y está sin confirmar |
 | Entrar y salir, menú de co-op | Anda. No está confirmado que las partidas guardadas queden sin el personaje del jugador 2 |
 | Moverse, apuntar, disparar, recargar, cambiar de arma | Anda |
 | Carlos con la escopeta y la magnum de Jill, cuchillo y granadas | Anda. Los lanzacohetes y el Hot Dogger no se probaron |
@@ -78,11 +78,11 @@ Visto en una PS5 Pro, sobre todo en el comienzo del juego. El [historial de camb
 | Darle cosas al otro | Anda |
 | El baúl, el mismo para los dos | Nuevo, sin confirmar |
 | Levantar cosas | Anda. Los objetos clave y las armas, menos las granadas, quedan para el jugador 1 |
-| Puertas, persianas a medio abrir, huecos angostos | Anda. En escaleras, vallas y bordes el jugador 2 sigue el camino que hizo el jugador 1, y eso casi no se probó |
+| Puertas, persianas a medio abrir, huecos angostos | Anda. Que el jugador 2 tenga que empujar la puerta, con el mismo peso que para el jugador 1, es nuevo y está sin confirmar. En escaleras, vallas y bordes el jugador 2 sigue el camino que hizo el jugador 1, y eso casi no se probó |
 | Enemigos que persiguen y agarran al jugador 2, también lejos del jugador 1, soltarse, que lo levanten | Anda. Los jefes y Nemesis se quedan con el jugador 1 |
-| Enemigos lejanos tan fluidos como los de cerca | Anda. Mientras mueren, es nuevo y está sin confirmar |
+| Enemigos lejanos tan fluidos como los de cerca, también mientras mueren | Anda |
 | Luz del control, gatillos adaptativos, vibración | Anda. No está confirmado que cada control vibre solo con lo de su jugador |
-| Jugadores lejos uno del otro | Anda. Cuando el juego descarga la zona donde quedó el jugador 2, vuelve al lado del jugador 1 |
+| Jugadores lejos uno del otro | Anda. Cuando el juego descarga la zona donde quedó el jugador 2, va con el jugador 1. Que vaya apenas se descarga algo de lo que tiene alrededor es nuevo y está sin confirmar |
 | Centrar la cámara con R3, media vuelta, pausa con el segundo control, marcar un momento para el informe | Anda |
 | Que la cámara del jugador 2 gire sola cuando algo lo agarra y después de esquivar justo a tiempo | Sin confirmar |
 | Enemigos más resistentes, levantarse solo en el tiempo elegido, ayuda para apuntar del jugador 2 | Sin confirmar |
@@ -119,7 +119,7 @@ No se incluye ningún archivo del juego.
    ```sh
    nc -w 3 <ip-de-la-consola> 9021 < re3coop.elf
    ```
-4. **Esperá el aviso "Mod listo"** y cargá una partida con el control del jugador 1. El otro es el del jugador 2.
+4. **Esperá el aviso "Mod listo"** y cargá una partida con el control del jugador 1. El otro es el del jugador 2. El número después de `re3coop` en cada aviso es la versión de prueba (build) que está corriendo.
 5. **El jugador 2 entra** manteniendo el **panel táctil** y apretando **Options** en el segundo control.
 
 Los pasos 2 a 5 se repiten cada vez que abrís el juego.
@@ -146,7 +146,7 @@ El jugador 1 usa los controles de siempre. Los del jugador 2 están también en 
 | Esquivar / media vuelta | Jugador&nbsp;2 | **R1** / **stick izquierdo atrás + Círculo**, igual que el jugador 1. Como en la campaña, Jill se corre y Carlos embiste y, si es justo a tiempo, pega una piña |
 | Centrar la cámara | Jugador&nbsp;2 | **R3** |
 | Soltarse de un agarre | Jugador&nbsp;2 | Tocar **X** varias veces |
-| Abrir una puerta | Jugador&nbsp;2 | Caminar contra ella |
+| Abrir una puerta | Jugador&nbsp;2 | Caminar contra ella y empujar |
 | Pasar por una persiana a medio abrir o un hueco angosto | Jugador&nbsp;2 | **X** al lado |
 | Levantar al jugador 2 | Jugador&nbsp;1 | Quedarse al lado unos segundos |
 | Pausa | Cualquiera | **Options**. Con el mismo botón sigue el juego |
@@ -179,6 +179,7 @@ Todo está en el menú de co-op y queda en `/data/re3core/data/coop_settings.jso
 | Ayuda para apuntar | `assist` | Cuánto se frena el stick sobre un enemigo: `-1` igual al jugador 1, `0` no, `50` a medias, `100` completa |
 | Invertir eje vertical | `invert` | `true`, `false` |
 | Vibración, Efecto de los gatillos | `vibration`, `triggers` | `true`, `false` |
+| Mensajes de debug | `messages` | `true`, `false`: los avisos del mod arriba de la pantalla. Los problemas se muestran siempre |
 
 Lo que lleva el jugador 2 está en `player2.json`, en la misma carpeta, y es lo mismo para todas las partidas. *Empezar de cero sus cosas*, en el menú, lo deja como la primera vez.
 

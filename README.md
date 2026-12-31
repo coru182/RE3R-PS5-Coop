@@ -71,7 +71,7 @@ Seen on a PS5 Pro, mostly in the opening of the game. The [changelog](CHANGELOG.
 
 | Area | State |
 |---|---|
-| Split screen, cameras, reticle, lighting | Works |
+| Split screen, cameras, reticle, lighting | Works. That icons and labels have the right shape from the first moment is new and not confirmed |
 | Joining and leaving, co-op menu | Works. That saves are left without player 2's character has not been confirmed |
 | Moving, aiming, firing, reloading, changing weapons | Works |
 | Carlos with Jill's shotgun and magnum, knife and grenades | Works. Rocket launchers and the Hot Dogger have not been tried |
@@ -79,11 +79,11 @@ Seen on a PS5 Pro, mostly in the opening of the game. The [changelog](CHANGELOG.
 | Giving things to the other player | Works |
 | The item box, the same one for both | New, not confirmed |
 | Picking things up | Works. Key items, and weapons other than grenades, are left for player 1 |
-| Doors, half-open shutters, narrow gaps | Work. On ladders, fences and ledges player 2 follows the way player 1 took, which has hardly been tried |
+| Doors, half-open shutters, narrow gaps | Work. That player 2 has to push a door, with the same weight it has for player 1, is new and not confirmed. On ladders, fences and ledges player 2 follows the way player 1 took, which has hardly been tried |
 | Enemies chasing and grabbing player 2, also far from player 1, breaking free, being helped up | Works. Bosses and Nemesis stay with player 1 |
-| Far enemies moving as smoothly as near ones | Works. While they die, it is new and not confirmed |
+| Far enemies moving as smoothly as near ones, also while they die | Works |
 | Light bar, adaptive triggers, vibration | Works. That each controller only shakes with its own player has not been confirmed |
-| Players far apart | Works. When the game unloads the area where player 2 was left, they come back to player 1 |
+| Players far apart | Works. When the game unloads the area where player 2 was left, they go with player 1. That they do as soon as anything around them is unloaded is new and not confirmed |
 | Putting the camera behind with R3, quick turn, pausing with the second controller, marking a moment for the report | Works |
 | Player 2's camera turning by itself when something grabs them and after a perfect dodge | Not confirmed |
 | Tougher enemies, getting up alone after the time chosen, aim assist for player 2 | Not confirmed |
@@ -120,7 +120,7 @@ No game files are included.
    ```sh
    nc -w 3 <console-ip> 9021 < re3coop.elf
    ```
-4. **Wait for "Mod ready"** and load a save with player 1's controller. The other one is player 2's.
+4. **Wait for "Mod ready"** and load a save with player 1's controller. The other one is player 2's. The number after `re3coop` in each message is the build that is running.
 5. **Player 2 joins** by holding the **touchpad** and pressing **Options** on the second controller.
 
 Repeat steps 2 to 5 each time you start the game.
@@ -147,7 +147,7 @@ Player 1 plays with the game's normal controls. Player 2's are also in the co-op
 | Dodge / quick turn | Player&nbsp;2 | **R1** / **left stick back + Circle**, the same as player 1. As in the campaign, Jill steps aside, while Carlos charges and, timed right, punches |
 | Put the camera behind | Player&nbsp;2 | **R3** |
 | Break free from a grab | Player&nbsp;2 | Tap **Cross** |
-| Open a door | Player&nbsp;2 | Walk into it |
+| Open a door | Player&nbsp;2 | Walk into it, and push |
 | Cross a half-open shutter or a narrow gap | Player&nbsp;2 | **Cross** next to it |
 | Help player 2 up | Player&nbsp;1 | Stand next to them for a few seconds |
 | Pause | Either | **Options**. The same button goes on with the game |
@@ -180,6 +180,7 @@ Everything is in the co-op menu, and is kept in `/data/re3core/data/coop_setting
 | Aim assist | `assist` | How much the stick slows down over an enemy: `-1` like player 1, `0` off, `50` half, `100` full |
 | Invert vertical axis | `invert` | `true`, `false` |
 | Vibration, Trigger effect | `vibration`, `triggers` | `true`, `false` |
+| Debug messages | `messages` | `true`, `false`: the notices of the mod at the top of the screen. Problems are always shown |
 
 What player 2 carries is in `player2.json`, in the same folder, and is the same for all saves. *Start over with their things*, in the menu, puts it back as it was the first time.
 

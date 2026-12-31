@@ -4,7 +4,7 @@ local src=io.open("ingame/coop.lua"):read("a"):gsub("C%.T%(","__T(")
 function __T(en,es) return es or en end
 local function cut(a,b) local i=src:find(a,1,true) local j=src:find(b,i,true) return src:sub(i,j-1) end
 draw,imgui={},{} Vector2f={new=function(x,y) return {x=x,y=y} end}
-log={info=function() end} local fr re={on_frame=function(f) fr=f end} sdk={}
+log={info=function() end} local fr re={on_frame=function(f) fr=f end} sdk={find_type_definition=function() end}
 dofile("ingame/draw.lua") __draw.off=true
 floor,max,min,abs,sqrt,sin,cos,pi=math.floor,math.max,math.min,math.abs,math.sqrt,math.sin,math.cos,math.pi
 local rung={} C={n=0,thrown={[65]=true,[66]=true},gifts={[48]=true},knife=9,name1="JILL",name2="CARLOS",yaw=0,chime=function(m,what,kind,a,b) rung[#rung+1]=m:gsub("INVENTORY_","").." "..what..(kind and " "..kind or "")..(a and " "..a.id or "")..(b and "+"..b.id or "") end} RAISE=100 life={now=1200,full=1200} C.note=nil obj=function() end

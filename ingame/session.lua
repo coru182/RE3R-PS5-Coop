@@ -1,6 +1,6 @@
 -- The session of player 2: how it comes in and goes out, what stays in the saved games, the options and their menu.
 -- coop.lua hands over what this needs in __session.start(C, H). Before that, only the texts and the options are used.
-local S = { VERSION = "0.1.0 alpha", BUILD = 46, PLACE = "github.com/coru182/RE3R-PS5-Coop", REPORT = "/data/re3core/re3coop.txt" }
+local S = { VERSION = "0.1.0 alpha", BUILD = 47, PLACE = "github.com/coru182/RE3R-PS5-Coop", REPORT = "/data/re3core/re3coop.txt" }
 __session = S
 local N = "offline."
 local floor, max, min = math.floor, math.max, math.min
@@ -24,8 +24,9 @@ function S.text(en, es) return es and S.lang() == "es" and es or en end
 ---------------------------------------------------------------- options
 local FILE = "coop_settings.json"
 -- assist: how much the stick slows down over an enemy, as the option of the game, and -1 as player 1 has it; enemies: how much they take to
--- fall with two players, in %; alone: seconds until player 2 gets up without help, and 0 is never.
-local USUAL = { camera = 100, aim = 100, assist = -1, invert = false, vibration = true, triggers = true, endless = 0, damage = 2, start = 0, auto = false, enemies = 100, alone = 30 }
+-- fall with two players, in %; alone: seconds until player 2 gets up without help, and 0 is never; messages: the notices that only tell how
+-- things are going, and the program outside the game looks at it too.
+local USUAL = { camera = 100, aim = 100, assist = -1, invert = false, vibration = true, triggers = true, endless = 0, damage = 2, start = 0, auto = false, enemies = 100, alone = 30, messages = true }
 local LIMITS = { camera = { 40, 250 }, aim = { 40, 250 }, assist = { -1, 100 }, endless = { 0, 2 }, damage = { 0, 2 }, start = { 0, 1 }, enemies = { 100, 300 }, alone = { 0, 600 } }
 local set, kept = {}, nil
 S.set, S.USUAL = set, USUAL
@@ -63,6 +64,8 @@ function S.told()                               -- the options in use, for the r
     return table.concat(out, ", ")
 end
 log.info("[session] build " .. S.BUILD .. ", options: " .. S.told())
+-- A notice at the top of the screen that only tells how things are going: the report always has it, and the screen if they want them.
+function S.news(en, es) log.info((set.messages and "@" or "not shown: ") .. S.text(en, es)) end
 -- How the run before this one ended, if it was not well: the program outside reads it in its report. ended: "crash" or "cut"; soon: right
 -- after player 2 joined.
 do
@@ -120,6 +123,9 @@ function S.start(C, H)
     local function told(x) if s.logs < 200 then s.logs = s.logs + 1 log.info("[session] " .. x) end end
     local function go_to(stage) s.stage, s.t = stage, C.n end
     local function say(en, es, seconds, p) board.say({ en = en, es = es }, seconds, p) end
+    -- The same inside the game: what only tells how things are going. What answers something they asked for, or says that it cannot be done, is
+    -- always written.
+    local function news(en, es, seconds, p) if set.messages then say(en, es, seconds, p) else told("not shown: " .. en) end end
     local function here() return s.stage == "in" and C.p2 ~= nil and C.tr2 ~= nil end
 
     ------------------------------------------------ whose companion it is
@@ -213,7 +219,7 @@ function S.start(C, H)
         C.joined, s.none, s.greeted, s.dark, C.bare = true, nil, nil, true, set.start == 1
         go_to("in")
         told("player 2 joins")
-        say("Player 2 is joining...", "Entrando el jugador 2...", 30)
+        news("Player 2 is joining...", "Entrando el jugador 2...", 30)
     end
     local function leave()
         told("player 2 leaves")
@@ -241,7 +247,7 @@ function S.start(C, H)
             if not here() or s.greeted then return end
             s.greeted, s.hello, s.calm = true, (s.hello or 0) + 1, C.n + CALM
             board.say(nil)
-            if s.hello <= 2 then say("L3 + R3 for one second: options", "L3 + R3 un segundo: opciones", 6, 2) end
+            if s.hello <= 2 then news("L3 + R3 for one second: options", "L3 + R3 un segundo: opciones", 6, 2) end
         end,
         free = function(t)                          -- not in the middle of a grab, a door or a change of character
             if C.menu then s.t = s.t + 1 return end
@@ -278,7 +284,7 @@ function S.start(C, H)
             s.arms, s.npc, s.saved, C.made, C.leaving = {}, nil, nil, nil, nil
             try("controller", loosen)
             go_to("out")
-            say("Player 2 left", "Salió el jugador 2", 4)
+            news("Player 2 left", "Salió el jugador 2", 4)
         end,
         out = function(t)
             if t >= 120 and s.dark then s.dark = nil try("ray tracing", C.rays_back) end
@@ -428,6 +434,7 @@ function S.start(C, H)
                         local n = C.report.n
                         say("Moment " .. n .. " marked in the report", "Momento " .. n .. " marcado en el informe", 4)
                     end },
+                option("messages", { en = "Debug messages", es = "Mensajes de debug" }, { en = "The notices of the mod at the top of the screen. Problems are always shown.", es = "Los avisos del mod arriba de la pantalla. Los problemas se muestran siempre." }, { values = "switch" }),
                 info({ en = "Report file", es = "Archivo del informe" }, S.REPORT, { en = "Close the game first, then copy it by FTP. It has no personal data.", es = "Primero cerrá el juego y después copialo por FTP. No tiene datos personales." }),
                 info({ en = "Where to send it", es = "Dónde mandarlo" }, S.PLACE, { en = "In Issues, New issue. Say what you were doing and attach the report.", es = "En Issues, New issue. Contá qué estabas haciendo y adjuntá el informe." }),
                 info({ en = "Last run", es = "Sesión anterior" }, function()
@@ -537,7 +544,7 @@ function S.start(C, H)
             s.seen, s.tried = C.n, nil
             if s.stage == "out" and C.n - (s.hinted or -99999) > HINT * 4 then
                 s.hinted, s.hint = C.n, C.n - HINT + 300     -- on the screen, not at the same time as this one
-                if C.pad then log.info("@" .. S.text("Save loaded. Player 2: hold the touchpad and press Options.", "Partida cargada. Jugador 2: mantené el panel táctil y apretá Options."))
+                if C.pad then S.news("Save loaded. Player 2: hold the touchpad and press Options.", "Partida cargada. Jugador 2: mantené el panel táctil y apretá Options.")
                 else
                     s.missing = true
                     log.info("@" .. S.text("Save loaded. Second controller missing: turn it on and sign in with another user.", "Partida cargada. Falta el segundo control: prendelo e iniciá sesión con otro usuario."))
@@ -546,7 +553,7 @@ function S.start(C, H)
         end
         if s.missing and C.pad then
             s.missing = nil
-            if s.stage == "out" then log.info("@" .. S.text("Second controller ready. Hold the touchpad and press Options.", "Segundo control listo. Mantené el panel táctil y apretá Options.")) end
+            if s.stage == "out" then S.news("Second controller ready. Hold the touchpad and press Options.", "Segundo control listo. Mantené el panel táctil y apretá Options.") end
         end
         local b = pads[2] and pads[2].buttons or 0
         if b & ~(s.bits or 0) ~= 0 then                 -- for the log: which buttons this controller gives, each one once
@@ -557,7 +564,7 @@ function S.start(C, H)
         if both and not s.both and not C.menu and not board.open then C.toggle() end
         if s.stage == "out" and b ~= 0 and not both and not s.both and not C.menu and not board.open and C.n - (s.hint or -99999) > HINT then
             s.hint = C.n
-            say("Player 2: hold the touchpad and press Options to join", "Jugador 2: mantené el panel táctil y apretá Options para entrar", 6)
+            news("Player 2: hold the touchpad and press Options to join", "Jugador 2: mantené el panel táctil y apretá Options para entrar", 6)
         end
         s.both = both
         try("pause", stop_game, b)

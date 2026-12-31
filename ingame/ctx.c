@@ -192,7 +192,7 @@ static int l_fresh(lua_State *L) {
 /* run(function, ...): runs it as if it were player 2 */
 static int l_run(lua_State *L) {
     luaL_checktype(L, 1, LUA_TFUNCTION);
-    if (!on) return luaL_error(L, "contexto apagado");
+    if (!on) return luaL_error(L, "player 2's context is off");
     ctx_enter();
     int r = lua_pcall(L, lua_gettop(L) - 1, LUA_MULTRET, 0);
     ctx_leave();

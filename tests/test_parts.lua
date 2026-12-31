@@ -13,8 +13,8 @@ local RECOIL = "local C, gun, log, obj, abs, min, straight, max, pi, N, try = ..
 local LENS = "local abs = ...\n" .. cut("local zoom = ", "local function split(") .. "\nreturn lens"
 local LET = "local C, N, log, sdk, addr, obj, comp, sqrt = ...\n" .. cut("local let_aim\n", "---------------------------------------------------------------- player 2's life") .. "\nreturn let_aim"
 local LIFE = "local C, N, NPC, NAMES, log, sdk, thread, addr, obj, try, draw, abs, max, min, floor, sqrt, imgui = ...\n" .. cut("local FALL_HP, RAISE", "---------------------------------------------------------------- every frame") .. "\nreturn life_step, life, hud.life, hud.cross"
-local SHAPE = "local C, log, try, sdk, native, addr, abs, min, max, Vector3f = ...\n" .. cut("local function shape_setup()", "local function whole(mro)")
-local DOORS = "local C, log, sdk, native, abs, sqrt = ...\n" .. cut("C.door_setup = function()", "---------------------------------------------------------------- player 2 not walking")
+local SHAPE = "local C, log, try, sdk, native, addr, abs, min, max, Vector3f, comp, single = ...\n" .. cut("local function shape_setup()", "local function whole(mro)")
+local DOORS = "local C, log, sdk, native, abs, sqrt, addr, thread = ...\n" .. cut("C.door_setup = function()", "---------------------------------------------------------------- player 2 not walking")
 local SWAP = "local C, gun, N, log, obj, comp, moves = ...\n" .. cut("C.swaps, C.swap_logs = 0, 0", "local function pose()")
 local bad = 0
 local function check(ok, what) if not ok then bad = bad + 1 end print((ok and "OK  " or "FAIL ") .. what) end
@@ -721,9 +721,31 @@ do  -- the shape of the interface on half a screen
     local lists = { ["via.gui.GUI"] = all, ["offline.gui.EsResistActionBehavior"] = { { get_field = function() return main end } } }
     local sdk = { to_ptr = function(q) return q end, to_managed_object = function(q) return by[q] end, typeof = function(n) return n end }
     local function wrap(l) return { get_elements = function() return l or {} end } end
-    local errs = 0
+    local errs, searches = 0, 0
+    -- What the game keeps of the icons in use: a Dictionary, whose entries are 24 bytes each. An icon hangs its label from itself.
+    local book = mem({ is = {} })
+    local icons = { get_field = function(_, f) if f == "_count" then return book.n or 0 elseif f == "_entries" then return book end end }
+    local function appears(place, filled)                                   -- a new icon with its label, as they are when the game has just made them
+        local made = {}
+        for j, name in ipairs({ "GUI_FloatIcon", "GUI_ItemInfo" }) do
+            local g, v = gui(name, {}) kids(v, panel("main", 1500, 500, { anchor = j == 1 and 4 or 0 }))
+            if not filled then for a = 0x80, 0x25C, 4 do g.m[a] = nil end end
+            made[j] = { gui = g, v = v }
+        end
+        for _, o in ipairs(made) do
+            local t = { o = o } o.t = t
+            o.call = function(_, m) return m == "get_Transform" and t or nil end
+            t.call = function(_, m) return m == "get_Child" and o == made[1] and made[2].t or m == "get_GameObject" and o or nil end
+        end
+        local b = mem({ is = {} }) b.call = function(_, m) return m == "get_GameObject" and made[1] or nil end
+        book.m[0x30 + place * 24], book.n = b.id, math.max(book.n or 0, place + 1)
+        return made[1].gui, made[2].gui, made
+    end
+    -- The engine right before drawing: it fills the tables of the ones whose size is not the one of the output.
+    local function draws(g) if g.m[0x80] ~= 3840 then fill(g, 3840, 2160) return "filled" end return "kept" end
     assert(load(SHAPE, "forma"))(C, { info = function(s) lines[#lines + 1] = s end }, function(_, f, ...) local ok, e = pcall(f, ...) if not ok then errs = errs + 1 print(e) end end, sdk,
-        function() return { call = function(_, _, t) return wrap(lists[t]) end } end, function(o) return o and o.id or 0 end, math.abs, math.min, math.max, { new = function(a, b, c) return { x = a, y = b, z = c } end })
+        function() return { call = function(_, _, t) searches = searches + 1 return wrap(lists[t]) end } end, function(o) return o and o.id or 0 end, math.abs, math.min, math.max, { new = function(a, b, c) return { x = a, y = b, z = c } end },
+        function(go, t) return t == "via.gui.GUI" and go.gui or nil end, function(n) return n == "gui.GUIMaster" and { get_field = function(_, f) return f == "FloatIconParentDictionary" and icons or nil end } or nil end)
     local function near(a, b) return math.abs(a - b) < 1e-6 end
     local function at(g, i, a, b) return near(g.m[0x90 + i * 16], a) and near(g.m[0x94 + i * 16], b) and near(g.m[0x130 + i * 16], a) and near(g.m[0x134 + i * 16], b) end
     local function run(n) for _ = 1, n do C.n = C.n + 1 C.shape() end end
@@ -737,48 +759,214 @@ do  -- the shape of the interface on half a screen
     fill(bullets, 1920, 1080) run(20) check(at(bullets, 3, 1.44, 0.72) and at(bullets, 9, 1.44, 0.72), "if the engine fills the tables again, they are corrected again")
     C.unshape() check(at(bullets, 3, 1, 1) and at(bullets, 9, 1, 1) and at(edge, 3, 1, 1) and x.s.x == 1 and x.s.y == 1, "on a full screen everything goes back to how it was")
     run(1) check(at(bullets, 3, 1.44, 0.72) and near(x.s.x, 1.44), "when it splits again it is corrected in the first frame")
+    -- Icons: new interfaces that appear at any moment.
+    run(70) local before = searches
+    local icon, label, made = appears(0)
+    C.n = C.n + 1 C.icons()
+    check(draws(icon) == "kept" and draws(label) == "kept", "a new icon and its label have their tables before the engine gets to them")
+    check(at(icon, 3, 1.44, 0.72) and at(icon, 9, 0.72, 0.36) and at(icon, 6, 2, 1) and at(icon, 0, 1, 1) and at(label, 3, 1.44, 0.72), "and they are right the first time they are drawn")
+    check(icon.m[0x1D0 + 128] == 1920 and icon.m[0x1D4 + 64] == 540 and icon.m[0x84] == 2160 and by[made[1].v.m[0x118]].m[0x4E] == 1, "with the anchors of the engine and a new layout asked for")
+    check(searches == before, "without searching the scene")
+    for _ = 1, 200 do C.n = C.n + 1 C.icons() if C.n % 5 == 0 then C.shape() end end
+    check(at(icon, 3, 1.44, 0.72) and at(label, 9, 0.72, 0.36), "nor does it build up")
+    local late = appears(1, true) C.n = C.n + 1 C.icons() check(at(late, 3, 1.44, 0.72), "one the engine had already filled is corrected too")
+    C.unshape() check(at(icon, 3, 1, 1) and at(label, 9, 0.5, 0.5) and at(late, 3, 1, 1), "with the menu open the icons are as the game had them")
+    local back, name = appears(2) draws(back) draws(name)                    -- made while the whole screen was the menu's
+    C.n = C.n + 1 C.shape() C.icons()
+    check(at(icon, 3, 1.44, 0.72) and at(back, 3, 1.44, 0.72) and at(name, 3, 1.44, 0.72), "and when it closes, all of them are right in that same frame")
+    local gone = book.m[0x30] book.m[0x30] = nil by[gone] = nil C.n = C.n + 1 C.icons()
+    local again = appears(0) C.n = C.n + 1 C.icons() check(draws(again) == "kept" and at(again, 3, 1.44, 0.72), "the place of an icon that went away serves the next one")
+    local slow, _, parts = appears(3) slow.call = function(_, m) return m == "get_Valid" end C.n = C.n + 1 C.icons()
+    check(not slow.m[0x80], "one that is still loading waits") local v4 = parts[1].v
+    slow.call = function(_, m) return (m == "get_Valid" or m == "get_Ready") and true or m == "get_View" and v4 or m == "get_RenderOutputID" and 1 or nil end
+    C.n = C.n + 1 C.icons() check(draws(slow) == "kept" and at(slow, 3, 1.44, 0.72), "and is ready the moment it loads")
     check(errs == 0, "no errors in the shape of the interface")
 end
-do  -- puertas
-    local lines, C = {}, { n = 0, name1 = "JILL" }
-    local function hold(s) s.keep = 12 return true end
-    local function door(x, z, o)
-        o = o or {} o.asks = 0 o.rno = 1 o.v = 0
-        o.call = function(s, m, a) if m == "requestForceOpen" then s.asks, s.side, s.rno, s.wait, s.sp, s.fc = s.asks + 1, a, 2, 0, 0.002, 0 return true end
-            return m == "get_Center" and { x = x, y = 1, z = z } or m == "get_Valid" and true or m == "get_IsLocked" and s.locked or m == "isValidTriggerUnlock" and s.latch or m == "get_IsOpened" and s.v >= 1 or m == "requestDoorOpenKeep" and hold(s) or m == "calcSide(via.vec3)" and (a.z < z and 0 or 1)
-                or m == "get_GameObject" and { call = function() return "door" end } or false end
-        o.get_field = function(s, f) return f == "_PeekedWork" and { get_elements = function() return { { get_field = function(_, k) if k == "Speed" then return s.sp or 0 end return s.v end, set_field = function(_, k, v) s.sp = v end } } end } or f == "_PeekedTimer" and { set_field = function(_, _, v) s.wait = v end } or f == "_PeekedRno" and s.rno or f == "_RequestedForceOpen" and s.force end
-        o.set_field = function(s, f, v) if f == "_PeekedRno" then s.rno = v elseif f == "_TimerForceClose" then s.fc = v else s.force = v end end o.add_ref = function(s) return s end
-        return o
+do  -- doors
+    -- The door below follows the code of the game (EsGimmickDoorBase): requestOpenByLever, updateCount, updatePeeked, checkPushDoorByPlayer,
+    -- updateOpen and checkNeedClose, and the trigger that opens it for player 1. It looks at how player 1 comes, whoever asks. The leaf is
+    -- closed along X from its hinge, and turns away from whoever opens it.
+    local JOG, WALK, DT = 3.6 / 60, 1.5 / 60, 1 / 60
+    local function world()
+        local W = { lines = {}, C = { n = 0, name1 = "JILL" }, doors = {}, asks = 0, lent = 0 }
+        local C, kept, hook, gone = W.C, {}, nil, {}
+        local function person(x, z, type)
+            local me = { x = x, y = 0, z = z, is = {}, type = type }
+            local tr = { call = function(_, m) return m == "get_Position" and me end }
+            local go = { id = type + 100, call = function(_, m) if m == "get_Transform" then return tr end return m == "get_Valid" and not gone[me] end }
+            -- as in the game: the character has no get_Position, the position is in its Transform
+            me.go, me.tr = go, tr
+            me.bumps, me.o = 0, { call = function(_, m) if m == "get_GameObject" then return go elseif m == "get_SurvivorType" then return type elseif m == "set_DoorLockedStop" then me.bumps = me.bumps + 1 return end return me.is[m] or false end }
+            return me
+        end
+        local one, two = person(30, 0, 2), person(0.7, 0, 0)
+        W.one, W.two, W.gone, C.real = one, two, gone, true
+        C.R = { as = function(f, ...) W.me = two local a = f(...) W.me = one return a end }     -- for the game, the player is player 2 while it runs
+        W.me = one
+        C.p1, C.p2, C.tr2 = one.o, two.o, two.tr
+        function W.door(x, z, o)
+            local d = { x = x, z = z, v = 0, sp = 0, f = { _PeekedRno = 1, WaitTimerWalk = 0.4, WaitTimerRun = 0.1, WaitTimerDodge = 0, _TimerContactPl = 0 }, o = o or {}, two = o and o.two }
+            local id = #W.doors + 500
+            local timer = { limit = 0, at = 0, call = function(s, m, v) assert(m == "setTimeLimit") s.limit = v end }
+            local leaf = { get_field = function(_, k) return k == "Speed" and d.sp or d.v end, set_field = function(_, k, v) assert(k == "Speed") d.sp = v end }
+            d.f._PeekedTimer, d.f._PeekedWork = timer, { get_elements = function() return { leaf } end }
+            local tr = { call = function(_, m) return m == "get_AxisZ" and { x = 0, y = 0, z = 1 } end }
+            local go = { call = function(_, m) return m == "get_Name" and "Door_1" or m == "get_Transform" and tr end }
+            local function charge(dive, me) d.f._RequestedForceOpen, d.f._RequestedDodgeOpen, d.sp = true, dive, dive and (me.type == 0 and 0.0875 or 0.05) or 0.0275 end
+            d.obj = { id = id, add_ref = function(s) return s end, get_type_definition = function() return { get_name = function() return "GimmickDoor" end } end,
+                get_field = function(_, k) return d.f[k] end, set_field = function(_, k, v) d.f[k] = v end,
+                call = function(_, m, a)
+                    if m == "requestForceOpen" or m == "requestOpenByLever" then
+                        local me = W.me
+                        W.asks, d.opened, d.side, d.f._RequestedForceOpen, d.f._RequestedDodgeOpen, d.sp = W.asks + 1, true, a, false, false, 0.01
+                        if m == "requestForceOpen" then W.plain = true charge(false, me)
+                        elseif me.is.get_IsJog or me.is.get_IsDodge then me.arm = "shoulder" charge(me.is.get_IsDodge == true, me)
+                        else me.arm = "hand" end
+                        return true
+                    end
+                    if m == "requestDoorOpenKeep" then d.f._TimerContactPl = 0.2 return end
+                    if m == "calcSide(via.vec3)" then return a.z >= z and 1 or 0 end
+                    return m == "get_Center" and { x = x + (d.two and 1 or 0.5), y = 0, z = z } or m == "get_GameObject" and go or m == "get_MyDoorType" and (d.two and 1 or 0) or m == "get_Valid"
+                        or m == "get_IsOpened" and d.opened == true or m == "get_IsLocked" and d.o.locked or m == "isValidTriggerUnlock" and d.o.latch or false
+                end }
+            local function nearest()
+                local args = { [1] = 1, [2] = id }
+                kept = {} hook[1](args)
+                local go = hook[2](one.go.id)
+                if go ~= one.go.id then W.lent = W.lent + 1 end
+                return go == two.go.id and two or one
+            end
+            function d.leaf(who, px, pz)        -- in the frame of the leaf: how far from the hinge, and how far from its face
+                local a, s = d.v * math.pi / 2, (d.opened and d.side or pz >= z and 1 or 0) == 0 and 1 or -1
+                local rx, rz = px - x, (pz - z) * s
+                return rx * math.cos(a) + rz * math.sin(a), rx * math.sin(a) - rz * math.cos(a)
+            end
+            local function push(who)            -- how far from the hinge they lean on it, or nothing
+                local along, across = d.leaf(who, who.x, who.z)
+                return along > 0 and along <= 1 and across > 0 and across < 0.45 and along
+            end
+            function d.game()                   -- a frame of the door
+                local f = d.f
+                if not d.opened then return end
+                f._TimerContactPl = f._TimerContactPl - DT
+                if math.sqrt((one.x - x - 0.5) ^ 2 + (one.z - z) ^ 2) < 0.9 then f._TimerContactPl = 0.2 end
+                if f._PeekedRno == 1 then f._PeekedRno, timer.at, timer.limit = 2, 0, one.is.get_IsJog and f.WaitTimerRun or f.WaitTimerWalk
+                elseif f._PeekedRno == 2 then
+                    timer.at = timer.at + DT
+                    if timer.at >= timer.limit then
+                        f._PeekedRno, d.sp = 3, 0.01
+                        if one.is.get_IsJog or one.is.get_IsDodge then charge(one.is.get_IsDodge == true, one) end
+                    end
+                elseif f._PeekedRno == 3 then
+                    if one.is.get_IsDodge and not f._RequestedDodgeOpen then charge(true, one) end
+                    local q = push(nearest())
+                    if q then d.sp = math.min(d.sp + 0.001 * q, f._RequestedDodgeOpen and 0.0875 or f._RequestedForceOpen and 0.0275 or 0.016)
+                    else d.sp = math.max(d.sp - 0.00055, (f._RequestedForceOpen or d.v > 0.7) and 0.001 or 0) end
+                    d.v = d.v + d.sp if d.v >= 1 then d.v, d.sp = 1, 0 end
+                    if f._TimerContactPl <= 0 then f._PeekedRno, d.sp = 4, 0.03 end
+                else
+                    if push(nearest()) then f._PeekedRno, d.sp, f._RequestedForceOpen = 3, 0.01, false return end
+                    d.v = d.v - d.sp if d.v <= 0 then d.v, d.sp, d.opened, f._PeekedRno = 0, 0, false, 1 end
+                end
+            end
+            -- The trigger of player 1: the stick points at it, within 45 degrees, from 65 centimetres.
+            function d.asks(who, dx, dz)
+                local across = who.z - z
+                return not d.opened and math.abs(across) < 0.65 and math.abs(who.x - x - 0.5) < 0.6 and dz * (across < 0 and 1 or -1) > 0.7071
+            end
+            W.doors[#W.doors + 1] = d
+            return d
+        end
+        local sdk = { typeof = function(n) return n end, find_type_definition = function() return { get_method = function(_, n) assert(n == "getNearestPlCharactor") return n end } end,
+            hook = function(_, a, b) hook = { a, b } end, to_int64 = function(v) return v end, to_ptr = function(v) return v end }
+        local list = { call = function() return { get_elements = function() local r = {} for i, d in ipairs(W.doors) do r[i] = d.obj end return r end } end }
+        assert(load(DOORS, "doors"))(C, { info = function(s) W.lines[#W.lines + 1] = s end }, sdk, function() return list end, math.abs, math.sqrt, function(o) return o.id end, { get_hook_storage = function() return kept end })
+        -- Each one walks towards dx, dz until the leaf stops them: their body never goes through it. how is what the game says they are doing.
+        local function goes(me, dx, dz, how)
+            me.is = how and { [how] = true } or {}
+            local k = how == "get_IsJog" and JOG or how == "get_IsDodge" and 0.1 or WALK
+            for _, d in ipairs(W.doors) do
+                local along, now = d.leaf(me, me.x, me.z)
+                local _, after = d.leaf(me, me.x + dx * k, me.z + dz * k)
+                if now > 0 and after < 0.3 and after < now and along > 0 and along < 1.1 then return end
+            end
+            me.x, me.z = me.x + dx * k, me.z + dz * k
+        end
+        function W.run(n, dx, dz, how, who)
+            for _ = 1, n do
+                C.n = C.n + 1 W.now = 2
+                C.dir = who ~= one and (dx ~= 0 or dz ~= 0) and { x = dx, z = dz } or nil
+                C.doors() W.now = 1
+                for _, d in ipairs(W.doors) do if who == one and d.asks(one, dx, dz) then d.obj:call("requestOpenByLever", d.obj:call("calcSide(via.vec3)", one)) end d.game() end
+                goes(who or two, dx, dz, how)
+            end
+        end
+        return W, C, one, two
     end
-    local a, b, c = door(0, 5), door(20, 5, { locked = true }), door(40, 5)
-    local p, one, grab = { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 }, false
-    C.tr2 = { call = function() return p end } 
-    -- as in the game: the character has no get_Position, the position is in its Transform
-    C.p1 = { call = function(_, m) if m ~= "get_GameObject" then return nil end return { call = function(_, k) if k ~= "get_Transform" then return nil end return { call = function(_, q) if q == "get_Position" then return one end end } end } end }
-    C.p2 = { call = function() return grab end }
-    assert(load(DOORS, "puertas"))(C, { info = function(s) lines[#lines + 1] = s end }, { typeof = function(n) return n end },
-        function() return { call = function() return { get_elements = function() return { a, b, c } end } end } end, math.abs, math.sqrt)
-    local function game(s)                      -- the game's door: it closes if nobody renews the contact
-        s.keep = (s.keep or 0) - 1
-        s.wait, s.sp, s.fc = (s.wait or 0) + 1, math.max(0.001, (s.sp or 0) - 0.00055), (s.fc or 0) + 1
-        if s.rno == 2 then if s.wait > 28 then s.rno = 3 end
-        elseif s.rno == 3 and s.fc > 180 then s.rno, s.force = 4, false
-        elseif s.rno == 3 then if s.keep <= 0 then s.rno, s.force = 4, false elseif s.force then s.v = math.min(1, s.v + s.sp) end
-        elseif s.rno == 4 then s.v = math.max(0, s.v - 0.02) if s.v == 0 then s.rno = 1 end end
+    -- The same path with each player: the door has to do the same. other: what player 1 is doing somewhere else.
+    local function path(how, me, other)
+        local W, C, one, two = world()
+        local d = W.door(0, 3)
+        local who = me == 1 and one or two
+        if me == 1 then two.x, two.z = -40, 0 one.x, one.z = 0.7, 0 end
+        if other then one.is = { [other] = true } end
+        local asked, half, full, from
+        for i = 1, 400 do
+            W.run(1, 0, 1, how, me == 1 and one or nil)
+            if d.opened and not asked then asked, from = i, 3 - who.z end
+            if d.v >= 0.5 and not half then half = i end
+            if d.v >= 1 and not full then full = i end
+            if full then break end
+        end
+        return { asked = asked, from = from, half = half and half - asked or -1, full = full and full - asked or -1, W = W, d = d, arm = who.arm, bare = (me == 1 and two or one).arm }
     end
-    local function run(n) for _ = 1, n do C.n = C.n + 1 C.doors() game(a) game(b) game(c) end end
-    C.dir = { x = 0, z = 1 } run(30) check(a.asks == 0, "does not open from afar")
-    p.z = 4 C.dir = { x = 0, z = -1 } run(30) check(a.asks == 0, "nor walking the other way")
-    C.dir = nil run(30) check(a.asks == 0, "nor standing still next to it")
-    C.dir = { x = 0, z = 1 } grab = true run(30) grab = false check(a.asks == 0, "nor while grabbed")
-    one.x = 30 run(45) check(a.v == 1, "from the push to fully open, less than 45 frames") run(155) check(a.asks == 1 and a.side == 0 and a.v == 1, "with player 1 30 m away it opens only once, from their side, and all the way")
-    C.dir = nil run(300) check(a.v == 1, "it does not close while player 2 is next to it")
-    p.z = 0 run(200) check(a.v == 0 and a.rno == 1, "and the game closes it when they leave")
-    p.z = 4 C.dir = { x = 0, z = 1 } run(40) a.keep, a.rno = 0, 4 run(200) check(a.v == 1, "if it started closing halfway, it opens it again")
-    a.v, a.rno = 0, 1 run(60) check(a.asks > 2, "if it closed with them next to it, it can be pushed again at once")
-    p.x, one.x = 20, 20 run(30) check(b.asks == 0 and C.note and C.note.s == "CERRADA", "a jammed one stays closed and says so")
-    p.x, one.x = 40, -20 run(90) check(c.asks == 0 and C.note.s == "JILL ESTÁ LEJOS", "does not open far from player 1")
+    for how, word in pairs({ get_IsJog = "running", get_IsWalk = "walking" }) do
+        local a, b, c = path(how, 1), path(how, 2), path(how, 2, how == "get_IsJog" and "get_IsWalk" or "get_IsJog")
+        check(b.arm == (how == "get_IsJog" and "shoulder" or "hand") and b.arm == a.arm and b.bare == nil, string.format("%s, it is player 2 who puts the %s on it", word, b.arm or "nothing"))
+        check(math.abs(c.half - a.half) <= 2 and math.abs(c.full - a.full) <= 2, string.format("%s, and it does not matter what player 1 does elsewhere: %d and %d", word, c.half, c.full))
+        check(b.from and b.from > 0.4 and b.from < 0.66, string.format("%s, player 2 opens it from %.2f m, not from afar", word, b.from or -1))
+        check(b.half > 0 and b.full > 0 and math.abs(b.half - a.half) <= 2 and math.abs(b.full - a.full) <= 2, string.format("%s, it opens as with player 1: half in %d and %d frames, all of it in %d and %d", word, a.half, b.half, a.full, b.full))
+        check(b.W.lent > 10 and a.W.lent == 0, "and it is player 2 who pushes it")
+    end
+    do
+        local W, C, one, two = world()
+        local a, b, c = W.door(0, 3), W.door(20, 3, { locked = true }), W.door(40, 3)
+        W.run(20, 0, 1, "get_IsJog") check(W.asks == 0, "from more than a metre away nothing opens")
+        two.z = 2.4 W.run(30, 0, -1) check(W.asks == 0, "nor walking the other way") two.z = 2.4
+        W.run(30, 0, 0) check(W.asks == 0, "nor standing still next to it")
+        W.run(30, 1, 0) check(W.asks == 0, "nor going past it") two.x = 0.7
+        C.dir = { x = 0, z = 1 } two.is.get_IsJack = true for _ = 1, 30 do C.n = C.n + 1 C.dir = { x = 0, z = 1 } C.doors() end check(W.asks == 0, "nor while grabbed") two.is = {}
+        two.z = 2.4 for _ = 1, 150 do if a.v < 1 then W.run(1, 0, 1, "get_IsWalk") end end two.z = 2.95 W.run(60, 0, 0) check(a.v == 1 and W.asks == 1 and a.side == 0, "opened once, from their side")
+        W.run(300, 0, 0) check(a.v == 1, "it stays open while player 2 is in the doorway, with player 1 30 m away")
+        two.z = 6 W.run(120, 0, 0) check(a.v == 0 and not a.opened, "and closes when they leave")
+        two.z = 3.6 W.run(60, 0, -1, "get_IsJog") check(a.opened and a.side == 1 and W.asks == 2, "from the other side too, right away")
+        -- halfway
+        W, C, one, two = world() a = W.door(0, 3) two.z = 2.4 W.run(14, 0, 1, "get_IsJog") two.z = 1.8 local v = a.v W.run(8, 0, 0) check(a.v < 0.9, "if they back off halfway it does not go on by itself as if by magic")
+        W.run(200, 0, 0) check(a.v == 0, "it closes") 
+        -- closing on them
+        two.z = 2.4 W.run(80, 0, 1, "get_IsWalk") a.f._PeekedRno, a.sp, a.v = 4, 0.03, 0.6 two.x, two.z = 0.5, 3.2 W.run(3, 0, 0) check(a.f._PeekedRno == 3, "one that is closing stops against player 2, as it does with player 1")
+        -- with player 1 opening it
+        W, C, one, two = world() a = W.door(0, 3) one.x, one.z, two.z = 0.7, 2.2, 1 W.run(40, 0, 1, "get_IsJog", one) local mine = W.asks one.z = 6 two.z = 2.6 W.run(60, 0, 1, "get_IsWalk") check(W.asks == mine and a.opened and a.v > 0.9, "going through behind player 1 it stays open")
+        two.x = -5 one.x, one.z = 0.7, 2.9 W.run(1, 0, 0) local n = W.lent W.run(60, 0, 0) check(W.lent == n, "and with player 1 nearer it is player 1 it feels")
+        -- diving
+        W, C, one, two = world() a = W.door(0, 3) two.z = 2.4 W.run(4, 0, 1, "get_IsDodge") W.run(16, 0, 1, "get_IsDodge") check(a.v == 1 and a.f._RequestedDodgeOpen, "diving into it throws it open")
+        -- jammed, and far
+        W, C, one, two = world() b = W.door(0, 3, { locked = true }) one.x = 5 two.z = 2.4 W.run(30, 0, 1) check(W.asks == 0 and C.note and C.note.s == "CERRADA", "a jammed one stays closed and says so")
+        check(two.bumps == 1 and one.bumps == 0, "and they bump into it once") W.run(60, 0, 1) check(two.bumps == 1, "not again right away") W.run(60, 0, 1) check(two.bumps == 2, "but after two seconds of pushing")
+        W, C, one, two = world() b = W.door(0, 3) one.x = -60 two.z = 2.4 W.run(30, 0, 1) check(W.asks == 0 and C.note and C.note.s == "JILL ESTÁ LEJOS", "does not open far from player 1")
+        -- cannot get any nearer than 0.9 m
+        W, C, one, two = world() b = W.door(0, 3) two.z = 2.1 for _ = 1, 40 do W.run(1, 0, 1) two.z = b.opened and two.z or 2.1 end check(W.asks == 1, "if something keeps them a little farther away, insisting opens it")
+        -- two leaves
+        W, C, one, two = world() b = W.door(0, 3, { two = true }) two.x, two.z = 2.1, 2.4 W.run(10, 0, 1) check(W.asks == 1, "one with two leaves opens along all its width") 
+        two.x = 4 W.run(60, 0, 0) W.asks = 0 b.opened, b.f._PeekedRno = false, 1 W.run(30, 0, 1) check(W.asks == 0, "and not beyond it")
+        -- a companion as player 2 has no motions of a player for it
+        W, C, one, two = world() C.real = false b = W.door(0, 3) two.z = 2.5 W.run(12, 0, 1, "get_IsJog") check(W.asks == 1 and W.plain and not two.arm, "a companion opens it without them")
+        W, C, one, two = world() C.real = false b = W.door(0, 3, { locked = true }) two.z = 2.4 W.run(30, 0, 1) check(two.bumps == 0, "nor bumps into a jammed one")
+        -- without player 2
+        W, C, one, two = world() b = W.door(0, 3) two.z = 2.5 W.run(12, 0, 1, "get_IsJog") local n = W.lent check(n > 0, "player 2 pushes it") C.p2 = nil W.run(30, 0, 0) check(W.lent == n, "and when player 2 leaves, the door goes back to player 1")
+        W, C, one, two = world() b = W.door(0, 3) two.z = 2.5 W.run(12, 0, 1, "get_IsJog") n = W.lent W.gone[two] = true W.run(5, 0, 0) check(W.lent == n, "nor is a character that no longer exists handed over")
+        C.n = C.n + 1 b.game() check(true, "and a frame without this step changes nothing")
+    end
 end
 do  -- light, triggers and vibration of player 2's controller
     local FEEL = "local C, N, log, sdk, ValueType, gun, life, mine, each, single, obj, addr = ...\n" .. cut("C.feel_setup = function()", "local ready = 0")
@@ -802,9 +990,23 @@ do  -- light, triggers and vibration of player 2's controller
     C.down, C.menu = nil, true run(3) check(motor[0] == 0 and motor[1] == 0 and sent[0] == 0, "nothing stays on during the pause")
 end
 do  -- player 2 left far behind
-    local STAY = "local C, log, single, free_part, Vector3f, sqrt, ipairs = ...\n" .. cut("C.stay_setup = function()", "---------------------------------------------------------------- player 2's pace")
+    local STAY = "local C, log, single, free_part, Vector3f, sqrt, ipairs, addr, max, sin, cos, pi, comp, N = ...\n" .. cut("C.stay_setup = function()", "---------------------------------------------------------------- player 2's pace")
     local lines, jack, event, loose = {}, false, false, 0
     local step, ground = { [5] = 11, [7] = 11 }, { [1] = true, [2] = true }
+    -- The scenery: walls of several maps around player 2, each at an angle, and the maps the game has on.
+    local walls, maps, crossing, leaf = {}, {}, false, nil
+    local function map(i)
+        maps[i] = maps[i] or { on = true, why = 1 }
+        local m = maps[i]
+        if not m.f then
+            local function folder(id, up, name) return { id = id, add_ref = function(o) return o end, call = function(_, k) if k == "get_Parent" then return up elseif k == "get_Name" then return name elseif k == "get_Draw" then return m.on or m.lazy == true elseif k == "get_Active" then return m.on end return true end } end
+            m.f = folder(1000 + i, folder(1, nil, "World"), "st0" .. i)
+            m.go = { call = function(_, k) return k == "get_Folder" and m.sub or true end }
+            m.sub = folder(2000 + i, folder(3000 + i, m.f, "Collision"), "Compound")
+            m.c = { add_ref = function(o) return o end, call = function(_, k) if k == "get_Valid" then return not m.gone end return step[i] end, get_field = function(_, k) if k == "RefFolder" then return m.f end return m.on and m.why or 0 end }
+        end
+        return m
+    end
     local who = { { x = 0, y = 0, z = 0, map = 5 }, { x = 10, y = 0, z = 0, map = 5 } }
     local wallx, high
     local function person(i)
@@ -814,13 +1016,27 @@ do  -- player 2 left far behind
             if m == "get_StayArea" then return { call = function() return me.map end } elseif m == "get_GameObject" then return { call = function() return tr end }
             elseif m == "setPosition" then me.x, me.y, me.z, me.map, me.moved = v.x, v.y, v.z, who[1].map, (me.moved or 0) + 1
             elseif m == "get_IsEvent" then return event end
-            return i == 2 and m == "get_IsJack" and jack end }, tr
+            return i == 2 and m == "get_IsJack" and jack or i == 1 and m == "get_IsJackFromGimmick" and crossing end }, tr
     end
     local C, _ = { n = 0, name1 = "JILL", loose = function() loose = loose + 1 end }, nil
     C.p1 = person(1) C.p2, C.tr2 = person(2)
-    local function free(x, _, _, dx, dy) if dy ~= 0 then local i = math.abs(x - who[1].x) < 2 and 1 or 2 return ground[i] and (dy == -4 and 0.2 or high and high(x) or 0.5) or 1 end return wallx and dx * wallx > 0 and 0.3 or 1 end
-    assert(load(STAY, "lejos"))(C, { info = function(s) lines[#lines + 1] = s end }, function() return { call = function(_, _, id) return step[id] and { call = function() return step[id] end } end } end, free,
-        { new = function(x, y, z) return { x = x, y = y, z = z } end }, math.sqrt, ipairs)
+    function C.ray(x, y, z, dx, dy, dz)
+        local l, best, d = math.sqrt(dx * dx + dy * dy + dz * dz), nil, nil
+        if dx == 0 and dz == 0 then best, d = map(who[2].map), 1.2
+        else
+            for _, w in ipairs(walls) do
+                local a = math.atan(dx, dz) - w.at
+                a = math.abs(math.atan(math.sin(a), math.cos(a)))
+                if a <= (w.wide or 0.3) and map(w.map).on and w.far <= l + 0.2 and (not d or w.far < d) then best, d = map(w.map), w.far end
+            end
+            if leaf and leaf <= l and (not d or leaf < d) then best, d = map(5), leaf end
+        end
+        if best then return { get_field = function() return best.go end }, d, l, { x = x + dx / l * d, y = y + dy / l * d, z = z + dz / l * d } end
+    end
+    local function free(x, y, z, dx, dy, dz) if y == 1.2 then local h, d, l = C.ray(x, y, z, dx, dy, dz) return h and (d - 0.2) / l or 1 end if dy ~= 0 then local i = math.abs(x - who[1].x) < 2 and 1 or 2 return ground[i] and (dy == -4 and 0.2 or high and high(x) or 0.5) or 1 end return wallx and dx * wallx > 0 and 0.3 or 1 end
+    assert(load(STAY, "lejos"))(C, { info = function(s) lines[#lines + 1] = s end }, function() return { call = function(_, _, id) return (step[id] or maps[id]) and map(id).c end } end, free,
+        { new = function(x, y, z) return { x = x, y = y, z = z } end }, math.sqrt, ipairs, function(o) return o.id end, math.max, math.sin, math.cos, math.pi,
+        function(go, t) assert(t == "offline.StaticCompoundController") return go.map and { get_field = function() return go.map end } end, "offline.")
     local two = who[2]
     local function run(n) for _ = 1, n do C.n = C.n + 1 if C.n % 5 == 1 then C.stay() end end end
     run(200) check(not two.moved, "with the area loaded they stay where they are")
@@ -839,6 +1055,37 @@ do  -- player 2 left far behind
     high = function(x) return x > 0.1 and 0.15 or x < -0.1 and 1 or 0.7 end C.bring() check(math.abs(two.x) < 0.01 and math.abs(two.z + 0.9) < 0.01 and math.abs(two.y + 0.32) < 0.01, "with a crate on one side and a hole on the other, behind, on the step below")
     high = function() return 1 end C.bring() check(math.abs(two.x) < 0.01 and math.abs(two.z) < 0.01, "if nowhere will do, where player 1 stands")
     ground = {} C.bring() check(math.abs(two.x - 0.9) < 0.01, "and if the floor is not seen, on the right") ground, high = { true, true }, nil
+    -- The floor stays and the wall next to them goes: it was of another map (what happened at the shutter with "Here" on it).
+    local one = who[1]
+    local function set(w, far)                     -- player 2 with their surroundings on, and player 1 in the next area
+        for i in pairs(maps) do maps[i].on, maps[i].why = true, 1 end
+        walls, leaf, crossing, jack, event = w, nil, false, false, false
+        step[5], step[7] = 11, 11
+        one.x, one.z, one.map, two.x, two.y, two.z, two.map = 0, 0, 7, far or 26, 0, 0, 5
+        lines = {} run(300) two.moved = 0
+    end
+    local near5 = { { at = 1, far = 5, map = 6, wide = 0.5 }, { at = 4, far = 6, map = 5 } }
+    set(near5) run(200) check(two.moved == 0, "with everything around them on, they stay")
+    maps[6].on = false run(25) check(two.moved == 1 and math.abs(two.x - 0.9) < 0.01 and C.note.s == "VUELVE CON JILL", "when the wall next to them is switched off they go with player 1, right away")
+    check(table.concat(lines, "\n"):find("st06 (map 6), 5.0 m from it, was switched off", 1, true), "and the log says what it was") run(400) check(two.moved == 1, "once")
+    set({ { at = 1, far = 5, map = 6, wide = 0.5 }, { at = 1, far = 9, map = 5, wide = 0.5 } }) maps[6].on = false run(25) check(two.moved == 1, "also if there was another wall behind")
+    set(near5) maps[5].on = false run(25) check(two.moved == 1, "or if it is the floor")
+    map(9).go = { map = 9, call = function(_, k) if k == "get_Folder" then return { id = 77, add_ref = function(o) return o end, call = function() return true end } end return true end }
+    set({ { at = 1, far = 5, map = 9, wide = 0.5 } }) maps[9].on = false run(25) check(two.moved == 1 and table.concat(lines, "\n"):find("st09 (map 9), 5.0 m from it", 1, true), "walls and floors say themselves which map they are of")
+    set({ { at = 1, far = 5, map = 9, wide = 0.5 } }) maps[9].gone = true run(25) check(two.moved == 1, "and it can also be gone altogether") maps[9].gone = nil
+    map(200).go = { call = function(_, k) return k == "get_Folder" and maps[200].f or true end } maps[200].lazy = true
+    set({ { at = 1, far = 5, map = 200, wide = 0.5 } }) maps[200].on = false run(25) check(two.moved == 1 and table.concat(lines, "\n"):find("st0200, of no map", 1, true), "something of no map counts by its own folder, which may stay drawn and be empty")
+    set(near5) maps[6].why = 4 run(60) maps[6].on = false run(200) check(two.moved == 0, "what was only there through an open door does not count when the door closes")
+    set(near5) leaf = 2 maps[6].on = false run(200) check(two.moved == 0, "nor what is behind something they cannot see through")
+    set({ { at = math.pi / 2, far = 12, map = 6, wide = 0.1 } }) maps[6].on = false run(200) check(two.moved == 0, "nor one thing alone in the distance")
+    set({ { at = math.pi / 2, far = 12, map = 6, wide = 0.6 } }) maps[6].on = false run(25) check(two.moved == 1, "a whole side does")
+    set(near5) crossing = true maps[6].on = false run(300) check(two.moved == 0, "while player 1 is going through a passage it waits") crossing = false run(10) check(two.moved == 1, "and right after they go")
+    set(near5) jack = true maps[6].on = false run(300) check(two.moved == 0, "grabbed, too") jack = false run(10) check(two.moved == 1, "and once free they go")
+    set(near5) C.pass = { now = {} } maps[6].on = false run(300) check(two.moved == 0, "and in the middle of a passage of their own") C.pass = {} run(10) check(two.moved == 1, "until it ends") C.pass = nil
+    set(near5) event = true run(30) maps[6].on = false run(200) event = false run(200) check(two.moved == 0, "what a scene changes is not taken for that")
+    set(near5, 3) one.map = 5 maps[6].on = false run(200) check(two.moved == 0, "next to player 1, on the same map, there is nowhere to go")
+    set(near5) for i = 1, 60 do two.x = 26 + i * 0.05 run(5) end maps[6].on = false run(25) check(two.moved == 1, "walking, too")
+    check(table.concat(lines, "\n"):find("around player 2: ", 1, true) == nil, "each map is logged once")
 end
 do  -- the pace
     local GAIT = "local C, N, log, comp, addr, abs, min, max, floor, sqrt, pi, os = ...\n" .. cut("C.gait_setup = function()", "---------------------------------------------------------------- passages with an animation")
@@ -952,7 +1199,8 @@ do  -- passages with an animation, and health
     sdk.hook = function(m, a, b) hooks[m] = { a, b } end
     sdk.find_type_definition = function() return { get_method = function(_, m) if m:find("getHitPointVital") then return { call = function(_, _, v) return v > 800 and 0 or v > 400 and 1 or 2 end } end return m end } end
     local scene = { call = function(_, _, n) return n:find(st.scene or "Creep") and { get_elements = function() return { gim } end } or nil end }
-    assert(load(PASS, "pasos"))(C, "offline.", life, { info = function(s) lines[#lines + 1] = s end }, sdk, { get_hook_storage = function() return kept end }, function() return scene end, function(o) return o and o.id or 0 end,
+    local on = 1                                -- the thread
+    assert(load(PASS, "pasos"))(C, "offline.", life, { info = function(s) lines[#lines + 1] = s end }, sdk, { get_hook_storage = function() return kept end, get_id = function() return on end }, function() return scene end, function(o) return o and o.id or 0 end,
         math.abs, math.min, math.max, math.floor, math.sqrt, { new = vec }, function() return "" end, gun, function(o, n) return st.comp and st.comp(o, n) or dm end, function(_, f, ...) return f(...) end, function(o) return o end, { L2 = 512 })
     local function run(n) for _ = 1, n do C.n = C.n + 1 C.passes() end end
     local function push() C.tap = 32 run(1) C.tap = 0 end
@@ -963,6 +1211,8 @@ do  -- passages with an animation, and health
     check(gim.cam == 1 and gim.flag == 1, "without touching player 1's camera or story") check(st.lane == 0.2, "and they stand where they are, not where player 1 is")
     local front = "isFront(offline.InputDefine.Kind, System.Single, System.Boolean)"
     fire("updateGimmick", 9) local now = hooks[front][2](0) hooks.updateGimmick[2]() check(now == 1 and hooks[front][2](0) == 0, "it goes on by itself, and player 1's stick is as it was")
+    fire("updateGimmick", 9) on = 2 local other = hooks[front][2](0) fire("updateGimmick", 5) hooks.updateGimmick[2]() on = 1 now = hooks[front][2](0) hooks.updateGimmick[2]()
+    check(other == 0 and now == 1 and hooks[front][2](0) == 0, "and another mechanism that the game updates at the same time in another thread does not get mixed in")
     check(fire("execPlayerJack", 9, 77, 0)[4] == 0 and select(2, fire("setOverwriteGimmickParam", 1, 1)) == nil and select(2, fire("setFlag", 1, 1)) == nil, "other than that player 1 uses it as always")
     run(100) p2.z = 3.4 st.jack = false run(20) check(C.pass.now == nil and C.pass.move == nil and p2.z == 3.4, "at the end they are on the other side")
     C.dir = vec(0, 0, -1) run(80) push() check(gim.side == 1 and st.jack, "and can come back")

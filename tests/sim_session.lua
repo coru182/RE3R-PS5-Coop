@@ -22,7 +22,8 @@ local force, asked = nil, 0                             -- the game's list of bu
 function sdk.get_managed_singleton(n)
     if n ~= "offline.gui.GUIMaster" then return single(n) end
     gui = gui or single(n) or sdk.create_instance(n):add_ref()
-    return { call = function(_, k, ...) if k == "wwiseTriggerTarget" then rung[#rung + 1] = string.format("%08x", (...)) end return gui:call(k, ...) end }
+    return { get_field = function(_, k) return gui:get_field(k) end,
+        call = function(_, k, ...) if k == "wwiseTriggerTarget" then rung[#rung + 1] = string.format("%08x", (...)) end return gui:call(k, ...) end }
 end
 local function rang(what, want)
     local got = table.concat(rung, " ")
