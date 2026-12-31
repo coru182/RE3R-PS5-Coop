@@ -7,7 +7,7 @@ draw,imgui={},{} Vector2f={new=function(x,y) return {x=x,y=y} end}
 log={info=function() end} local fr re={on_frame=function(f) fr=f end} sdk={}
 dofile("ingame/draw.lua") __draw.off=true
 floor,max,min,abs,sqrt,sin,cos,pi=math.floor,math.max,math.min,math.abs,math.sqrt,math.sin,math.cos,math.pi
-local rung={} C={n=0,name1="JILL",name2="CARLOS",yaw=0,chime=function(m,what,kind,a,b) rung[#rung+1]=m:gsub("INVENTORY_","").." "..what..(kind and " "..kind or "")..(a and " "..a.id or "")..(b and "+"..b.id or "") end} RAISE=100 life={now=1200,full=1200} C.note=nil obj=function() end
+local rung={} C={n=0,thrown={[65]=true,[66]=true},gifts={[48]=true},knife=9,name1="JILL",name2="CARLOS",yaw=0,chime=function(m,what,kind,a,b) rung[#rung+1]=m:gsub("INVENTORY_","").." "..what..(kind and " "..kind or "")..(a and " "..a.id or "")..(b and "+"..b.id or "") end} RAISE=100 life={now=1200,full=1200} C.note=nil obj=function() end
 assert(load(cut("local hud = {}","---------------------------------------------------------------- passages with an animation"):gsub("^local ","")))()
 N="offline." B={UP=1,DOWN=2,LEFT=4,RIGHT=8,TRIANGLE=16,SQUARE=64,L2=512,R2=2048} RELOAD=8
 local nm={[1]="CQBR Assault Rifle",[2]="Infinite CQBR",[3]="G18 Handgun",[4]="Samurai Edge",[5]="Infinite MUP",[6]="M3 Shotgun",[7]=".44 AE Lightning Hawk",[8]="RAI-DEN"}

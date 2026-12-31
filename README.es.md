@@ -61,7 +61,7 @@ El jugador 1 usa los controles de siempre.
 
 **Quién es el jugador 2.** Carlos mientras el jugador 1 es Jill, y Jill mientras el jugador 1 es Carlos. Si en ese momento la historia tiene su propio acompañante, sigue por su cuenta, así que puede haber dos iguales por un rato.
 
-**Qué se puede dar.** Balas, curas, lo que se mezcla y las armas que el otro sabe usar. Lo que necesita la historia queda siempre en el jugador 1. El arma que el jugador 2 tiene en la mano se da después de cambiar a otra, y siempre se queda con una. Las pistolas, el cuchillo, las granadas y el lanzagranadas de Jill no tienen animaciones para Carlos, así que se quedan con Jill.
+**Qué se puede dar.** Balas, curas, lo que se mezcla, granadas y las armas que el otro sabe usar. Lo que necesita la historia queda siempre en el jugador 1. El arma que el jugador 2 tiene en la mano se da después de cambiar a otra, y siempre se queda con una. Cada uno tiene su cuchillo. Las primeras pistolas y el lanzagranadas de Jill no tienen animaciones para Carlos, así que se quedan con Jill.
 
 ## Opciones y problemas
 

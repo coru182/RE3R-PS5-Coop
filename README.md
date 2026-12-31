@@ -42,7 +42,7 @@ Raccoon City is easier with backup. Player 1 plays the campaign as usual, player
 - **Real split screen**, with an independent camera per player and the full lighting of the game on both halves
 - **Player 2 is one of the game's playable characters**, with all their own moves: dodge, quick turn, strafe, recoil and the animations of every weapon
 - **Their own inventory**, built from the game's own interface and sounds: combine items, equip weapons and set D-pad shortcuts while player 1 keeps playing
-- **Share what you find:** *Give to Carlos* and *Give to Jill*, in both inventories, for ammo, healing items and weapons
+- **Share what you find:** *Give to Carlos* and *Give to Jill*, in both inventories, for ammo, healing items, weapons and grenades
 - **Enemies go after both players**, wherever each one is, and can grab either of them
 - **Down, not out:** when player 2 runs out of health, player 1 can walk over and help them up
 - **Options menu in the game:** infinite ammo, damage, camera speed, vibration and more
@@ -120,7 +120,7 @@ Carlos while player 1 is Jill, and Jill while player 1 is Carlos. If the story h
 
 ### What can be given
 
-Ammo, healing items, whatever can be mixed, and weapons the other one can use. What the story needs always stays with player 1. A weapon in player 2's hand is given after switching to another one, and they always keep at least one. Jill's pistols, knife, grenades and grenade launcher have no animations on Carlos, so they stay with her.
+Ammo, healing items, whatever can be mixed, grenades, and weapons the other one can use. What the story needs always stays with player 1. A weapon in player 2's hand is given after switching to another one, and they always keep at least one. Each of them has their own knife. Jill's first pistols and her grenade launcher have no animations on Carlos, so they stay with her.
 
 ## Settings
 
@@ -168,7 +168,8 @@ Tested on a PS5 Pro, mostly on the opening section of the game.
 | Player 2 reloading | Works on console |
 | Carlos with Jill's shotgun and magnum | Works on console. That the reload of the shotgun takes him no longer than it takes her, and that R2 cuts it short to fire, are not yet confirmed on console |
 | Carlos's weapon pointing at the reticle | Works on console |
-| Doors, picking up ammo and healing items | Works on console. Weapons and key items are left for player 1 |
+| Carlos's knife and grenades: using them, picking them up and sharing them | New in build 42, not yet confirmed on console |
+| Doors, picking up ammo and healing items | Works on console. Key items and weapons, other than grenades, are left for player 1 |
 | Inventory, D-pad shortcuts, combining ammo with weapons | Works on console |
 | Enemies chasing and grabbing player 2, breaking free, being helped up | Works on console. Bosses and Nemesis stay with player 1 |
 | Freeing the other player from a grab by shooting | Works on console with zombies; not confirmed with bosses |

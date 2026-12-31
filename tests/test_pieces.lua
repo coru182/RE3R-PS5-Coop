@@ -51,7 +51,8 @@ local grid = {} for i = 0, 19 do grid[i + 1] = slot(string.format("c_slot_item%0
 grid[21] = { "c_dup_slot_move", "Panel", { "DEFAULT" }, { slot("c_dup_slot") } } grid[21][4][1][3] = { "DEFAULT", "FADE_IN", "DEFAULT_W", "FADE_IN_W" }
 local TREE = {
     EsInventorySlotBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_position_move", "Panel", nil, { { "mode", "Panel", { "DEFAULT", "LINE3" }, { { "c_pointer_move", "Panel", { "FADE_IN" } }, { "c_command", "Panel", { "DEFAULT", "FADE_IN" }, { { "list_command", "Panel", nil, { { "c_command_bg", "Panel", { "size_1", "size_2", "size_3" } }, item("si_command00"), item("si_command01"), item("si_command02") } } } }, { "c_list", "Panel", { "DEFAULT", "LINE3" }, grid } } } } } } } },
-    EsRemainingBulletBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_type", "Panel", { "TYPE0", "TYPE1" }, { { "c_type0", "Panel", { "DEFAULT", "FULL", "EMPTY" }, { { "m_num0", "Text" }, { "m_num1", "Text" } } } } } } } },
+    EsRemainingBulletBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_type", "Panel", { "TYPE0", "TYPE1", "TYPE2", "TYPE4" }, { { "c_type0", "Panel", { "DEFAULT", "FULL", "EMPTY" }, { { "m_num0", "Text" }, { "m_num1", "Text" } } },
+        { "c_type2", "Panel", { "DEFAULT", "FULL", "EMPTY" }, { { "m_num0", "Text" } } }, { "c_type4", "Panel", { "DEFAULT", "FULL", "EMPTY" }, { { "m_num0", "Text" }, { "c_grenade", "Panel", { "DEFAULT", "TYPE0", "TYPE1" } } } } } } } } },
     EsShortcutBehavior = { { "c_shortcut", "Panel", { "DEFAULT", "FADE_IN", "FADE_OUT" }, { arrow("c_slot_top"), arrow("c_slot_right"), arrow("c_slot_bottom"), arrow("c_slot_left"), { "c_key", "Panel", { "DEFAULT", "REGISTER" } },
         { "c_assist_move", "Panel", nil, { { "c_assist_position", "Panel", { "TOP", "TOP_W", "LEFT", "LEFT_W" }, { { "c_assist_comp", "Panel", nil, { { "m_text", "Text" } } } } } } } } } },
     GeneralGuideBehavior = { { "main", "Panel", nil, { { "c_header", "Panel" }, { "c_guide", "Panel", { "DEFAULT", "FADE_IN", "FADE_OUT" }, { { "m_guide", "Text" }, { "m_btn", "Text" }, { "sheet1", "Panel" } } }, { "c_blur", "Panel" } } } },
@@ -78,7 +79,7 @@ local scene = { call = function(_, f, t) return { get_elements = function() retu
 local pics = {}
 sdk = { typeof = function(t) return t end, get_native_singleton = function() return 1 end, call_native_func = function() return scene end, to_ptr = function(v) return v end, to_managed_object = function(v) return by[v] end,
     find_type_definition = function() return { get_method = function() return { call = function(_, _, name) local o = object(name) made[name] = o return o end } end } end,
-    get_managed_singleton = function() return { call = function(_, f, o, id) o.pic = f .. id pics[#pics + 1] = id end } end }
+    get_managed_singleton = function() return { call = function(_, f, o, id, parts) o.pic, o.parts = f .. id, parts pics[#pics + 1] = id end } end }
 log = { info = function(s) lines[#lines + 1] = s end } Vector3f = { new = function(x, y, z) return { x = x, y = y, z = z } end }
 local _, e = pcall(dofile, "ingame/pieces.lua") if e then print(e) end
 local P = __pieces
@@ -91,6 +92,11 @@ local top = A.g.view.kids.main local t0 = top.kids.c_type.kids.c_type0
 check(top.now == "FADE_IN" and t0.now == "FULL" and t0.kids.m_num0.text == "15" and t0.kids.m_num1.text == "30", "with its numbers and the colour for full")
 local n = t0.count P.step(true) P.ammo(15, 30, true) check(t0.count == n, "without repeating what is already set")
 P.step(true) P.ammo(0, 30, false, true) check(t0.now == "EMPTY" and top.now == "FADE_OUT", "empty and on its way out")
+local ct, t4 = top.kids.c_type, top.kids.c_type.kids.c_type4
+P.step(true) P.ammo(3, 0, true, false, 10) check(ct.now == "TYPE4" and t4.now == "DEFAULT" and t4.kids.m_num0.text == "3" and t4.kids.c_grenade.now == "TYPE0" and top.now == "FADE_IN", "a hand grenade: its picture and one number")
+P.step(true) P.ammo(1, 0, false, false, 11) check(t4.kids.c_grenade.now == "TYPE1" and t4.kids.m_num0.text == "1", "a flash grenade has another")
+P.step(true) P.ammo(1, 0, true, false, 7) check(ct.now == "TYPE2" and ct.kids.c_type2.now == "FULL" and ct.kids.c_type2.kids.m_num0.text == "1", "a rocket launcher: one number")
+P.step(true) P.ammo(15, 30, true, false, 0) check(ct.now == "TYPE0" and t0.now == "FULL", "and back to a gun")
 local function where(g, x, y, k)                    -- the engine's sum: anchor + scale x (point - anchor)
     local r = 0x90 + 4 * 16 local ax, ay = g.m[0x1D0 + k * 16], g.m[0x1D4 + k * 16]
     return (ax + g.m[r] * (x - ax)) / 2, ay + g.m[r + 4] * (y - ay)
@@ -143,6 +149,16 @@ local U = made.re3coop_ps5_guide.g.view.kids.main U.kids.c_guide.kids.m_btn.p = 
 local bt = U.kids.c_guide.kids.m_btn x, y = where(made.re3coop_ps5_guide.g, bt.p.x, bt.p.y, 4)
 check(bt.text == "<A> Ok" and U.kids.c_guide.kids.m_guide.text == "Move it." and x > 900 and x < 940 and math.abs(y - 996) < 1, "with their texts, on the right of their half")
 check(U.kids.c_header.gone == true and U.kids.c_blur.gone == true and U.kids.c_guide.gone ~= true and U.kids.c_guide.kids.sheet1.gone == true and bt.gone ~= true, "and without the rest of that resource")
+do                                                      -- what never runs out, and a weapon with parts on
+    local one = view.list[0]
+    local num, icon = a.kids.c_item.kids.c_num, a.kids.c_item.kids.icon_item
+    check(icon.parts == 0, "the picture of a weapon as it comes")
+    view.list[0] = { arm = 1, ty = 11, id = 11, key = "a11", n = "∞", full = false, wide = true, parts = 257 } P.step(true) P.slots(view)
+    check(num.now == "DIGIT_2" and num.kids.c_num_cr.now == "DEFAULT" and num.kids.c_num_cr.kids.m_num.text == "∞", "the sign of infinity, in white")
+    check(icon.pic == "setWeaponIconTexture11" and icon.parts == 257, "with its parts, the picture that shows them")
+    local n = #pics P.step(true) P.slots(view) check(#pics == n, "asked for only once") view.list[0].parts = 256 P.step(true) P.slots(view) check(icon.parts == 256, "and again if they change")
+    view.list[0] = one P.step(true) P.slots(view) check(num.kids.c_num_cr.kids.m_num.text == "30" and icon.parts == 0, "and back")
+end
 P.on = false P.step(true) check(P.slots(view) == nil and P.ammo(1, 1) == nil, "turned off, the other file draws") P.on = true
 P.step(false) P.step(false) check(made.re3coop_ps5_slots.drawn == false, "they hide during the pause")
 local q = c.kids.c_item c.kids.c_item.call = nil view.list[2] = nil P.step(true) check(P.slots(view) == nil and P.bad.slots, "an error leaves out that piece and nothing else") P.step(true) check(P.ammo(1, 1) == true, "the others go on")

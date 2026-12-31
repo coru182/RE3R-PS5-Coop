@@ -1,5 +1,5 @@
 -- Handing things over: "Give to Carlos" in player 1's inventory and "Give to Jill" in player 2's. Ammunition, healing items,
--- what can be mixed, and weapons; never what the story needs. It does not matter how far apart they are.
+-- what can be mixed, weapons and grenades; never what the story needs. It does not matter how far apart they are.
 -- In player 1's it is one more order in the game's own menu: the one that puts things in the item box, which the game itself
 -- draws with its picture and the "< 30 >" to choose how many, here with other words and another destination.
 function __give(C, H)
@@ -20,11 +20,9 @@ function __give(C, H)
         for _, a in ipairs(H.arsenal(who)) do if a.w == ty then return a.r < 10 end end
         return false
     end
-    local function has(ty) for _, a in ipairs(H.gun().list or {}) do if a.w == ty then return true end end return false end
-    local function rearm()                          -- the list of weapons of player 2, after a change
-        local gun = H.gun()
-        gun.list = H.arsenal()
-        for i, a in ipairs(gun.list) do if a.w == gun.ty then gun.k = i end end
+    local function has(ty, test)                    -- with a test: any that passes it
+        for _, a in ipairs(H.gun().list or {}) do if a.w == ty or test and test(a.w) then return true end end
+        return false
     end
 
     ------------------------------------------------ to player 2
@@ -41,8 +39,10 @@ function __give(C, H)
     local function show(q, n) if #seen < 6 then seen[#seen + 1] = { arm = q.arm, ty = q.ty, id = q.id, n = n } end end
     local function why_not(q)                       -- why player 2 cannot get it; nothing if they can
         if not q.arm then return end
-        if not fits(C.type2, q.ty) then return C.T("%s cannot use this weapon.", "%s no puede usar esta arma.") end
-        if has(q.ty) then return C.T("%s already has one.", "%s ya tiene una.") end
+        local usable = fits(C.type2, q.ty)
+        if not usable and bag.blade(q.ty) and has(nil, bag.blade) then return C.T("%s already has a knife.", "%s ya tiene un cuchillo.") end      -- each has their own
+        if not usable then return C.T("%s cannot use this weapon.", "%s no puede usar esta arma.") end
+        if has(q.ty) and not C.thrown[q.ty] then return C.T("%s already has one.", "%s ya tiene una.") end
     end
     local function take(q, i, n)                    -- out of slot i of player 1's inventory; true if it went
         local im, inv = manager(), C.p1:call("get_Inventory")
@@ -51,16 +51,28 @@ function __give(C, H)
         if not slot or addr(im:call("get_CurrentInventory")) ~= addr(inv) then return false end
         if q.arm then
             if slot:call("get_WeaponType") ~= q.ty then return false end
-            local rounds, parts = slot:call("get_Number"), slot:call("get_WeaponParts")
-            im:call("putShortcutWeapon", i)
-            im:call("unequipWeapon", i)
-            im:call("removeStock", i)
-            if slot:call("get_WeaponType") == q.ty then return false end
-            bag.gone[q.ty], bag.parts[q.ty] = nil, parts ~= 0 and parts or nil
+            local rounds, parts, bomb = slot:call("get_Number"), slot:call("get_WeaponParts"), C.thrown[q.ty]
+            q.some = bomb and n < rounds            -- some of the grenades: the rest stay in their place, and in the hand if they were there
+            if q.some then im:call("reduceStock", i, n)
+            else
+                im:call("putShortcutWeapon", i)
+                im:call("unequipWeapon", i)
+                im:call("removeStock", i)
+                if slot:call("get_WeaponType") == q.ty then return false end
+            end
+            if bomb then
+                n = rounds - (q.some and slot:call("get_Number") or 0)
+                if n <= 0 then return false end
+                bag.stack(q.ty, n)
+                show(q, n)
+                told(string.format("player 1 gives %d of %d of weapon %d, player 2 has %d now", n, rounds, q.ty, bag.mag[q.ty]))
+                return true
+            end
+            bag.gone[q.ty], bag.parts[q.ty], bag.gifts[q.ty] = nil, parts ~= 0 and parts or nil, C.gifts[q.ty]
             bag.size[q.ty], bag.mag[q.ty] = nil, nil
             bag.meet(q.ty)
             bag.mag[q.ty] = max(0, min(bag.size[q.ty], rounds))
-            rearm()
+            bag.rearm()
             show(q, 1)
             told(string.format("player 1 gives weapon %d with %d rounds, parts %d", q.ty, rounds, parts))
             return true
@@ -93,31 +105,65 @@ function __give(C, H)
         end
     end
     local function refused(q)                       -- a weapon player 1 cannot get
-        if not fits(C.p1:call("get_SurvivorType"), q.ty) then return no(C.T("%s CANNOT USE THAT WEAPON", "%s NO PUEDE USAR ESA ARMA")) end
+        if not fits(C.p1:call("get_SurvivorType"), q.ty) then
+            if bag.blade(q.ty) then return no(C.T("%s HAS A KNIFE OF THEIR OWN", "%s YA TIENE SU CUCHILLO")) end
+            return no(C.T("%s CANNOT USE THAT WEAPON", "%s NO PUEDE USAR ESA ARMA"))
+        end
+        if C.thrown[q.ty] then return true end      -- they can always have more of these
         if manager():call("hasWeapon", q.ty) == true then return no(C.T("%s ALREADY HAS ONE", "%s YA TIENE UNA")) end
         if #H.gun().list < 2 then return no(C.T("%s NEEDS AT LEAST ONE WEAPON", "%s SE TIENE QUE QUEDAR CON UN ARMA"), two()) end
         if not place(q.ty, bag.parts[q.ty] or 0) then return no(C.T("%s HAS NO ROOM", "%s NO TIENE LUGAR")) end
         return true
     end
-    local function hand(q)                          -- a weapon, which is no longer in player 2's hands
-        local im, inv, ty = manager(), C.p1:call("get_Inventory"), q.ty
-        if refused(q) ~= true then return false end
-        local parts, rounds, id = bag.parts[ty] or 0, floor(bag.mag[ty] or 0), bag.kinds_of(ty)[1] or 0
-        local i = place(ty, parts)
+    local function put(i, ty, parts, rounds, id)    -- a weapon in that place of their inventory; true if the game took it
         local more = sdk.create_instance(N .. "gamemastering.InventoryManager.ItemExData"):add_ref()
         more:call(".ctor()")
         local st = sdk.create_instance(STOCK):add_ref()
         st:call(".ctor(offline.EquipmentDefine.WeaponType, offline.EquipmentDefine.WeaponParts, System.Int32, offline.gamemastering.Item.ID, offline.gamemastering.InventoryManager.ItemExData)", ty, parts, rounds, id, more)
-        im:call("setStock", i, st)
-        if inv:call(SLOT, i):call("get_WeaponType") ~= ty then told("the game did not take weapon " .. ty) return no(C.T("%s CANNOT TAKE IT NOW", "%s NO LO PUEDE AGARRAR AHORA")) end
-        bag.gone[ty] = C.p1:call("get_SurvivorType")
-        bag.parts[ty], bag.mag[ty], bag.size[ty] = nil, nil, nil
-        rearm()
+        manager():call("setStock", i, st)
+        if C.p1:call("get_Inventory"):call(SLOT, i):call("get_WeaponType") == ty then return true end
+        told("the game did not take weapon " .. ty)
+        return false
+    end
+    local function given(q, n, parts)               -- it went: how it sounds and what each of them sees
         C.chime(ORDER, "DECIDE", PUT, q)
         C.note = { s = C.T("GIVEN TO %s", "SE LO DISTE A %s"):format(one():upper()), t = C.n + 90 }
-        try("notice for player 1", function() single("gui.GUIMaster"):call("drawGetItemInfo(offline.EquipmentDefine.WeaponType, System.Int32, via.vec3, offline.EquipmentDefine.WeaponParts)", ty, 1, chest(), parts) end)
-        told(string.format("player 2 gives weapon %d with %d rounds, slot %d", ty, rounds, i))
+        try("notice for player 1", function() single("gui.GUIMaster"):call("drawGetItemInfo(offline.EquipmentDefine.WeaponType, System.Int32, via.vec3, offline.EquipmentDefine.WeaponParts)", q.ty, n, chest(), parts) end)
         return true
+    end
+    local function toss(q, n)                       -- grenades: first to the places where they have some, and then to free ones
+        local inv, ty, left = C.p1:call("get_Inventory"), q.ty, n
+        local top = bag.size[ty]
+        for i = 0, (inv:call("get_CurrentSlotSize") or 0) - 1 do
+            local o = inv:call(SLOT, i)
+            if left > 0 and o:call("get_WeaponType") == ty then
+                local was = o:call("get_Number")
+                if was < top then o:call("add", min(left, top - was)) left = left - max(0, o:call("get_Number") - was) end
+            end
+        end
+        while left > 0 do
+            local i, k = place(ty, 0), min(left, top)
+            if not i or not put(i, ty, 0, k, 0) then break end
+            left = left - k
+        end
+        n = n - left
+        if n <= 0 then return no(C.T("%s HAS NO ROOM", "%s NO TIENE LUGAR")) end
+        bag.stack(ty, -n)
+        told(string.format("player 2 gives %d of weapon %d, %d left", n, ty, bag.mag[ty]))
+        return given(q, n, 0)
+    end
+    local function hand(q, n)                       -- a weapon, which is no longer in player 2's hands; n: how many, if they are grenades
+        local ty = q.ty
+        if refused(q) ~= true then return false end
+        if C.thrown[ty] then return toss(q, n) end
+        local parts, rounds, id = bag.parts[ty] or 0, floor(bag.mag[ty] or 0), bag.kinds_of(ty)[1] or 0
+        local i = place(ty, parts)
+        if not put(i, ty, parts, rounds, id) then return no(C.T("%s CANNOT TAKE IT NOW", "%s NO LO PUEDE AGARRAR AHORA")) end
+        if C.gifts[ty] then bag.gifts[ty] = nil else bag.gone[ty] = C.p1:call("get_SurvivorType") end       -- what was theirs to begin with is simply back
+        bag.parts[ty], bag.mag[ty], bag.size[ty] = nil, nil, nil
+        bag.rearm()
+        told(string.format("player 2 gives weapon %d with %d rounds, slot %d", ty, rounds, i))
+        return given(q, 1, parts)
     end
     local function pour(id, n)                      -- into player 1's inventory: the slots that have some and then free ones; how many went in
         local im, left = manager(), n
@@ -132,8 +178,10 @@ function __give(C, H)
     end
     function G.row(q)                               -- the order for the menu of player 2: text, what it does, help, picture, and how many at most
         if not here() then return end
-        local who, most = one(), q.ammo and q.n > 1 and q.n or nil
-        return { C.T("Give to %s", "Dar a %s"):format(who), "share", C.T("Hand it over to %s.", "Pasárselo a %s."):format(who), pic = 9, most = most, num = most and min(most, C.R and C.R.most(q.id) or 60) or nil }
+        local bomb = q.arm and C.thrown[q.ty]
+        local who, most = one(), (q.ammo or bomb) and q.n > 1 and q.n or nil
+        return { C.T("Give to %s", "Dar a %s"):format(who), "share", C.T("Hand it over to %s.", "Pasárselo a %s."):format(who), pic = 9, most = most,
+            num = most and min(most, bomb and bag.size[q.ty] or C.R and C.R.most(q.id) or 60) or nil }
     end
     function G.over(q, n)                           -- player 2 gives; true if it went
         if not here() then return end
@@ -142,10 +190,10 @@ function __give(C, H)
             if G.wait or C.loading then C.chime(ORDER, "ERROR") return false end
             if refused(q) ~= true then return false end
             local gun = H.gun()
-            if gun.ty ~= q.ty then return hand(q) end
+            if gun.ty ~= q.ty or C.thrown[q.ty] and n < (bag.mag[q.ty] or 0) then return hand(q, n) end
             for i, a in ipairs(gun.list) do        -- it is in their hands: they take another one first
                 if a.w ~= q.ty then
-                    G.wait = { q = q, t = C.n }
+                    G.wait = { q = q, t = C.n, n = n }
                     C.pick(i)
                     return true
                 end
@@ -189,7 +237,7 @@ function __give(C, H)
         local who, back = C.p1:call("get_SurvivorType"), {}
         for ty, had in pairs(bag.gone) do if had == who and manager():call("hasWeapon", ty) ~= true and not boxed(ty) then back[#back + 1] = ty end end
         for _, ty in ipairs(back) do bag.gone[ty] = nil end
-        if #back > 0 then rearm() told("player 1 no longer has them, they go back to player 2: " .. table.concat(back, " ")) end
+        if #back > 0 then bag.rearm() told("player 1 no longer has them, they go back to player 2: " .. table.concat(back, " ")) end
     end
     function G.step()                               -- every frame
         if not here() then G.wait, G.me = nil, nil return end
@@ -202,7 +250,7 @@ function __give(C, H)
         w.calm = (w.calm or 0) + 1                  -- the change has an animation, and it needs both weapons
         if w.calm < 20 then return end
         G.wait = nil
-        hand(w.q)
+        hand(w.q, w.n)
     end
 
     ------------------------------------------------ player 1's inventory
@@ -238,7 +286,7 @@ function __give(C, H)
         q.list = list:add_ref()
         local s, box = P.find(row, "m_command"), P.find(row, "c_selector")
         if s then s:call("set_Message", C.T("Give to %s", "Dar a %s"):format(two())) end
-        local many = not q.arm and q.n > 1
+        local many = (not q.arm or C.thrown[q.ty]) and q.n > 1
         local m, l, r = box and P.find(box, "m_num"), box and P.find(box, "arrow_l"), box and P.find(box, "arrow_r")
         q.many = many and m ~= nil
         if box then box:call("set_Visible", q.many) end
@@ -256,7 +304,7 @@ function __give(C, H)
         b:call("setSlotItem", false)
         C.chime(ORDER, "DECIDE", PUT, q)
         b:call("setDecideItemCursor", i, false)
-        if q.arm then b:call("setSelectItemCursor", i, -1, true) end
+        if q.arm and not q.some then b:call("setSelectItemCursor", i, -1, true) end
         b:call("setItemCaption", b:call("getStock", i, false))
         b:call("set_IsUpdateGuide", true)
         b:call("wipeCommand")

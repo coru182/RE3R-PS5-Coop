@@ -19,7 +19,9 @@ end
 
 ------------------------------------------------ the pretend game
 local ITEMS = { [31] = "Assault Rifle Ammo", [32] = "Handgun Ammo", [33] = "Shotgun Shells", [2] = "Green Herb", [3] = "First Aid Spray", [50] = "Gunpowder", [90] = "Lab Key" }
-local ARMS = { [21] = "CQBR Assault Rifle", [3] = "G18 Handgun", [11] = "M3 Shotgun", [1] = "G19 Handgun", [65] = "Hand Grenade" }
+local ARMS = { [21] = "CQBR Assault Rifle", [3] = "G18 Handgun", [11] = "M3 Shotgun", [1] = "G19 Handgun", [46] = "Combat Knife", [47] = "Survival Knife", [48] = "Hot Dogger", [65] = "Hand Grenade", [66] = "Flash Grenade" }
+local CLASS = { [1] = 0, [2] = 0, [3] = 0, [11] = 1, [21] = 2, [42] = 4, [46] = 9, [47] = 9, [48] = 9, [65] = 10, [66] = 11 }
+local HOLD = { [65] = 3, [66] = 3, [46] = 1, [47] = 1, [48] = 1 }      -- how many fit in one place
 local ROUNDS, KIND, MOST, WIDE = { [21] = { 31 }, [3] = { 32 }, [1] = { 32 }, [11] = { 33 } }, { [2] = 1, [3] = 1, [31] = 2, [32] = 2, [33] = 2, [50] = 2, [90] = 3 }, 60, { [21] = true, [11] = true }
 local function make_inventory(size)
     local inv, slots = thing({}), {}
@@ -27,6 +29,7 @@ local function make_inventory(size)
         local s = thing({ kind = 0, id = 0, n = 0, ty = -1, parts = 0 })
         s.m = { get_Type = function() return s.kind end, get_ItemID = function() return s.id end, get_Number = function() return s.n end, get_WeaponType = function() return s.ty end, get_WeaponParts = function() return s.parts end,
             get_IsItem = function() return s.kind == 1 end, get_IsWeapon = function() return s.kind == 2 end }
+        s.m.add = function(n) s.n = math.min(HOLD[s.ty] or 15, s.n + n) return n end
         slots[i] = s
     end
     inv.slots = slots
@@ -56,7 +59,7 @@ local items = thing({ m = { getItemType = function(id) return KIND[id] end, getM
     getItemDetail = function() return "" end, getWeaponDetail = function() return "" end } })
 local help, shown1 = nil, nil
 local master = thing({ m = { openGeneralGuide = function(s, k, z) help = { s, k, z } end, drawGetItemInfo = function(id, n) shown1 = { id, n } end } })
-local bullets = { call = function(_, k) return k ~= "getInfinity" and 15 end }
+local bullets = { call = function(_, k, ty) return k ~= "getInfinity" and (HOLD[ty] or 15) end }
 local function a_list(t) return { call = function(_, k, i) if k == "get_Count" then return #t end return t[i + 1] end, get_type_definition = function() return {} end } end
 local function boxes() local t = {} for _, ty in ipairs(box) do t[#t + 1] = thing({ f = { DefaultItem = thing({ f = { WeaponId = ty } }) } }) end return a_list(t) end
 local locker = thing({ f = { gameSaveData = thing({ f = { SaveData = thing({ m = { get_Items = function() return boxes() end, get_Items_2nd = function() return a_list({}) end } }) } }) } })
@@ -65,7 +68,7 @@ local ALL = { ["gamemastering.InventoryManager"] = manager, ["gamemastering.Item
 local hooks = {}
 sdk = { to_managed_object = function(a) return addresses[a] end, to_int64 = function(a) return a end, typeof = function() end, PreHookResult = { SKIP_ORIGINAL = 1 },
     hook = function(m, a, b) hooks[m.name or "?"] = { a, b } end,
-    find_type_definition = function() return { get_method = function(_, k) return { name = k, call = function(_, _, ty) return k == "isFatWeapon" and WIDE[ty] == true or k == "getCategory" and 0 or false end } end } end,
+    find_type_definition = function() return { get_method = function(_, k) return { name = k, call = function(_, _, ty) return k == "isFatWeapon" and WIDE[ty] == true or k == "getCategory" and CLASS[ty] or false end } end } end,
     create_instance = function(n) local o = thing({}) o.m[".ctor"] = function(...) o.w = { ... } end return o end }
 thread = { get_hook_storage = function() return {} end }
 Vector3f = { new = function(x, y, z) return { x = x, y = y, z = z } end }
@@ -83,7 +86,7 @@ function addr(o) return o and o:get_address() or 0 end
 function obj(o) return type(o) == "table" and o or nil end
 function moves() return "" end
 function try(what, f, ...) local r = table.pack(pcall(f, ...)) if not r[1] then print("ERROR " .. what .. ": " .. tostring(r[2])) bad = bad + 1 return nil end return table.unpack(r, 2, r.n) end
-WT = { get_method = function() return { call = function() return 0 end } end }
+WT = { get_method = function() return { call = function(_, _, ty) return CLASS[ty] end } end }
 hud, life = {}, { now = 1200, full = 1200 }
 local rung = {}
 local NAMES, spot = { [0] = "Carlos", [2] = "Jill" }, { x = 0, y = 0, z = 0 }
@@ -92,11 +95,17 @@ local function player(ty) return thing({ m = { get_SurvivorType = function() ret
 local TABLE = { [0] = { { w = 21, r = 1 }, { w = 3, r = 2 }, { w = 11, r = 3 }, { w = 2, r = 12 } }, [2] = { { w = 21, r = 1 }, { w = 1, r = 2 }, { w = 11, r = 3 } } }
 local function start()
     rung, steps, box = {}, {}, {}
-    C = { n = 100, T = function(en) return en end, name1 = "JILL", chime = function(m, what, kind, a) rung[#rung + 1] = m:gsub("INVENTORY_", "") .. " " .. what .. (kind and " " .. kind or "") .. (a and " " .. a.id or "") end,
+    C = { n = 100, thrown = { [65] = true, [66] = true }, gifts = { [48] = true }, knife = 9, real = true, T = function(en) return en end, name1 = "JILL", chime = function(m, what, kind, a) rung[#rung + 1] = m:gsub("INVENTORY_", "") .. " " .. what .. (kind and " " .. kind or "") .. (a and " " .. a.id or "") end,
         p1 = player(2), p2 = player(0), type2 = 0, tr2 = { call = function() return spot end }, joined = true }
     gun = { ok = true, ty = 21, cat = 2, k = 1 }
     assert(load(cut("C.bag_setup = function()", "function C.forget()")))()
-    local function arsenal(who) local out = {} for _, a in ipairs(TABLE[who or C.type2]) do if who or a.r < 10 and not C.bag.gone[a.w] then out[#out + 1] = a end end return out end
+    function arsenal(who)
+        local out, bag = {}, C.bag
+        for _, a in ipairs(TABLE[who or C.type2]) do
+            if who or a.r < 10 and not bag.gone[a.w] and (not C.gifts[a.w] or bag.gifts[a.w]) and not (C.thrown[a.w] and (bag.mag[a.w] or 1) <= 0) then out[#out + 1] = a end
+        end
+        return out
+    end
     gun.list = arsenal()
     function C.pick(i) C.picked, gun.next = gun.list[i].w, gun.list[i].w end
     __give(C, { try = try, single = single, addr = addr, obj = obj, names = NAMES, arsenal = arsenal, gun = function() return gun end })
@@ -168,6 +177,36 @@ gun.ty, gun.k = 3, 2 for _ = 1, 25 do C.n = C.n + 1 C.share.step() end
 check("then it goes", bag1.slots[0].ty == 21 and #gun.list == 1 and gun.list[1].w == 3 and gun.k == 1 and not C.share.wait)
 TABLE[2][4] = { w = 3, r = 4 } m = order("a3") tap(CROSS) check("the last one stays", #gun.list == 1 and C.note.s == "CARLOS NEEDS AT LEAST ONE WEAPON") TABLE[2][4] = nil
 
+------------------------------------------------ the knife and the grenades
+local PLAIN = { TABLE[0], TABLE[2] }
+TABLE[0] = { { w = 21, r = 1 }, { w = 3, r = 2 }, { w = 11, r = 3 }, { w = 46, r = 5 }, { w = 48, r = 5.1 }, { w = 65, r = 6 }, { w = 66, r = 7 } }
+TABLE[2] = { { w = 21, r = 1 }, { w = 1, r = 2 }, { w = 11, r = 3 }, { w = 47, r = 5 }, { w = 48, r = 5.1 }, { w = 65, r = 6 }, { w = 66, r = 7 } }
+b = start() fill() tap(TRIANGLE)
+local function held() local t = {} for _, a in ipairs(gun.list) do t[#t + 1] = a.w end return table.concat(t, " ") end
+local function here() local t = {} for i = 0, 7 do local q = bag1.slots[i] if q.kind == 2 then t[#t + 1] = i .. ":" .. q.ty .. "x" .. q.n elseif q.kind == 1 then t[#t + 1] = i .. ":" .. q.id .. "x" .. q.n end end return table.concat(t, " ") end
+check("player 2 starts with the knife and two grenades of each kind; what is from the shop, only if it is given", held() == "21 3 11 46 65 66" and b.mag[65] == 2 and b.mag[66] == 2)
+m = order("a46") tap(CROSS) check("each has a knife of their own", held() == "21 3 11 46 65 66" and C.note.s == "JILL HAS A KNIFE OF THEIR OWN" and rang("ITEMCOMMAND ERROR"))
+m = order("a65") check("grenades: how many", m and m.most == 2 and m.num == 2) tap(LEFT, CROSS)
+check("one of the two goes, and the other stays", here() == "0:65x1" and b.mag[65] == 1 and held() == "21 3 11 46 65 66" and shown1[1] == 65 and shown1[2] == 1 and rang("ITEMCOMMAND DECIDE 15 65") and C.note.s == "GIVEN TO JILL")
+b.stack(65, 6) m = order("a65") check("seven: starts with what goes in one place", m.most == 7 and m.num == 3) m.num = 7 tap(CROSS)
+check("first where they have some, and then in free places", here() == "0:65x3 1:65x3 2:65x2" and b.mag[65] == 0 and held() == "21 3 11 46 66")
+b.stack(65, 5) check("picking up more, it is back in the list", b.mag[65] == 5 and held() == "21 3 11 46 65 66")
+fill({ 0, ty = 65, n = 2 }, { 1, id = 2, n = 1 }, { 2, id = 2, n = 1 }, { 3, id = 2, n = 1 }, { 4, id = 2, n = 1 }, { 5, id = 2, n = 1 }, { 6, id = 2, n = 1 }, { 7, id = 2, n = 1 })
+m = order("a65") m.num = 5 tap(CROSS) check("only what fits goes", bag1.slots[0].n == 3 and b.mag[65] == 4)
+m = order("a65") tap(CROSS) check("and with no room, none", b.mag[65] == 4 and C.note.s == "JILL HAS NO ROOM" and rang("ITEMCOMMAND ERROR"))
+fill() gun.ty, C.picked, C.share.wait = 65, nil, nil m = order("a65") m.num = 3 tap(CROSS) check("with one in the hand, the others can go", here() == "0:65x3" and b.mag[65] == 1 and not C.picked and not C.share.wait)
+b.stack(65, 1) m = order("a65") tap(CROSS) check("all of them: another weapon first", C.picked == 21 and C.share.wait ~= nil and b.mag[65] == 2)
+gun.ty, gun.k = 21, 1 for _ = 1, 25 do C.n = C.n + 1 C.share.step() end check("and then they go", here() == "0:65x3 1:65x2" and b.mag[65] == 0 and not C.share.wait and held() == "21 3 11 46 66")
+b.real = { [66] = 1 } b.mag[66] = 3 m = order("a66") tap(CROSS) check("with endless ammunition the real count goes down, never below zero", b.real[66] == 0 and here() == "0:65x3 1:65x2 2:66x3") b.real = nil
+b.mag[66] = 0 b.rearm() b.stack(66, 2)
+b.gifts[48] = true b.rearm() fill() m = order("a48") tap(CROSS) check("what player 1 had given goes back, and is theirs", here() == "0:48x1" and not b.gifts[48] and b.gone[48] == nil and held() == "21 3 11 46 66")
+C.keep() check("what is kept", #kept.gifts == 0 and #kept.gone == 0)
+b.stack(65, 9) b.gifts[48] = true b.rearm() C.keep() b = start()
+check("the file brings it all back, also more than fit in one place", b.mag[65] == 9 and b.size[65] == 3 and b.gifts[48] == true and held() == "21 3 11 46 48 65 66") C.keep() check("without a change it is the same", kept.gifts[1] == 48)
+b.real, b.mag[65] = { [65] = 1 }, 3 C.keep() local real for _, v in ipairs(kept.mag) do if v[1] == 65 then real = v[2] end end check("with endless ammunition, the real count is kept", real == 1) b.real = nil
+b.mag[65] = 0 b.rearm() C.keep() b = start() check("and none is none", b.mag[65] == 0 and held() == "21 3 11 46 48 66")
+kept = nil TABLE[0], TABLE[2] = PLAIN[1], PLAIN[2] b = start() b.gone[11], b.gone[21] = 2, 2 gun.list = arsenal() fill({ 0, ty = 21, n = 30 })
+
 ------------------------------------------------ nothing gets lost
 box = { 11 } C.p2 = player(0) C.share.step() check("weapons that player 1 still has, or keeps in the item box, stay given", b.gone[11] == 2 and b.gone[21] == 2)
 box = {} C.p2 = player(0) C.share.step() check("one that is nowhere goes back to player 2", b.gone[11] == nil and b.gone[21] == 2 and #gun.list == 2)
@@ -227,7 +266,26 @@ types = a_menu(1, { 0, 9 }) check("a herb: no amount", types[3] == 11 and row(2)
 guide(23) check("the plain help", help[2] == 9) local had = #b.heal choose(2) check("the herb goes to player 2", #b.heal == had + 1 and bag1.slots[1].kind == 0)
 types = a_menu(2, { 9 }) check("what the story needs is not offered", #types == 2 and choose(1) == nil and guide(23) == nil)
 types = a_menu(6, { 3, 2, 9 }) check("a weapon player 2 cannot use: grey, and it says why", types[4] == 11 and ui.on[4] == false and guide(23) == 1 and help[1] == "Carlos cannot use this weapon." and choose(3) == nil and bag1.slots[6].ty == 1)
-types = a_menu(7, { 3, 2 }) check("grenades neither", ui.on[3] == false and row(2).kids.c_selector.on == false)
+types = a_menu(7, { 3, 2 }) check("nor grenades, if their character has none", ui.on[3] == false)
+do                                                      -- grenades and knives
+    local was = TABLE[0]
+    while C.share.notice() do end
+    TABLE[0] = { { w = 21, r = 1 }, { w = 3, r = 2 }, { w = 46, r = 5 }, { w = 48, r = 5.1 }, { w = 65, r = 6 } }
+    b.mag[65], b.size[65] = 2, 3 b.rearm()
+    fill({ 0, ty = 65, n = 3 }, { 1, ty = 47, n = 1 }, { 2, ty = 48, n = 1 })
+    a_menu(0, { 3, 2 }) sel = row(2).kids.c_selector
+    check("grenades: how many, although they have some", ui.on[3] == true and sel.on == true and ui.f.NumSelect == 3 and ui.f.NumSelectMax == 3 and guide(25) == 1 and help[2] == 21)
+    steps, ui.f.NumSelect = {}, 2 check("two of the three", choose(2) == 1 and here() == "0:65x1 1:47x1 2:48x1" and b.mag[65] == 4 and #steps == 0)
+    check("the menu closes as with ammunition", not table.concat(trace, " "):find("setSelectItemCursor", 1, true)) local g = C.share.notice() check("and player 2 sees how many", g and g.e.arm and g.e.id == 65 and g.e.n == 2)
+    a_menu(0, { 3, 2 }) check("one: no amount", row(2).kids.c_selector.on == false and choose(2) == 1 and here() == "1:47x1 2:48x1" and b.mag[65] == 5 and table.concat(steps, ", ") == "shortcut 0, hand 0, out 0")
+    b.mag[65] = 0 b.rearm() check("they had run out", held() == "21 3 46") fill({ 0, ty = 65, n = 2 }, { 1, ty = 47, n = 1 }, { 2, ty = 48, n = 1 })
+    a_menu(0, { 3, 2 }) choose(2) check("and they have them again", b.mag[65] == 2 and held() == "21 3 46 65")
+    a_menu(1, { 3, 2 }) check("the knife: each has their own", ui.on[3] == false and guide(23) == 1 and help[1] == "Carlos already has a knife.")
+    a_menu(2, { 3, 2 }) check("one from the shop is another matter", ui.on[3] == true and choose(2) == 1 and b.gifts[48] == true and held() == "21 3 46 48 65" and here() == "1:47x1")
+    fill({ 2, ty = 48, n = 1 }) a_menu(2, { 3, 2 }) check("but only one", ui.on[3] == false and guide(23) == 1 and help[1] == "Carlos already has one.")
+    TABLE[0], b.gifts, b.mag[65], b.size[65] = was, {}, nil, nil b.rearm() while C.share.notice() do end
+    fill({ 0, id = 32, n = 18 }, { 4, ty = 11, n = 5, parts = 256 }, { 6, ty = 1, n = 12 })
+end
 steps, rung = {}, {} types = a_menu(4, { 4, 2, 9 }) check("a weapon player 2 gave away: they can have it back", ui.on[4] == true and choose(3) == 1)
 check("out of the shortcut and the hand first", table.concat(steps, ", ") == "shortcut 4, hand 4, out 4" and bag1.slots[4].kind == 0 and bag1.slots[5].kind == 0)
 check("with its rounds and parts", b.gone[11] == nil and b.parts[11] == 256 and b.mag[11] == 5 and #gun.list == 3 and table.concat(trace, " "):find("setSelectItemCursor(4,-1,true)", 1, true) ~= nil)
@@ -242,8 +300,7 @@ check("if the game does not let go of it, nothing is made up", choose(1) == 1 an
 ------------------------------------------------ the list of weapons
 local asked = 0
 local function field(t) return { get_field = function(_, k) return t[k] end } end
-local HOLDS, MOVES = { [0] = { 2, 3, 11, 21, 46 }, [2000] = { 1, 11, 21, 42 } }, { [1] = { [3] = true, [11] = true, [21] = true, [46] = true }, [4] = { [1] = true, [11] = true, [21] = true, [42] = true } }
-local CLASS = { [1] = 0, [2] = 0, [3] = 0, [11] = 1, [21] = 2, [42] = 4, [46] = 9 }
+local HOLDS, MOVES = { [0] = { 2, 3, 11, 21, 46, 48, 65, 66 }, [2000] = { 1, 11, 21, 42, 47, 65 } }, { [1] = { [3] = true, [11] = true, [21] = true, [46] = true, [48] = true, [65] = true, [66] = true }, [4] = { [1] = true, [11] = true, [21] = true, [42] = true, [47] = true, [65] = true } }
 local equipment = { call = function(_, k, a, b)
     if k == "get_PrefabInfoList" then local t = {} for w in pairs(CLASS) do t[#t + 1] = field({ ["<Type>k__BackingField"] = w }) end return t
     elseif k == "getCharacterMotionPrefabInfo" then return MOVES[b][a] and {} or nil end
@@ -254,14 +311,17 @@ local equipment = { call = function(_, k, a, b)
         return field({ Param = { field({ Param = t }) } })
     end }
 end }
-local c = { type2 = 0, bag = { gone = {} } }
+local c = { type2 = 0, bag = { gone = {}, gifts = {}, mag = {} } }
 local arsenal = assert(load("local C, single, each, WT, log, N = ...\n" .. cut("local PLAYER = {", "local function weapon()") .. "\nreturn arsenal"))(c, function() return equipment end, each,
     { get_method = function() return { call = function(_, _, w) return CLASS[w] end } end }, { info = function() end }, "offline.")
 local function list(who) local t = {} for i, a in ipairs(arsenal(who)) do t[i] = a.w end return table.concat(t, " ") end
-check("weapons with motions for Carlos: no knives", list() == "21 3 11")
-check("and for Jill, without changing player 2's", list(2) == "21 1 11" and list() == "21 3 11")
+check("weapons with motions for Carlos, and what is from the shop only if it was given", list() == "21 3 11 46 65 66")
+check("and for Jill, all that she can use, without changing player 2's", list(2) == "21 1 11 47 65" and list() == "21 3 11 46 65 66" and list(0) == "21 3 11 46 48 65 66")
 check("each table is read once", asked == 2)
-c.bag.gone[3] = 2 check("without the ones given away", list() == "21 11" and list(0) == "21 3 11")
-c.bag.gone[21], c.bag.gone[11] = 2, 2 check("never empty-handed", list() == "21 3 11")
+c.bag.gifts[48] = true check("given", list() == "21 3 11 46 48 65 66") c.bag.gifts[48] = nil
+c.bag.mag[65], c.bag.mag[66] = 0, 1 check("without grenades it leaves the list", list() == "21 3 11 46 66" and list(0) == "21 3 11 46 48 65 66") c.bag.mag = {}
+c.who = "companion" check("the companion only has guns", list() == "21 3 11") c.who = nil
+c.bag.gone[3] = 2 check("without the ones given away", list() == "21 11 46 65 66" and list(0) == "21 3 11 46 48 65 66")
+c.who, c.bag.gone[21], c.bag.gone[11] = "companion", 2, 2 check("never empty-handed", list() == "21 3 11 46 48 65 66") c.who = nil
 c.type2 = 7 check("a character without a table", list() == "" and list() == "" and asked == 4)
 print(string.format("%d good, %d bad", good, bad)) os.exit(bad == 0 and 0 or 1)

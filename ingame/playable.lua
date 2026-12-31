@@ -395,34 +395,55 @@ function __playable(C, H)
     local arms = { guns = {}, ammo = {} }
     local function extra() local o = sdk.create_instance(N .. "gamemastering.InventoryManager.ItemExData"):add_ref() o:call(".ctor()") return o end
     local function slot(i) local o = R.bag:call(SLOT, i) return o and o:call("get_IsBlank") ~= true and o or nil end
-    local ROOM = SIZE - 4                           -- each weapon takes two places, and the last four are for ammunition
+    local ROOM = SIZE - 4                           -- the last four places are for ammunition
+    -- Like the game's inventory: some weapons take two places side by side, and some only with one of their parts on.
+    local function wide(ty)
+        arms.wide = arms.wide or {}
+        local k = ty .. ":" .. (C.bag.parts[ty] or 0)
+        if arms.wide[k] == nil then arms.wide[k] = def("gamemastering.InventoryManager"):get_method("isFatWeapon"):call(nil, ty, C.bag.parts[ty] or 0) == true end
+        return arms.wide[k]
+    end
+    local function room(big)                        -- the first place where it fits; small ones first go next to another small one
+        local used, at = {}, nil
+        for _, g in ipairs(arms.guns) do used[g.at], used[g.at + (g.big and 1 or 0)] = true, true end
+        for i = 0, ROOM - 2, 2 do
+            local a, b = used[i], used[i + 1]
+            if not a and not b then at = at or i elseif not big and not (a and b) then return a and i + 1 or i end
+        end
+        return at
+    end
+    local function seat(ty)                         -- puts that weapon in its inventory, if it fits; tells how it went
+        local bag, big = C.bag, wide(ty)
+        local at = room(big)
+        if not at then return end
+        bag.meet(ty)
+        local ks = bag.kinds_of(ty)
+        local ok = R.bag:call(GUN, at, ty, bag.parts[ty] or 0, ks[1] or 0, floor(C.thrown[ty] and min(bag.mag[ty], bag.size[ty]) or bag.mag[ty]), extra())
+        local g = { at = at, ty = ty, big = big }
+        arms.guns[#arms.guns + 1] = g
+        for _, k in ipairs(ks) do
+            local known = k <= 0 or #arms.ammo >= SIZE - ROOM
+            for _, o in ipairs(arms.ammo) do known = known or o.id == k end
+            if not known then arms.ammo[#arms.ammo + 1] = { id = k, at = ROOM + #arms.ammo } end
+        end
+        return g, tostring(ok)
+    end
+    local function clear(i)                         -- takes out the weapon number i of the ones it has
+        local g = table.remove(arms.guns, i)
+        return slot(g.at) and tostring(R.bag:call("removeSlot(System.Int32)", g.at)) or "on its own"       -- the game already did it with the last grenade
+    end
     local function sort_out()                       -- its inventory follows the list of weapons: what was given away goes out, what was received comes in
-        local bag, list, said = C.bag, H.gun().list, {}
-        local want, have, taken = {}, {}, {}
+        local list, said, want, have = H.gun().list, {}, {}, {}
         arms.list = list
         for _, a in ipairs(list) do want[a.w] = true end
         for i = #arms.guns, 1, -1 do
-            local g = arms.guns[i]
-            if want[g.ty] then have[g.ty], taken[g.at] = true, true
-            else
-                table.remove(arms.guns, i)
-                said[#said + 1] = g.ty .. " out " .. tostring(R.bag:call("removeSlot(System.Int32)", g.at))
-            end
+            local ty = arms.guns[i].ty
+            if want[ty] then have[ty] = true else said[#said + 1] = ty .. " out " .. clear(i) end
         end
         for _, a in ipairs(list) do
-            local at = 0
-            while taken[at] do at = at + 2 end
-            if not have[a.w] and at < ROOM then
-                taken[at] = true
-                bag.meet(a.w)
-                local ks = bag.kinds_of(a.w)
-                said[#said + 1] = a.w .. " " .. tostring(R.bag:call(GUN, at, a.w, bag.parts[a.w] or 0, ks[1] or 0, floor(bag.mag[a.w]), extra()))
-                arms.guns[#arms.guns + 1] = { at = at, ty = a.w }
-                for _, k in ipairs(ks) do
-                    local known = k <= 0 or #arms.ammo >= SIZE - ROOM
-                    for _, o in ipairs(arms.ammo) do known = known or o.id == k end
-                    if not known then arms.ammo[#arms.ammo + 1] = { id = k, at = ROOM + #arms.ammo } end
-                end
+            if not have[a.w] then
+                local g, ok = seat(a.w)
+                said[#said + 1] = a.w .. " " .. (g and ok .. (g.big and " wide" or "") or "waits for room")
             end
         end
         told("weapons in its inventory: " .. table.concat(said, ", "))
@@ -436,6 +457,23 @@ function __playable(C, H)
         for i = 0, SIZE - 1 do if slot(i) then R.bag:call("removeSlot(System.Int32)", i) end end
         sort_out()
     end
+    -- Grenades are weapons that run out. The game takes one off the place they are in, and when it was the last one of that place
+    -- it empties the place and the hand; how many there are in all is in the mod's inventory, which fills the place again.
+    local function toss(g)
+        local bag, ty, o = C.bag, g.ty, slot(g.at)
+        local now = o and o:call("get_Number") or 0
+        if g.n and now < g.n and not bag.real then bag.stack(ty, now - g.n) end      -- bag.real: with endless ammunition they are not counted
+        local want = floor(min(bag.mag[ty] or 0, bag.size[ty]))
+        if o and want > now then o:call("add", want - now) elseif o and want > 0 and want < now then o:call("reduce", now - want)
+        elseif not o and want > 0 then
+            R.bag:call(GUN, g.at, ty, bag.parts[ty] or 0, 0, want, extra())
+            if R.asked == ty then R.again_ty = ty end
+        end
+        if want <= 0 and R.asked == ty then R.asked = nil end       -- none left: the hand stays empty, as with player 1, until they choose another weapon
+        o = slot(g.at)
+        g.n = o and want > 0 and o:call("get_Number") or 0
+        if g.n > 0 and not g.told then g.told = true told(string.format("weapon %d is thrown: %d of %d, up to %s in one place", ty, g.n, floor(bag.mag[ty]), tostring(o:call("get_MaxNumber")))) end
+    end
     function R.most(id)                             -- how many of that ammunition go in one place
         for _, a in ipairs(arms.ammo) do if a.id == id and a.most then return a.most end end
         return 60
@@ -444,8 +482,8 @@ function __playable(C, H)
         local bag = C.bag
         if arms.list ~= H.gun().list then sort_out() end
         for _, g in ipairs(arms.guns) do
-            local o = slot(g.at)
-            if o then
+            local o = not C.thrown[g.ty] and slot(g.at)
+            if C.thrown[g.ty] then toss(g) elseif o then
                 local now = o:call("get_Number")
                 if g.n and bag.mag[g.ty] ~= g.n then                -- the mod's inventory changed it
                     local d = floor(bag.mag[g.ty]) - now
@@ -473,15 +511,22 @@ function __playable(C, H)
         end
     end
     local function ask(ty)
-        for _, g in ipairs(arms.guns) do
-            if g.ty == ty then
-                local ok = X.run(function() return R.bag:call("equipSlot(System.Int32)", g.at) end)
-                R.asked, R.picks = ty, (R.picks or 0) + 1
-                if R.picks <= 20 then told(string.format("asks for weapon %d: %s", ty, tostring(ok))) end
-                return
+        local g
+        for _, o in ipairs(arms.guns) do if o.ty == ty then g = o end end
+        if not g then                               -- it was waiting for room: one that is not in the hand makes way for it, and waits in its place
+            for i = #arms.guns, 1, -1 do
+                if not g and arms.guns[i].ty ~= H.gun().ty then
+                    local out = arms.guns[i].ty
+                    X.run(clear, i)
+                    g = X.run(seat, ty)
+                    told(string.format("weapon %d makes room for %d: %s", out, ty, tostring(g ~= nil)))
+                end
             end
         end
-        note(C.T("CANNOT CARRY THAT ONE", "ESA NO LA PUEDE LLEVAR"), 90)
+        if not g then return note(C.T("CANNOT CARRY THAT ONE", "ESA NO LA PUEDE LLEVAR"), 90) end
+        local ok = X.run(function() return R.bag:call("equipSlot(System.Int32)", g.at) end)
+        R.asked, R.picks = ty, (R.picks or 0) + 1
+        if R.picks <= 20 then told(string.format("asks for weapon %d: %s", ty, tostring(ok))) end
     end
     function R.pick(i)                              -- from the inventory or the D-pad
         local a = H.gun().list[i]
@@ -496,7 +541,7 @@ function __playable(C, H)
     end
     local function reloading(down)                  -- every frame
         local can, bag, ty, on = X.run(mark), C.bag, H.gun().ty, C.loading == true
-        if not ty or not bag.mag[ty] then return end
+        if not ty or not bag.mag[ty] or (H.gun().cat or 0) >= C.knife then return end       -- there is nothing to reload in a knife or a grenade
         if down & (H.B.SQUARE | H.B.R2) ~= 0 and not can and bag.mag[ty] <= 0 then bag.rescue() end
         if down & H.B.SQUARE ~= 0 and not on then arms.wish = C.n + 30 end
         local late = arms.wish == C.n and not on
@@ -514,10 +559,12 @@ function __playable(C, H)
         if not a then
             gun.ok = false
             R.empty = (R.empty or 0) + 1            -- weapons take a while to arrive: ask for it again
-            if R.empty % 60 == 0 and R.empty <= 600 and R.asked then ask(R.asked) end
+            if R.again_ty and R.again_ty == R.asked and R.empty > 5 then R.again_ty = nil ask(R.asked)      -- grenades from another place
+            elseif R.empty % 60 == 0 and R.empty <= 600 and R.asked then ask(R.asked) end
+            if not R.asked and R.empty == 30 then gun.ty, gun.cat = nil, nil told("the hands are empty") end     -- the last grenade was thrown
             return
         end
-        R.empty = 0
+        R.empty, R.again_ty = 0, nil
         if gun.ty == ty and gun.arm_addr == addr(a) then gun.ok = true return end
         gun.ty, gun.arm, gun.arm_addr, gun.ok = ty, a:add_ref(), addr(a), true
         gun.cat = WT:get_method("getCategory"):call(nil, ty)

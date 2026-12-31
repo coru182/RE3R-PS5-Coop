@@ -311,12 +311,21 @@ local WT = sdk.find_type_definition(N .. "EquipmentDefine")
 -- Each character has its own table of weapons: where each one sits in the hand. A weapon that is not in the table is created
 -- anyway, but stays far from the hand. That is why only the ones of the character are offered.
 local PLAYER = { [0] = 0, [2] = 2000, [4] = 2900, [5] = 2910, [6] = 4000, [7] = 5000, [13] = 8010 }
-local RANK = { [2] = 1, [0] = 2, [1] = 3, [3] = 4 }     -- rifle, pistol, shotgun, magnum
+local RANK = { [2] = 1, [0] = 2, [1] = 3, [3] = 4, [9] = 5, [10] = 6, [11] = 7, [7] = 8 }     -- rifle, pistol, shotgun, magnum, knife, hand grenade, flash grenade, rocket launcher
+C.knife = 9                                     -- from this kind on they are not guns: only for a character with the player's own actions
+C.thrown = { [65] = true, [66] = true }         -- what runs out when it is thrown: the same two the game asks about (Equipment.use)
+C.gifts = { [45] = true, [48] = true, [49] = true }     -- from the shop: player 2 only has them if player 1 hands them over
 local function arsenal(who)                      -- the ones a character can use; without who, the ones player 2 has: all of its own but those given away
     local id = who or C.type2
+    local function has(a)
+        local bag = C.bag or { gone = {}, gifts = {}, mag = {} }
+        if bag.gone[a.w] or C.gifts[a.w] and not bag.gifts[a.w] then return false end
+        if (a.k or 0) >= C.knife and C.who == "companion" then return false end
+        return not (C.thrown[a.w] and bag.mag[a.w] and bag.mag[a.w] <= 0)
+    end
     local function mine(all)
-        local out, gone = {}, C.bag and C.bag.gone or {}
-        for _, a in ipairs(all) do if who or not gone[a.w] then out[#out + 1] = a end end
+        local out = {}
+        for _, a in ipairs(all) do if who or has(a) then out[#out + 1] = a end end
         return #out > 0 and out or all
     end
     C.tables = C.tables or {}
@@ -335,7 +344,7 @@ local function arsenal(who)                      -- the ones a character can use
                 local cat = WT:get_method("getCategory"):call(nil, w)
                 local mov = em:call("getCharacterMotionPrefabInfo", w, male) ~= nil
                 all[#all + 1] = string.format("%d(kind %s%s%s)", w, tostring(cat), exists[w] and "" or ", no model", mov and "" or ", no motions")
-                if exists[w] and RANK[cat] then out[#out + 1] = { w = w, r = RANK[cat] + (mov and 0 or 10) + w / 1000 } end
+                if exists[w] and RANK[cat] then out[#out + 1] = { w = w, k = cat, r = RANK[cat] + (mov and 0 or 10) + w / 1000 } end
             end
         end)
     end)
@@ -1762,7 +1771,7 @@ local function listen()
         local e = ear.list[i]
         if e.go:call("get_Valid") == true then hear(e, C.view2) else table.remove(ear.list, i) end
     end
-    if #ear.list > 0 and gun.shots ~= ear.shots and (ear.logs or 0) < 12 and C.n - (ear.at or -99) > 30 and gun.arm then
+    if #ear.list > 0 and gun.shots ~= ear.shots and (ear.logs or 0) < 12 and C.n - (ear.at or -99) > 30 and gun.ok and gun.arm and alive(gun.arm) then
         ear.shots, ear.at, ear.logs = gun.shots, C.n, (ear.logs or 0) + 1
         local g = gun.arm:call("get_GameObject"):call("get_Transform"):call("get_Position")
         local d = {}
@@ -3973,10 +3982,13 @@ end
 -- A companion has no inventory: the game gives it endless ammo. The count is kept here: magazine, reserve per kind of
 -- bullet and healing items. Square reloads, X picks up what is close, D-pad left heals and Triangle opens the inventory.
 -- If not a single bullet is left for any weapon they get one pistol magazine, so they are never unarmed.
+-- The playable character also has what the game gives him: a knife, which never wears out, and grenades. Grenades have no
+-- ammunition: bag.mag is how many there are, and with the last one thrown they are out of the list until there are more.
 C.bag_setup = function()
-    local MAGS, USUAL = 2, { [0] = 15, [1] = 4, [2] = 30, [3] = 6 }     -- spare magazines at the start, and what each class holds if the game does not say
+    local MAGS, USUAL = 2, { [0] = 15, [1] = 4, [2] = 30, [3] = 6, [9] = 1, [10] = 3, [11] = 3, [7] = 1 }      -- spare magazines at the start, and what each class holds if the game does not say
+    local FIRST = 2                                                     -- grenades of each kind at the start
     local X, REACH, SEE = 32 | 131072, 1.5, 4                           -- button, and metres at which it picks up and marks
-    local bag = { mag = {}, left = {}, size = {}, kinds = {}, first = {}, heal = {}, pads = {}, gone = {}, parts = {}, told = 0 }     -- gone: weapons given to player 1, and to which character
+    local bag = { mag = {}, left = {}, size = {}, kinds = {}, first = {}, heal = {}, pads = {}, gone = {}, gifts = {}, parts = {}, endless = {}, told = 0 }     -- gone: weapons given to player 1, and to which character; gifts: the ones only player 1 could give
     local w = { list = {}, at = -1000, calm = 0 }
     local rel
     -- It sounds like player 1's inventory, in the same cases: the menus of the game it takes the sounds from, and what is done with
@@ -4000,15 +4012,17 @@ C.bag_setup = function()
         for _, id in ipairs(kinds(ty)) do s = s + (bag.left[id] or 0) end
         return s
     end
+    local function blade(ty) return class(ty) == C.knife end
     local function meet(ty)                         -- the first time they have a weapon
         if bag.size[ty] then return end
         local n
         pcall(function()
             local d = single("EquipmentManager"):call("get_WeaponBulletData")
-            n = d:call("getInfinity", ty, 0) ~= true and d:call("getNumber", ty, bag.parts[ty] or 0) or nil
+            bag.endless[ty] = d:call("getInfinity", ty, 0) == true or nil
+            n = not bag.endless[ty] and d:call("getNumber", ty, bag.parts[ty] or 0) or nil
         end)
         bag.size[ty] = n and n > 0 and n < 1000 and n or USUAL[class(ty)] or 10
-        bag.mag[ty] = bag.size[ty]
+        bag.mag[ty] = C.thrown[ty] and (bag.mag[ty] or FIRST) or bag.size[ty]
         local id = kinds(ty)[1]
         if id and not bag.first[id] then bag.first[id] = true bag.left[id] = (bag.left[id] or 0) + MAGS * bag.size[ty] end
         told(string.format("weapon %d: magazine of %s, rounds %s, reserve %s", ty, tostring(n), table.concat(kinds(ty), " "), tostring(spare(ty))))
@@ -4028,7 +4042,7 @@ C.bag_setup = function()
         local hand
         for _, a in ipairs(gun.list or {}) do
             meet(a.w)
-            if bag.mag[a.w] + spare(a.w) > 0 then return end
+            if kinds(a.w)[1] and bag.mag[a.w] + spare(a.w) > 0 then return end
             if not hand and class(a.w) == 0 and kinds(a.w)[1] then hand = a.w end
         end
         if not hand then return end
@@ -4038,15 +4052,41 @@ C.bag_setup = function()
         told("no ammunition for any weapon: gets " .. bag.size[hand] .. " for the handgun")
         return true
     end
-    bag.meet, bag.kinds_of, bag.rescue = meet, kinds, rescue        -- for the playable character, which has its own inventory
+    local function rearm()                          -- the list of weapons, after one more or one less
+        gun.list = arsenal()
+        for i, a in ipairs(gun.list) do if a.w == gun.ty then gun.k = i end end
+    end
+    local function stack(ty, n)                     -- more grenades, or less of them
+        meet(ty)
+        local was = bag.mag[ty]
+        bag.mag[ty] = max(0, floor(was + n))
+        if bag.real and bag.real[ty] then bag.real[ty] = max(0, floor(bag.real[ty] + n)) end
+        if (was <= 0) ~= (bag.mag[ty] <= 0) then rearm() end
+    end
+    bag.meet, bag.kinds_of, bag.rescue, bag.rearm, bag.stack, bag.blade = meet, kinds, rescue, rearm, stack, blade     -- for the playable character, which has its own inventory
     -- Infinite ammo, from the menu: the real count is remembered apart (bag.saved); it is what gets saved and comes back when it is turned off.
+    -- The grenades do the same with bag.real; the ones already used up are back while it lasts.
     local PLENTY = 990
     function C.plenty(how)                          -- every second; 0: no, 1: player 2, 2: both
         if how == 0 then
             if bag.saved then for id, n in pairs(bag.saved) do bag.left[id] = n end bag.saved = nil end
+            if bag.real then for ty, n in pairs(bag.real) do bag.mag[ty] = n end bag.real = nil rearm() end
             return
         end
         if not bag.saved then bag.saved = {} end
+        if C.real then
+            local new
+            bag.real = bag.real or {}
+            for _, a in ipairs(C.tables and C.tables[C.type2] or {}) do
+                if C.thrown[a.w] then
+                    meet(a.w)
+                    if not bag.real[a.w] then bag.real[a.w] = bag.mag[a.w] end
+                    new = new or bag.mag[a.w] <= 0
+                    bag.mag[a.w] = max(bag.mag[a.w], bag.size[a.w])
+                end
+            end
+            if new then rearm() end
+        end
         for _, a in ipairs(gun.list or {}) do
             meet(a.w)
             for _, id in ipairs(kinds(a.w)) do
@@ -4058,6 +4098,7 @@ C.bag_setup = function()
         local inv = C.p1 and C.p1:call("get_Inventory")
         local main = inv and inv:call("get_MainSlot")
         if not main or main:call("get_IsWeapon") ~= true then return end
+        if C.thrown[main:call("get_WeaponType")] then main:call("fill") return end      -- grenades: they do not run out in the hand
         local id, spares = main:call("get_BulletID"), false
         for i = 0, (inv:call("get_CurrentSlotSize") or 0) - 1 do
             local o = inv:call("getSlot(System.Int32)", i)
@@ -4139,6 +4180,11 @@ C.bag_setup = function()
         s = s and tostring(s) or ""
         return #s > 0 and #s < 60 and s or "item " .. id
     end
+    local function arm_name(ty)
+        local ok, s = pcall(function() return single("gamemastering.ItemManager"):call("getWeaponName", ty, 0) end)
+        s = ok and s and tostring(s) or ""
+        return #s > 0 and #s < 60 and s or C.T("weapon ", "arma ") .. ty
+    end
     local function ammo_for(id)
         for _, a in ipairs(gun.list or {}) do
             for _, k in ipairs(kinds(a.w)) do if k == id then return a.w end end
@@ -4187,6 +4233,10 @@ C.bag_setup = function()
         end
         return bag.raw[id]
     end
+    local function has_hands(ty)                    -- the character player 2 is has where to hold it and how to use it
+        for _, a in ipairs(C.tables and C.tables[C.type2] or {}) do if a.w == ty then return true end end
+        return false
+    end
     local function find()
         local sc = native("get_CurrentScene")
         local all, list = sc and sc:call("findComponents(System.Type)", sdk.typeof(N .. "gimmick.action.SetItem")), {}
@@ -4195,11 +4245,16 @@ C.bag_setup = function()
             if q then
                 local id, n = o:get_field("Type"), o:get_field("Count")
                 local pos = o:call("get_ItemPositionsBehavior")
-                -- what opens doors, weapons and what moves the story is left for player 1: only they have somewhere to keep it
-                local plain = id > 0 and n > 0 and o:get_field("AdditionalItemId") == 0 and pos ~= nil and pos:call("get_AccessItemCallback") == nil
-                local ammo, heal = plain and ammo_for(id), plain and value(id)
-                local stuff = plain and not ammo and not heal and raw(id)
-                list[#list + 1] = { o = o:add_ref(), id = id, n = n, x = q.x, y = q.y, z = q.z, pos = pos and pos:add_ref(), ammo = ammo, heal = heal, ok = (ammo or heal or stuff) and true or false }
+                -- what opens doors, weapons and what moves the story is left for player 1: only they have somewhere to keep it. Grenades are
+                -- weapons for the game, and player 2 carries theirs
+                local ty = o:get_field("WeaponType") or 0
+                local bomb = C.real and C.thrown[ty] and has_hands(ty)
+                local plain = (id > 0 or bomb) and n > 0 and o:get_field("AdditionalItemId") == 0 and pos ~= nil and pos:call("get_AccessItemCallback") == nil
+                bomb = bomb and plain
+                local ammo, heal = not bomb and plain and ammo_for(id), not bomb and plain and value(id)
+                local stuff = not bomb and plain and not ammo and not heal and raw(id)
+                list[#list + 1] = { o = o:add_ref(), id = bomb and ty or id, n = n, x = q.x, y = q.y, z = q.z, pos = pos and pos:add_ref(), ammo = ammo, heal = heal, arm = bomb and true or nil, ty = bomb and ty or nil,
+                    ok = (bomb or ammo or heal or stuff) and true or false }
             end
         end
         if #list ~= #w.list then told("items in the scene: " .. #list) end
@@ -4224,11 +4279,11 @@ C.bag_setup = function()
         e.pos:call("setCleared")
         w.calm, w.at = C.n + 20, C.n - 40
         for i, o in ipairs(w.list) do if o == e then table.remove(w.list, i) break end end
-        gain(e.id, e.n)
+        if e.arm then bag.stack(e.ty, e.n) else gain(e.id, e.n) end
         C.chime(CROSS, "DECIDE", GET, e)
-        local s = name(e.id)
+        local s = e.arm and arm_name(e.ty) or name(e.id)
         bag.got = { e = e, s = s, t = C.n }
-        told(string.format("picks up %s (%d) x%d, %s", s, e.id, e.n, e.ammo and "ammunition for weapon " .. e.ammo or e.heal and "healing item, " .. e.heal or "to combine"))
+        told(string.format("picks up %s (%d) x%d, %s", s, e.id, e.n, e.arm and "to throw, now " .. bag.mag[e.ty] or e.ammo and "ammunition for weapon " .. e.ammo or e.heal and "healing item, " .. e.heal or "to combine"))
         w.check = { t = C.n, e = e }
     end
     local function drink(id)                        -- id: that healing item; without id, the one that suits best
@@ -4278,7 +4333,7 @@ C.bag_setup = function()
             n = bag.saved and bag.saved[id] or n        -- with infinite ammo, what they really had
             if n > 0 then o.left[#o.left + 1] = { id, floor(n) } end
         end
-        for ty, n in pairs(bag.mag) do o.mag[#o.mag + 1] = { ty, floor(n), floor(bag.size[ty] or 0) } end
+        for ty, n in pairs(bag.mag) do o.mag[#o.mag + 1] = { ty, floor(bag.real and bag.real[ty] or n), floor(bag.size[ty] or 0) } end
         for id in pairs(bag.first) do o.first[#o.first + 1] = id end
         for _, l in ipairs({ o.left, o.mag }) do table.sort(l, function(x, y) return x[1] < y[1] end) end
         table.sort(o.first)
@@ -4288,9 +4343,11 @@ C.bag_setup = function()
         o.where, o.paired = {}, bag.paired == true
         for k, i in pairs(bag.where or {}) do o.where[#o.where + 1] = { k, floor(i) } end
         table.sort(o.where, function(x, y) return x[1] < y[1] end)
-        o.gone, o.parts = {}, {}
+        o.gone, o.parts, o.gifts = {}, {}, {}
         for ty, who in pairs(bag.gone) do o.gone[#o.gone + 1] = { ty, who } end
         for ty, bits in pairs(bag.parts) do o.parts[#o.parts + 1] = { ty, bits } end
+        for ty in pairs(bag.gifts) do o.gifts[#o.gifts + 1] = ty end
+        table.sort(o.gifts)
         for _, l in ipairs({ o.gone, o.parts }) do table.sort(l, function(x, y) return x[1] < y[1] end) end
         return o
     end
@@ -4298,7 +4355,7 @@ C.bag_setup = function()
         local o = json.load_file(FILE)
         if type(o) ~= "table" or o.version ~= 1 then return end
         for _, v in ipairs(o.left) do bag.left[v[1]] = v[2] end
-        for _, v in ipairs(o.mag) do if v[3] > 0 then bag.mag[v[1]], bag.size[v[1]] = min(v[2], v[3]), v[3] end end
+        for _, v in ipairs(o.mag) do if v[3] > 0 then bag.mag[v[1]], bag.size[v[1]] = C.thrown[v[1]] and v[2] or min(v[2], v[3]), v[3] end end
         for _, id in ipairs(o.first) do bag.first[id] = true end
         for _, v in ipairs(o.heal) do bag.heal[#bag.heal + 1] = { id = v[1], v = v[2] } end
         for _, v in ipairs(o.pads or {}) do bag.pads[v[1]], bag.paired = v[2], true end
@@ -4306,12 +4363,13 @@ C.bag_setup = function()
         for _, v in ipairs(o.where or {}) do bag.where[v[1]] = floor(v[2]) end
         for _, v in ipairs(o.gone or {}) do bag.gone[v[1]] = floor(v[2]) end
         for _, v in ipairs(o.parts or {}) do bag.parts[v[1]] = floor(v[2]) end
+        for _, ty in ipairs(o.gifts or {}) do bag.gifts[floor(ty)] = true end
         bag.kept = json.dump_string(pack())
         told(string.format("player 2's things kept from before: %d weapons, %d kinds of ammunition, %d healing items", #o.mag, #o.left, #o.heal))
     end
     local ok, why = pcall(unpack_file)
     if not ok then
-        bag.left, bag.mag, bag.size, bag.first, bag.heal, bag.pads, bag.gone, bag.parts = {}, {}, {}, {}, {}, {}, {}, {}
+        bag.left, bag.mag, bag.size, bag.first, bag.heal, bag.pads, bag.gone, bag.gifts, bag.parts = {}, {}, {}, {}, {}, {}, {}, {}, {}
         told("could not read " .. FILE .. ": " .. tostring(why))
     end
     function C.keep()                               -- every 5 seconds
@@ -4330,11 +4388,6 @@ C.bag_setup = function()
     local FULL_TIME = 90
     local CROSS_TIME, CROSS_BYE = 60, 14            -- the game's D-pad: 60 frames since it is pressed, and what it takes to fade
     local function pieces() return __pieces end     -- the game's own, if they could be put together
-    local function arm_name(ty)
-        local ok, s = pcall(function() return single("gamemastering.ItemManager"):call("getWeaponName", ty, 0) end)
-        s = ok and s and tostring(s) or ""
-        return #s > 0 and #s < 60 and s or C.T("weapon ", "arma ") .. ty
-    end
     local function plain(s)                         -- texts of the game: without tags or line breaks
         return (s:gsub("<[^>]*>", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
     end
@@ -4346,6 +4399,7 @@ C.bag_setup = function()
         mixing = "f95231aaa53fe04c86d397886f9f180b", padding = "99d8f518d3171b439f793fc55ff3fe98",
         move = "6b5f4bcfa921b4438411c4f0d06725a1", moving = "caa5b4b502e7fd48b144d97bd0349d6e",
         pad_new = "373eaa4d0dc36d4698660e361901e2ad", pad_swap = "52067166c62f414f8a0aa49c98840722", pad_move = "4c09e0647328684294e61981ed6ea2c0", pad_erase = "74cc595fff502a468ed0ee214c43bf7c",
+        endless = "7340e5c75141dc4db74727e5c3f52855",
     }
     local function say(k, own)                      -- own: what is shown if the game does not have it
         bag.say = bag.say or {}
@@ -4386,10 +4440,12 @@ C.bag_setup = function()
     end
     local function big(key, arm, id)                -- what takes two slots in the game's inventory
         bag.big = bag.big or {}
+        local parts = arm and bag.parts[id] or 0    -- some take two only with one of their parts on
+        key = key .. "+" .. parts
         if bag.big[key] == nil then
             local ok, v = pcall(function()
                 local t = sdk.find_type_definition(N .. "gamemastering.InventoryManager")
-                if arm then return t:get_method("isFatWeapon"):call(nil, id, 0) end
+                if arm then return t:get_method("isFatWeapon"):call(nil, id, parts) end
                 return t:get_method("isFatItem"):call(nil, id)
             end)
             bag.big[key] = ok and v == true
@@ -4407,13 +4463,18 @@ C.bag_setup = function()
         meet(ty)
         bag.names = bag.names or {}
         bag.names["a" .. ty] = bag.names["a" .. ty] or arm_name(ty)
-        local n = floor(bag.mag[ty])
-        return { arm = i, ty = ty, id = ty, key = "a" .. ty, s = bag.names["a" .. ty], n = n, full = n >= bag.size[ty], wide = big("a" .. ty, true, ty) }
+        local n = floor(bag.mag[ty])                -- like the game's: no number on a knife, and the sign of infinity on what never runs out
+        if bag.endless[ty] then n = say("endless", "∞") end
+        return { arm = i, ty = ty, id = ty, parts = bag.parts[ty], key = "a" .. ty, s = bag.names["a" .. ty], n = n, hide = blade(ty) or nil, full = not bag.endless[ty] and n >= bag.size[ty],
+            wide = big("a" .. ty, true, ty) }
     end
-    local function pair_up()                        -- the first time, the first weapons are set on the D-pad
+    local function pair_up()                        -- the first time, the D-pad gets a weapon of each kind, and then the others
         if bag.paired then return end
         bag.paired = true
-        for i = 1, min(4, #gun.list) do bag.pads[i] = "a" .. gun.list[i].w end
+        local line, seen = {}, {}
+        for _, a in ipairs(gun.list) do local k = class(a.w) if not seen[k] then seen[k] = a.w line[#line + 1] = a.w end end
+        for _, a in ipairs(gun.list) do if seen[class(a.w)] ~= a.w then line[#line + 1] = a.w end end
+        for i = 1, min(4, #line) do bag.pads[i] = "a" .. line[i] end
     end
     local function rows()                           -- weapons, ammo by kind, and each healing item and each thing to mix in its slot
         local out, had = {}, {}
@@ -4733,7 +4794,7 @@ C.bag_setup = function()
     local function number(q, x, y, a)               -- x, y: the bottom right corner
         local s = tostring(q.n)
         draw.filled_rect(x - max(30, hud.wide(s, 22) + 12), y - 27, max(30, hud.wide(s, 22) + 12), 26, hud.tone(0, a * 0.5))
-        hud.words(s, x - 7, y - 26, q.n <= 0 and 0x4848E0 or q.full and 0x8CE68C or 0xE8E8E8, a, 22, "right")
+        hud.words(s, x - 7, y - 26, q.n == 0 and 0x4848E0 or q.full and 0x8CE68C or 0xE8E8E8, a, 22, "right")
     end
     local function cell(x, y, q, here, a, dim)
         local w = q and q.wide and S + STEP or S
@@ -4921,7 +4982,7 @@ C.bag_setup = function()
     end
     local function counter()                        -- the ammo: when aiming, firing or reloading, and a while longer, like player 1's
         local ty = gun.ty
-        if not gun.ok or not ty or not bag.size[ty] then return end
+        if not gun.ok or not ty or not bag.size[ty] or bag.endless[ty] or blade(ty) then return end
         if C.hold or C.loading or bag.last ~= bag.mag[ty] or bag.last_ty ~= ty then
             if bag.last_ty then bag.aim_t = C.n end
             bag.last, bag.last_ty = bag.mag[ty], ty
@@ -4929,9 +4990,11 @@ C.bag_setup = function()
         local t = C.n - (bag.aim_t or -999)
         if t > FULL_TIME then return end
         local mag, rest, full = floor(bag.mag[ty]), floor(spare(ty)), bag.mag[ty] >= bag.size[ty]
-        if pieces() and pieces().ammo(mag, rest, full, t > FULL_TIME - 25) then return end
+        local kind = class(ty)
+        if pieces() and pieces().ammo(mag, rest, full, t > FULL_TIME - 25, kind) then return end
         local a, x, y = min(1, (FULL_TIME - t) / 20), 1650, 948
         for i = 0, 9 do draw.filled_rect(x - 110 + i * 24, y - 6, 24, 58, hud.tone(0, a * 0.5 * (1 - abs(i - 4.5) / 5))) end
+        if kind == 7 or kind > C.knife then return hud.words(tostring(mag), x + 24, y - 4, hud.WHITE, a, 42, "right") end      -- rockets and grenades: only how many are left
         hud.words(tostring(mag), x, y - 4, mag <= 0 and 0x4848E0 or full and 0x8CE68C or hud.WHITE, a, 42, "right")
         draw.filled_rect(x + 11, y + 2, 1.5, 40, hud.tone(0xD8D8D8, a * 0.8))
         hud.words(tostring(rest), x + 24, y, hud.WHITE, a, 26)
@@ -5108,6 +5171,6 @@ re.on_frame(function()
         if not C.menu and menu_open() then C.menu = true end    -- when the pause opens, what is drawn goes away in that same frame
         hud.life(C.name1, C.name2)
         C.bag_draw()
-        if C.hold and not C.menu then hud.cross() end
+        if C.hold and not C.menu and (gun.cat or 0) < C.knife then hud.cross() end      -- knives and grenades have none in the game either
     end)
 end)

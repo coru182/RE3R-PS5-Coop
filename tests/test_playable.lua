@@ -76,8 +76,10 @@ do
 end
 
 ------------------------------------------------ their weapons
-local GUNS = "local C, H, R, X, N, sdk, told, note, floor, max, min = ...\n" .. cut("local GUN = ", "local function hands()"):gsub("local function balance%(%)", "function R.balance()"):gsub("local function reloading%(", "function R.reloading(") .. "\nreturn stock"
+local GUNS = "local C, H, R, X, N, sdk, told, note, floor, max, min, def, obj, addr, WT = ...\n" .. cut("local GUN = ", "------------------------------------------------ bringing it in"):gsub("local function balance%(%)", "function R.balance()")
+    :gsub("local function reloading%(", "function R.reloading("):gsub("local function hands%(%)", "function R.hands()") .. "\nreturn stock"
 local slots, asked, said = {}, {}, nil
+local TOP = { [65] = 3, [66] = 1 }                  -- how many of the ones that are thrown fit in one place
 local function blank(i) return slots[i] == nil end
 local inv = {}
 inv.call = function(_, k, ...)
@@ -86,14 +88,18 @@ inv.call = function(_, k, ...)
     if k == "getSlot" then
         local s = slots[a[1]]
         return s and { call = function(_, f, n)
-            if f == "get_IsBlank" then return false elseif f == "get_Number" then return s.n elseif f == "get_ItemID" then return s.id or 0 elseif f == "get_MaxNumber" then return 60
-            elseif f == "add" then s.n = math.min(60, s.n + n) elseif f == "reduce" then s.n = s.n - n if s.id and s.n <= 0 then slots[a[1]] = nil end end
+            if f == "get_IsBlank" then return false elseif f == "get_Number" then return s.n elseif f == "get_ItemID" then return s.id or 0 elseif f == "get_MaxNumber" then return s.ty and TOP[s.ty] or 60
+            elseif f == "add" then s.n = math.min(s.ty and TOP[s.ty] or 60, s.n + n) elseif f == "reduce" then s.n = s.n - n if s.id and s.n <= 0 then slots[a[1]] = nil end end
         end } or { call = function() return true end }
     elseif k == "removeSlot" then local had = not blank(a[1]) slots[a[1]] = nil return had
     elseif k == "setSlot" then
         if weapon then assert(blank(a[1]), "the place was taken") slots[a[1]] = { ty = a[2], parts = a[3], bullet = a[4], n = a[5] } return true end
         slots[a[1]] = { id = a[2], n = a[3] } return true
     elseif k == "equipSlot" then asked[#asked + 1] = slots[a[1]].ty inv.hand = a[1] return true
+    elseif k == "throw" then                        -- like the game's (reduceMainSlotExpend): the last one of its place empties the place and the hand
+        local s = slots[inv.hand]
+        s.n = s.n - 1
+        if s.n <= 0 then slots[inv.hand], inv.hand = nil, nil end
     elseif k == "UpdateenableReloadMainSlot" then   -- like the game's: room in the magazine, and bullets of that kind in another slot
         local g, some = assert(slots[inv.hand], "without a weapon the game fails"), false
         for i = 16, 19 do some = some or slots[i] ~= nil and slots[i].id == g.bullet end
@@ -105,28 +111,38 @@ local sdk = { create_instance = function() local o = {} o.add_ref = function() r
 local KINDS = { [21] = { 32 }, [22] = { 32 }, [3] = { 31 }, [4] = { 31 }, [7] = { 31 }, [11] = { 33 }, [31] = { 34 }, [32] = { 34 } }
 local gun = {}
 local bag = { mag = {}, size = {}, left = { [31] = 200, [32] = 15 }, parts = {}, kinds_of = function(ty) return KINDS[ty] end }
-function bag.meet(ty) if not bag.size[ty] then bag.size[ty], bag.mag[ty] = 15, 15 end end
-local C, R = { n = 0, bag = bag, T = function(en) return en end }, { bag = inv }
-local stock = assert(load(GUNS))(C, { gun = function() return gun end, B = { SQUARE = 64, R2 = 2048 } }, R, { run = function(f) return f() end }, "offline.", sdk, function(s) said = s end, function(s) C.note = s end, math.floor, math.max, math.min)
+function bag.meet(ty) if not bag.size[ty] then bag.size[ty], bag.mag[ty] = TOP[ty] or ty == 46 and 1 or 15, TOP[ty] and 2 or ty == 46 and 1 or 15 end end
+local WIDE = { [21] = true, [22] = true, [32] = true, [49] = true }
+local function def(n) assert(n == "gamemastering.InventoryManager") return { get_method = function(_, m) assert(m == "isFatWeapon") return { call = function(_, _, ty, parts) return WIDE[ty] == true or parts & 1 ~= 0 end } end } end
+local C, R = { n = 0, bag = bag, T = function(en) return en end, thrown = { [65] = true, [66] = true }, knife = 9 }, { bag = inv }
+function bag.rearm() local l = {} for _, a in ipairs(gun.list) do if not (C.thrown[a.w] and bag.mag[a.w] and bag.mag[a.w] <= 0) then l[#l + 1] = a end end gun.list = l end
+function bag.stack(ty, n) bag.mag[ty] = math.max(0, bag.mag[ty] + n) if bag.mag[ty] <= 0 then bag.rearm() end end
+R.cond = { call = function(_, k)                    -- what is in the hand, as the game tells it
+    local s = slots[inv.hand]
+    return k == "get_EquipWeaponType" and (s and s.ty or 0) or k == "get_Equipment" and { call = function() return s and { ty = s.ty, add_ref = function(o) return o end } or nil end } or nil
+end }
+local WT = { get_method = function() return { call = function(_, _, ty) return ty == 46 and 9 or ty == 65 and 10 or ty == 66 and 11 or 0 end } end }
+local stock = assert(load(GUNS))(C, { gun = function() return gun end, B = { SQUARE = 64, R2 = 2048 }, moves = function() return "" end }, R, { run = function(f, ...) return f(...) end }, "offline.", sdk, function(s) said = s end, function(s) C.note = s end, math.floor, math.max, math.min,
+    def, function(o) return o end, function(o) return o.ty end, WT)
 local function armed() local t = {} for i = 0, 19 do if slots[i] and slots[i].ty then t[#t + 1] = i .. ":" .. slots[i].ty end end return table.concat(t, " ") end
 local function shells() local t = {} for i = 0, 19 do if slots[i] and slots[i].id then t[#t + 1] = i .. ":" .. slots[i].id .. "x" .. slots[i].n end end return table.concat(t, " ") end
 slots[0], slots[5] = { ty = 1, n = 3 }, { id = 9, n = 2 }      -- what the character brings from the story
 gun.list = { { w = 21 }, { w = 22 }, { w = 3 }, { w = 4 }, { w = 7 }, { w = 11 }, { w = 31 }, { w = 32 } }
 stock() R.balance()
-check("what it brings goes away, and their weapons come in", armed() == "0:21 2:22 4:3 6:4 8:7 10:11 12:31 14:32")
+check("what it brings goes away, and their weapons come in, the wide ones in two places", armed() == "0:21 2:22 4:3 5:4 6:7 7:11 8:31 10:32")
 check("with the ammunition they have, one kind in each place", shells() == "16:32x15 17:31x20")
 R.balance() R.balance() check("up to what fits in one place", slots[17].n == 60 and R.most(31) == 60 and R.most(99) == 60)
 slots[4].n = 9 slots[17].n = 54 R.balance() check("firing and reloading reach player 2's inventory", bag.mag[3] == 9 and bag.left[31] == 194)
 R.pick(3) check("asking for one by its place in the list", asked[#asked] == 3)
 -- one goes to player 1
 gun.list = { { w = 21 }, { w = 22 }, { w = 3 }, { w = 4 }, { w = 7 }, { w = 31 }, { w = 32 } } bag.mag[11], bag.size[11] = nil, nil
-R.balance() check("one that is given away leaves", armed() == "0:21 2:22 4:3 6:4 8:7 12:31 14:32" and said:find("11 out true", 1, true) ~= nil)
+R.balance() check("one that is given away leaves", armed() == "0:21 2:22 4:3 5:4 6:7 8:31 10:32" and said:find("11 out true", 1, true) ~= nil)
 R.pick(6) check("the list moved, and it still asks for the right one", asked[#asked] == 31)
 local n = #asked R.pick(9) check("one that is not in the list is not asked for", #asked == n)
-R.balance() check("without change, nothing is touched", armed() == "0:21 2:22 4:3 6:4 8:7 12:31 14:32")
+R.balance() check("without change, nothing is touched", armed() == "0:21 2:22 4:3 5:4 6:7 8:31 10:32")
 -- and comes back
 bag.parts[11] = 256 bag.meet(11) bag.mag[11] = 4 gun.list = { { w = 21 }, { w = 22 }, { w = 3 }, { w = 4 }, { w = 7 }, { w = 11 }, { w = 31 }, { w = 32 } }
-R.balance() check("one that is received comes in where there is room, with its rounds and parts", armed() == "0:21 2:22 4:3 6:4 8:7 10:11 12:31 14:32" and slots[10].n == 4 and slots[10].parts == 256 and bag.mag[11] == 4)
+R.balance() check("one that is received comes in where there is room, with its rounds and parts", armed() == "0:21 2:22 4:3 5:4 6:7 7:11 8:31 10:32" and slots[7].n == 4 and slots[7].parts == 256 and bag.mag[11] == 4)
 bag.left[33] = 7 R.balance() check("its ammunition has its place", shells():find("18:33x7", 1, true) ~= nil)
 bag.left[33] = 2 R.balance() check("ammunition given to player 1 leaves too", slots[18].n == 2 and bag.left[33] == 2)
 bag.left[33] = 0 R.balance() check("down to the last one", slots[18] == nil and bag.left[33] == 0) bag.left[33] = 2 R.balance() check("and it comes back to the same place", slots[18].n == 2)
@@ -159,6 +175,46 @@ bag.mag[21], bag.left[32] = 0, 0 for _ = 1, 4 do frame() end frame(2048) check("
 frame() frame() check("only when they try", gifts == 1)
 bag.left[32] = 9 for _ = 1, 4 do frame() end frame(2048) check("not if there is something to load", gifts == 1 and inv.mark == true)
 inv.hand = 9 frame(64) check("with empty hands it is not even asked", true)
+-- the knife and the grenades
+do
+    slots, inv.hand, C.loading, C.note = {}, nil, nil, nil
+    gun = { list = { { w = 21 }, { w = 11 }, { w = 46 }, { w = 65 }, { w = 66 } } }
+    KINDS[46], KINDS[65], KINDS[66] = {}, {}, {}
+    bag.mag, bag.size, bag.parts, bag.left = {}, {}, { [11] = 257 }, { [32] = 40 }
+    stock() R.balance()
+    check("the knife and the grenades have their place, and the shotgun takes two with the first of its parts", armed() == "0:21 2:11 4:46 5:65 6:66" and slots[2].parts == 257)
+    check("as many grenades as fit in one place", slots[5].n == 2 and slots[6].n == 1 and bag.mag[65] == 2 and bag.mag[66] == 2)
+    local function turn(n) for _ = 1, n or 1 do C.n = C.n + 1 R.hands() if C.n % 3 == 0 then R.balance() end end end
+    R.pick(4) turn(3)
+    check("a hand grenade in the hand", gun.ty == 65 and gun.cat == 10 and gun.ok == true and gun.k == 4)
+    inv:call("throw") turn(3) check("throwing one, there is one left", bag.mag[65] == 1 and slots[5].n == 1 and gun.ok == true)
+    said = nil local g = gifts R.reloading(64) check("there is nothing to reload in it", said == nil and gifts == g)
+    inv:call("throw") turn(3) check("throwing the last one, it leaves the list and the hand", bag.mag[65] == 0 and #gun.list == 4 and R.asked == nil and inv.hand == nil and gun.ok == false)
+    local before = #asked turn(90) check("nobody picks another weapon for them, as with player 1", #asked == before and gun.ty == nil and gun.cat == nil and armed() == "0:21 2:11 4:46 6:66")
+    -- more than fit in one place
+    R.pick(4) turn(3) check("a flash grenade", gun.ty == 66 and gun.cat == 11)
+    before = #asked inv:call("throw") turn(12)
+    check("the next one is already in the hand: they were in another place", bag.mag[66] == 1 and slots[6].n == 1 and #asked == before + 1 and gun.ok == true and gun.ty == 66)
+    inv:call("throw") turn(60) check("until there are none", bag.mag[66] == 0 and slots[6] == nil and gun.ty == nil and #gun.list == 3)
+    -- picking up more
+    bag.mag[65] = 5 gun.list = { { w = 21 }, { w = 11 }, { w = 46 }, { w = 65 } } R.balance()
+    check("the ones picked up from the floor", armed() == "0:21 2:11 4:46 5:65" and slots[5].n == 3 and bag.mag[65] == 5)
+    R.pick(4) turn(3) for _ = 1, 3 do inv:call("throw") turn(3) end check("the place is filled again while there are more", bag.mag[65] == 2 and slots[5].n == 2 and gun.ty == 65)
+    bag.stack(65, -1) R.balance() check("giving one away with the rest in the hand", slots[5].n == 1 and inv.hand == 5)
+    -- endless ammunition: C.plenty keeps the real count apart
+    bag.real, bag.mag[65] = { [65] = 1 }, 3 R.balance() check("endless: the place is full", slots[5].n == 3)
+    for _ = 1, 5 do inv:call("throw") turn(3) end check("and it stays that way", bag.mag[65] == 3 and slots[5].n == 3 and bag.real[65] == 1)
+    bag.real, bag.mag[65] = nil, 1 R.balance() check("and back to what they had", slots[5].n == 1 and bag.mag[65] == 1)
+    inv:call("throw") turn(3) check("which counts again", bag.mag[65] == 0)
+    -- more weapons than fit
+    gun.list, bag.parts = {}, {} for i, w in ipairs({ 21, 22, 32, 45, 49, 1, 2, 3, 4, 7, 11 }) do gun.list[i] = { w = w } KINDS[w] = KINDS[w] or {} end
+    WIDE[45] = true
+    R.asked = nil gun.ty = nil R.balance() check("one more than fit: it waits", armed() == "0:21 2:11 4:22 6:32 8:45 10:49 12:1 13:2 14:3 15:4" and said:find("7 waits for room", 1, true) ~= nil)
+    gun.list[12] = { w = 31 } gun.list = { table.unpack(gun.list) } R.balance() R.pick(1) turn(3)
+    check("with no room at all", not armed():find(":31", 1, true) and gun.ty == 21)
+    R.pick(12) turn(3) check("asking for it, one that is not in the hand makes way", gun.ty == 31 and armed():find(":31", 1, true) ~= nil and armed():find("0:21", 1, true) ~= nil and C.note == nil)
+    R.pick(10) turn(3) check("and so on with the one that was waiting", gun.ty == 7)
+end
 
 ------------------------------------------------ the button to break free
 do

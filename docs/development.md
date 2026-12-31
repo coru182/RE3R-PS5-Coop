@@ -115,6 +115,16 @@ The game has motions for Carlos (`pl0000`) with Jill's shotgun and her magnum (w
 - **How much he turns to aim.** `PlayerLookAt` has settings for each weapon (`UserDataHolder.Hold`), and with one that is not there only the head turns. Carlos gets those of another weapon of his, and with the magnum those of the pistol whose motions it uses.
 - **The motion of that shot** is a full pose added on top of the aiming one (layer 4). Its blend rate goes down to 30% while he aims, as for the companion, and to 15% if the barrel still strays. Not to zero: a layer without weight could lose the marks that make the shot.
 
+### Knife, grenades and what the shop sells
+
+Besides guns, Carlos's table has his knife (46), the hand grenade (65), the flash grenade (66), the Hot Dogger (48) and two rocket launchers (45 and 49), all with motions. Only the playable character gets them: a companion has no actions for a knife or a throw.
+
+- **Using them.** Nothing is added. The game chooses the action from the category of the weapon in the hand (`EquipmentDefine.getCategory`: 9 knife, 10 hand grenade, 11 flash grenade, 7 rocket launcher), and a throw is a shot of the weapon, so it leaves from player 2's camera like any other.
+- **Counting grenades.** For the game a grenade is a weapon whose magazine is how many there are. `Equipment.use` takes one off the main slot, and with the last one of that slot it empties the slot, the shortcut and the hand; if another slot has the same weapon, that one goes to the hand. `bag.mag` is the total, the character's own inventory holds as many as fit in one slot (`Slot.get_MaxNumber`), and `toss` in `playable.lua` moves what the slot lost to the total and fills it again.
+- **Their place.** `InventoryManager.isFatWeapon(type, parts)` says if a weapon takes two slots, and some do only with one of their parts. A wide one needs two free slots side by side in a row of four: `seat` in `playable.lua` puts it on an even one, and small ones fill the halves that are left. If the inventory is full, the one that is asked for takes the place of another that is not in the hand.
+- **The shop's.** `C.gifts` are only in player 2's list after player 1 hands them over, and `player2.json` remembers it.
+- **The counter.** `EsRemainingBulletBehavior.updateParam` chooses how to count with the category: `TYPE0` for guns, `TYPE2` for rockets and `TYPE4`, with a picture, for grenades. It shows nothing for a knife or for a weapon that never runs out. The reticle is not drawn from category 9 on.
+
 ### Who enemies chase
 
 - `EnemySensor.checkSightSensor` only looks at the current player, so enemies never see a companion. Some sections also force them to find the player on every update (`get_ForceFindingPlayer`). They can still target any survivor: `EnemyHateController` keeps a list of targets and the latest `find` request wins.

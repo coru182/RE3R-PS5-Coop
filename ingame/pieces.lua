@@ -103,13 +103,14 @@ local function write(h, path, s)
     local e = at(h, path)
     if e and e.text ~= s then e.text = s e.o:call("set_Message", s) end
 end
-local function icon(h, path, kind, id)
+local function icon(h, path, kind, id, parts)       -- parts: the ones a weapon has on, which show in its picture
     local e = at(h, path)
-    if not e or e.id == id and e.kind == kind then return end
+    parts = parts or 0
+    if not e or e.id == id and e.kind == kind and e.parts == parts then return end
     local g = sdk.get_managed_singleton("offline.gui.GUIMaster")
     if not g then return end
-    if kind == 1 then g:call("setItemIconTexture", e.o, id) else g:call("setWeaponIconTexture", e.o, id, 0) end
-    e.id, e.kind = id, kind
+    if kind == 1 then g:call("setItemIconTexture", e.o, id) else g:call("setWeaponIconTexture", e.o, id, parts) end
+    e.id, e.kind, e.parts = id, kind, parts
 end
 local function move(h, path, x, y)
     local e = at(h, path)
@@ -295,8 +296,8 @@ local function count(h, path, q)                    -- the number: green when fu
     if not q or q.hide then state(h, path, "DISABLE", "DEFAULT") show(h, path, false) return end
     local s = tostring(q.n)
     show(h, path, true)
-    state(h, path, "DIGIT_" .. math.min(#s, 4), "DEFAULT")
-    state(h, path .. "/c_num_cr", q.n <= 0 and "EMPTY" or q.full and "FULL" or "DEFAULT", "DEFAULT")
+    state(h, path, "DIGIT_" .. (tonumber(s) and math.min(#s, 4) or 2), "DEFAULT")          -- the sign of infinity takes two
+    state(h, path .. "/c_num_cr", q.n == 0 and "EMPTY" or q.full and "FULL" or "DEFAULT", "DEFAULT")
     write(h, path .. "/c_num_cr/m_num", s)
 end
 -- The menu of the selected item: list = { text, pic = number of the picture }, at = the marked one. x, y: the selected slot, in the design.
@@ -349,7 +350,7 @@ local function carried(h, q, x, y)                  -- moving: the copy of what 
     if h.dup ~= q.key then h.dup = q.key again(h, p, "FADE_IN" .. w, "DEFAULT" .. w, "DEFAULT") end
     state(h, p .. "/c_slot", "DEFAULT" .. w, "DEFAULT")
     state(h, p .. "/c_item", q.wide and "ITEM_W" or "DEFAULT", "DEFAULT")
-    icon(h, p .. "/c_item/icon_item", q.arm and 2 or 1, q.id)
+    icon(h, p .. "/c_item/icon_item", q.arm and 2 or 1, q.id, q.parts)
     count(h, p .. "/c_item/c_num", q)
     state(h, p .. "/c_item/c_equip", "DEFAULT")
     show(h, p .. "/c_shortcut", false)
@@ -396,7 +397,7 @@ local function slots(v)
                 if names(c)[f] and (here or c.s) then state(h, p .. "/c_cursor", f) elseif next(names(c)) and not names(c).UNFOCUS then state(h, p .. "/c_cursor", a, "DEFAULT") end
             end
             show(h, p .. "/c_item", q ~= nil)
-            if q then icon(h, p .. "/c_item/icon_item", q.arm and 2 or 1, q.id) end
+            if q then icon(h, p .. "/c_item/icon_item", q.arm and 2 or 1, q.id, q.parts) end
             count(h, p .. "/c_item/c_num", q)
             state(h, p .. "/c_item/c_equip", q and q.ty and q.ty == v.gun and "EQUIPE" or "DEFAULT")
             state(h, p .. "/c_item/c_info", "DEFAULT")
@@ -474,7 +475,7 @@ local function quick(v)
         if h.fresh or v.hit and v.here == i then again(h, p, a .. w, a, "DEFAULT") else state(h, p, a .. w, a, "DEFAULT") end
         state(h, p .. "/c_slot", not q and "BLANK" or (a == "DECIDE" and "DECIDE" or "DEFAULT") .. w, "DEFAULT")
         show(h, p .. "/icon_item", q ~= nil)
-        if q then icon(h, p .. "/icon_item", q.arm and 2 or 1, q.id) end
+        if q then icon(h, p .. "/icon_item", q.arm and 2 or 1, q.id, q.parts) end
         count(h, p .. "/c_num", q)
         show(h, p .. "/c_shortcut", false)
     end
@@ -520,10 +521,22 @@ local function guide(help, keys)                    -- the help in the middle an
     write(h, base .. "/m_guide", help or "")
     return true
 end
-local function ammo(mag, rest, full, bye)
+local function ammo(mag, rest, full, bye, kind)     -- kind: that of the weapon. The game chooses with it how to count (EsRemainingBulletBehavior.updateParam)
     local h = P.use("ammo")
     if not h then return end
     if bye then state(h, "main", "FADE_OUT") else state(h, "main", "FADE_IN", "DEFAULT") end
+    if kind == 10 or kind == 11 then                -- a hand grenade or a flash grenade: its picture and how many are left
+        state(h, "main/c_type", "TYPE4")
+        state(h, "main/c_type/c_type4", "DEFAULT")
+        state(h, "main/c_type/c_type4/c_grenade", kind == 11 and "TYPE1" or "TYPE0")
+        write(h, "main/c_type/c_type4/m_num0", tostring(mag))
+        return true
+    elseif kind == 7 or kind == 8 then              -- a rocket launcher: one number
+        state(h, "main/c_type", "TYPE2")
+        state(h, "main/c_type/c_type2", mag <= 0 and "EMPTY" or full and "FULL" or "DEFAULT", "DEFAULT")
+        write(h, "main/c_type/c_type2/m_num0", tostring(mag))
+        return true
+    end
     state(h, "main/c_type", "TYPE0")
     state(h, "main/c_type/c_type0", mag <= 0 and "EMPTY" or full and "FULL" or "DEFAULT", "DEFAULT")
     write(h, "main/c_type/c_type0/m_num0", tostring(mag))

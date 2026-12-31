@@ -2,6 +2,18 @@
 
 Numbers are the builds of `re3coop.elf`, written in the first line of the log.
 
+## 42: 0.1.0-alpha
+
+Not yet confirmed on console.
+
+- Carlos has his knife, hand grenades and flash grenades, as in his own chapters. He starts with two grenades of each kind. They are equipped from the inventory or the D-pad and used like player 1's: a slash with R2 alone, L2 to aim and R2 to throw or to strike. There is no reticle with them, as for player 1.
+- Grenades run out. The counter is the game's own one for them, a picture and how many are left, and after the last one the hand stays empty until another weapon is chosen, as with player 1.
+- Player 2 picks up the grenades that are lying around, and *Give to Carlos* and *Give to Jill* hand them over, any amount. Each of them has their own knife, and it stays with them.
+- The weapons of the shop that are not guns, the rocket launchers and the Hot Dogger, can be given to Carlos, and he can give them back. He does not start with them.
+- In player 2's inventory a weapon shows the parts it has on, takes one place or two depending on them, and shows the sign of infinity if it never runs out, all as in player 1's.
+- With infinite ammo grenades are not used up. What there was comes back when it is turned off.
+- The first time, the D-pad gets a weapon of each kind instead of the first four of the list.
+
 ## 41: 0.1.0-alpha
 
 Not yet confirmed on console.

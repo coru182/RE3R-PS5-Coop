@@ -1360,7 +1360,7 @@ do  -- ammo and items
     local BAG = "local C, N, B, RELOAD, gun, life, hud, cam, log, sdk, thread, single, each, native, addr, moves, free_part, draw, WT, floor, min, sqrt, sin, cos, pi, abs, max = ...\n"
         .. cut("C.bag_setup = function()", 're.on_pre_application_entry("UpdateBehavior"')
     local rung = {}
-    local lines, C, hooks, store = {}, { n = 0, yaw = 0, name1 = "JILL", chime = function(m, what, kind, a) rung[#rung + 1] = m .. " " .. what .. " " .. tostring(kind) .. " " .. tostring(a and a.id) end }, {}, {}
+    local lines, C, hooks, store = {}, { n = 0, yaw = 0, thrown = { [65] = true, [66] = true }, gifts = { [48] = true }, knife = 9, name1 = "JILL", chime = function(m, what, kind, a) rung[#rung + 1] = m .. " " .. what .. " " .. tostring(kind) .. " " .. tostring(a and a.id) end }, {}, {}
     local B = { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, TRIANGLE = 16, SQUARE = 64, L2 = 512, R2 = 2048 }
     local cat, gun = { [21] = 2, [11] = 1, [1] = 0 }, { ok = true, ty = 21, cat = 2, list = { { w = 21 }, { w = 11 }, { w = 1 } }, arm = {}, arm_addr = 77 }
     local life = { now = 300, full = 1200 }
@@ -1376,7 +1376,7 @@ do  -- ammo and items
         local pos = { call = function(_, m) if m == "vanishItemAndSave" then order[#order + 1] = id o.here = false end if m == "get_AccessItemCallback" then return o.story end return m == "checkEnableItemPick" and not o.shut end }
         pos.add_ref = function(s) return s end
         o.add_ref = function(s) return s end
-        o.get_field = function(_, f) return f == "Type" and id or f == "Count" and n or 0 end
+        o.get_field = function(_, f) return f == "Type" and id or f == "Count" and n or f == "WeaponType" and o.ty or 0 end
         o.call = function(_, m) if m == "get_Valid" then return o.here elseif m == "get_Position" then return { x = 0, y = 0.8, z = z } elseif m == "get_ItemPositionsBehavior" then return pos
             elseif m == "get_GameObject" then return { call = function() return true end } end return false end
         return o
@@ -1481,6 +1481,38 @@ do  -- ammo and items
     bag.heal = {} run(0)
     all = { key } run(0, 70) run(32) check(#order == 2 and C.note.s:find("JILL"), "a story item is left for player 1")
     all = { story } run(0, 70) run(32) check(#order == 2, "and so is one that triggers something when picked up")
+    do                                              -- the knife and the grenades
+        for ty, k in pairs({ [46] = 9, [65] = 10, [66] = 11, [49] = 7 }) do cat[ty] = k end
+        C.tables, C.type2 = { [0] = { { w = 21 }, { w = 11 }, { w = 1 }, { w = 46 }, { w = 65 }, { w = 49 } } }, 0
+        function arsenal() local o = {} for _, a in ipairs(C.tables[0]) do if not (C.thrown[a.w] and (bag.mag[a.w] or 1) <= 0) then o[#o + 1] = a end end return o end
+        local forever = bul.call
+        bul.call = function(o, m, a) if m == "getInfinity" then return a == 49 end return a == 65 and 3 or a ~= 49 and forever(o, m, a) or nil end
+        all, gun.list = {}, arsenal()
+        local bomb, flash = item(0, 2, 1, { ty = 65 }), item(0, 1, 1, { ty = 66 })
+        all = { bomb } run(0, 70) run(32) check(#order == 2 and bomb.here, "a companion does not pick up grenades") run(0)
+        C.real = true all = { flash } run(0, 70) run(32) check(#order == 2 and flash.here, "nor does a character that cannot use them") run(0)
+        all, rung = { bomb }, {} run(0, 70) check(C.near ~= nil and C.near.arm == true and C.near.id == 65, "one that can sees them") run(32)
+        check(#order == 3 and not bomb.here and bag.mag[65] == 4 and #gun.list == 6 and rung[1] == "SHORTCUT DECIDE 10 65", "and picks them up: with the two they started with, four") run(0)
+        check(bag.got and bag.got.s == "weapon 65" and bag.got.e.arm and bag.got.e.n == 2, "it shows what it was and how many") bag.got = nil
+        gun.ty, gun.cat, gun.ok = 65, 10, true tap(16) seen = show()
+        local cells = {} for i = 0, bag.total - 1 do local q = bag.grid[i] if type(q) == "table" and q.arm then cells[q.ty] = q end end
+        check(cells[46].hide and not cells[65].hide and cells[65].n == 4 and cells[65].full and cells[49].n == "∞" and not cells[49].full, "in the inventory: no number on the knife, how many grenades, and what never runs out")
+        tap(128) keys(0) bag.pad_t, C.hold = nil, true check(show() == "4", "the counter of a grenade has one number")
+        gun.ty, gun.cat = 21, 2 check(show():find("^%d+/%d+$") ~= nil, "a gun, two")
+        gun.ty, gun.cat = 46, 9 check(show() == "", "the knife has none") gun.ty, gun.cat = 49, 7 check(show() == "", "nor what never runs out") C.hold = nil
+        -- endless ammunition
+        gun.ty = 21 bag.stack(65, -4) check(bag.mag[65] == 0 and #gun.list == 5, "without grenades they leave the list")
+        C.plenty(1) check(bag.mag[65] == 3 and #gun.list == 6 and bag.real[65] == 0, "with endless ammunition they are back") bag.mag[65] = 1 C.plenty(1) check(bag.mag[65] == 3, "and fill up again")
+        C.plenty(0) check(bag.mag[65] == 0 and #gun.list == 5 and bag.real == nil, "and without it, what they really had")
+        local filled = 0
+        local main = { call = function(_, m) if m == "fill" then filled = filled + 1 end return m == "get_IsWeapon" or m == "get_WeaponType" and 65 or 9 end }
+        local was = C.p1 C.p1 = { call = function() return { call = function(_, m) return m == "get_MainSlot" and main or 0 end } end } C.plenty(2) C.p1 = was check(filled == 1, "player 1's do not run out either, with both") C.plenty(0)
+        -- a weapon that takes two places only with one of its parts on
+        bag.pads, bag.paired, gun.list = {}, nil, { { w = 21 }, { w = 11 }, { w = 1 }, { w = 46 }, { w = 65 } } cat[22] = 2 table.insert(gun.list, 2, { w = 22 }) tap(16)
+        check(table.concat(bag.pads, " ") == "a21 a11 a1 a46", "the first time, the D-pad gets a weapon of each kind") tap(128)
+        bag.pads, bag.paired, gun.list = {}, nil, { { w = 21 }, { w = 22 }, { w = 1 } } tap(16) check(table.concat(bag.pads, " ") == "a21 a1 a22", "and then the others") tap(128)
+        gun.list = arsenal() bag.parts[11] = 1 tap(16) local wide for i = 0, bag.total - 1 do local q = bag.grid[i] if type(q) == "table" and q.ty == 11 then wide = q end end check(wide.parts == 1, "each weapon knows its parts, for its picture") tap(128) bag.parts[11] = nil
+    end
 end
 do                                                  -- which controller belongs to each player
     local list, active, C = {}, nil, { own_shake = function() end, own_wave = function() end }
