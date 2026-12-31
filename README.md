@@ -39,7 +39,7 @@ Raccoon City is easier with backup. Player 1 plays the campaign as usual, player
 ## Features
 
 - **Drop in, drop out:** player 2 joins and leaves at any time with the second controller
-- **Real split screen**, with an independent camera per player and the full lighting of the game on both halves
+- **Real split screen**, with an independent camera and reticle per player and the full lighting of the game on both halves
 - **Player 2 is one of the game's playable characters**, with all their own moves: dodge, quick turn, strafe, recoil and the animations of every weapon
 - **Their own inventory**, built from the game's own interface and sounds: combine items, equip weapons and set D-pad shortcuts while player 1 keeps playing
 - **Share what you find:** *Give to Carlos* and *Give to Jill*, in both inventories, for ammo, healing items, weapons and grenades
@@ -131,7 +131,7 @@ Everything is in the options menu, and is kept in `/data/re3core/data/coop_setti
 | Infinite ammo | `endless` | `0` off, `1` player 2, `2` both players |
 | Damage taken | `damage` | `2` normal, `1` half, `0` none |
 | Join automatically | `auto` | `true`, `false` |
-| Camera speed, Aiming speed | `camera`, `aim` | `40` to `250`, in percent |
+| Camera speed, Aiming speed | `camera`, `aim` | `40` to `250`, in percent of the speeds chosen in the game's own options |
 | Invert vertical axis | `invert` | `true`, `false` |
 | Vibration, Trigger effect | `vibration`, `triggers` | `true`, `false` |
 
@@ -139,7 +139,7 @@ Player 2's ammo, healing items and shortcuts are in `player2.json`, in the same 
 
 ## Troubleshooting
 
-Every run writes a log to `/data/re3core/re3coop.txt`. Start there.
+Every run writes a log to `/data/re3core/re3coop.txt`. Start there. The one of the run before is `re3coop_prev.txt`, in the same folder.
 
 | Message | What to do |
 |---|---|
@@ -169,6 +169,7 @@ Tested on a PS5 Pro, mostly on the opening section of the game.
 | Carlos with Jill's shotgun and magnum | Works on console. That the reload of the shotgun takes him no longer than it takes her, and that R2 cuts it short to fire, are not yet confirmed on console |
 | Carlos's weapon pointing at the reticle | Works on console |
 | Carlos's knife and grenades: using them, picking them up and sharing them | New in build 42, not yet confirmed on console |
+| Player 2's camera and reticle, the same as player 1's: distances, zoom, turning speed | New in build 43, not yet confirmed on console. Until then the camera works with distances of its own |
 | Doors, picking up ammo and healing items | Works on console. Key items and weapons, other than grenades, are left for player 1 |
 | Inventory, D-pad shortcuts, combining ammo with weapons | Works on console |
 | Enemies chasing and grabbing player 2, breaking free, being helped up | Works on console. Bosses and Nemesis stay with player 1 |
@@ -190,7 +191,7 @@ Tested on a PS5 Pro, mostly on the opening section of the game.
 | Path | Contents |
 |---|---|
 | `core/` | Type database reader and the REFramework-compatible Lua API |
-| `ingame/` | Code that runs inside the game. `coop.lua` is the co-op itself, `playable.lua` player 2's character, `give.lua` handing things over, `session.lua` joining, leaving and the options, `menu.lua` their menu |
+| `ingame/` | Code that runs inside the game. `coop.lua` is the co-op itself, `playable.lua` player 2's character, `camera.lua` their camera and reticle, `give.lua` handing things over, `session.lua` joining, leaving and the options, `menu.lua` their menu |
 | `payload/` | PS5 programs: the loader (`loader.c`) and two diagnostic tools |
 | `host/` | Runs a Lua script against the type database on a PC |
 | `tests/` | Tests and simulated game |

@@ -2,6 +2,18 @@
 
 Numbers are the builds of `re3coop.elf`, written in the first line of the log.
 
+## 43: 0.1.0-alpha
+
+Not yet confirmed on console. It includes everything in build 42.
+
+- Carlos is seen with the camera of the game. Each character brings the settings of theirs: from how far, how high and with how much zoom they are seen standing, jogging, hurt or aiming each kind of weapon, and how softly it goes from one to the other. The game only uses player 1's, so his had one distance to walk and one to aim, made up for the mod.
+- The right stick turns that camera as it turns player 1's, with the speeds chosen in the game's own options and the same limits up and down. *Camera speed* and *Aiming speed* of the mod's menu are a percentage of that: with 100 both players turn alike.
+- The stick slows down while an enemy is under the reticle, as much as the level chosen in the game's options, as it does for player 1.
+- The reticle on player 2's half is the game's own, a different one for each kind of weapon, and it closes as their aim settles. It was a fixed cross drawn by the mod.
+- Player 2 arrives where there is room and floor: at either side of player 1, behind, in front or closer, and in the same place if there is nowhere else. In a narrow place they could arrive inside a wall or without floor below.
+- What player 1 may have connected besides their controller, such as the controllers of a headset, is not taken for player 2's while there is a real one.
+- The log of the run before is kept, as `re3coop_prev.txt`. Sending the payload a second time used to erase it.
+
 ## 42: 0.1.0-alpha
 
 Not yet confirmed on console.

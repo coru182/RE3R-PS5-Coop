@@ -69,7 +69,7 @@ Las opciones se cambian en el menú y quedan en `/data/re3core/data/coop_setting
 
 Si el jugador 2 queda trabado o deja de moverse, por ejemplo después de una escena, que salga y vuelva a entrar. Vuelve como un personaje nuevo al lado del jugador 1.
 
-Cada vez que corre escribe un informe en `/data/re3core/re3coop.txt`. Si algo falla, abrí un [issue](../../issues) y adjuntalo.
+Cada vez que corre escribe un informe en `/data/re3core/re3coop.txt`, y guarda el anterior como `re3coop_prev.txt`. Si algo falla, abrí un [issue](../../issues) y adjuntalo.
 
 ## Estado
 
