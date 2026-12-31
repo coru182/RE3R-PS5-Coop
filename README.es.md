@@ -84,6 +84,7 @@ Visto en una PS5 Pro, sobre todo en el comienzo del juego. El [historial de camb
 | Los giros que la cámara del jugador 2 hace sola: R3, media vuelta, agarres, después de esquivar justo a tiempo | Nuevo, sin confirmar |
 | Enemigos que notan al jugador 2 lejos del jugador 1 | Sin confirmar desde que se rehízo |
 | Escenas, jefes, zonas siguientes, sesiones largas | Casi sin probar |
+| Jill como jugador 2, en los capítulos donde el jugador 1 es Carlos | Sin probar |
 
 ## Requisitos
 

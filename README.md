@@ -85,6 +85,7 @@ Seen on a PS5 Pro, mostly in the opening of the game. The [changelog](CHANGELOG.
 | The turns that player 2's camera makes by itself: R3, quick turn, grabs, after a perfect dodge | New, not confirmed |
 | Enemies noticing player 2 far from player 1 | Not confirmed since it was redone |
 | Cutscenes, bosses, later areas, long sessions | Hardly tried |
+| Jill as player 2, in the chapters where player 1 is Carlos | Not tried yet |
 
 ## Requirements
 
@@ -216,7 +217,7 @@ The report has the firmware, the version of the game, the options, the kind of c
 | `core/` | Type database reader and the REFramework-compatible Lua API |
 | `ingame/` | Code that runs inside the game: calls, hooks, drawing, C runtime, and the co-op itself |
 | `payload/` | PS5 programs: the loader and two diagnostic tools |
-| `host/` | Runs a Lua script against the type database on a PC |
+| `host/` | PC tools: run a Lua script against the type database, list it, and find where everything is in another build of the game |
 | `tests/` | Tests and simulated game |
 | `third_party/lua/` | Lua 5.4.7 |
 
