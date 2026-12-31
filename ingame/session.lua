@@ -1,6 +1,6 @@
 -- The session of player 2: how it comes in and goes out, what stays in the saved games, the options and their menu.
 -- coop.lua hands over what this needs in __session.start(C, H). Before that, only the texts and the options are used.
-local S = { VERSION = "0.1.0 alpha", BUILD = 45, PLACE = "github.com/coru182/RE3R-PS5-Coop", REPORT = "/data/re3core/re3coop.txt" }
+local S = { VERSION = "0.1.0 alpha", BUILD = 46, PLACE = "github.com/coru182/RE3R-PS5-Coop", REPORT = "/data/re3core/re3coop.txt" }
 __session = S
 local N = "offline."
 local floor, max, min = math.floor, math.max, math.min

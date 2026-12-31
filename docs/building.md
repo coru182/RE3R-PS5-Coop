@@ -44,7 +44,7 @@ make build/re3list && build/re3list $LIVE > listing.txt
 export FIXED=$(python3 tests/sim_setup.py listing.txt)
 export WEAPONS=$(python3 tests/sim_setup.py listing.txt weapons)
 export PLAYABLE=$(python3 tests/sim_setup.py listing.txt playable)
-make test-game WAIT=18
+make test-game WAIT=22
 ```
 
 - `test-game` loads the same core binary that goes to the console into a simulated game. It cannot show what the real game draws or how a character reacts.

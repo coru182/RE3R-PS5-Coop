@@ -66,6 +66,7 @@ What the game only works out for player 1 is worked out again for player 2:
 | `coop.lua` | The split, enemies, damage and being helped up, doors and shutters, items, inventory and sound |
 | `pieces.lua`, `draw.lua` | Copies of the game's own interface for the other half of the screen, and shapes and texts made of its elements |
 | `give.lua` | Handing things over, in both inventories |
+| `box.lua` | The item box, the same one for both players |
 
 ## 5. Splitting the screen
 

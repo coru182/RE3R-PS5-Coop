@@ -14,6 +14,7 @@
     blob s_menu, "ingame/menu.lua"
     blob s_session, "ingame/session.lua"
     blob s_give, "ingame/give.lua"
+    blob s_box, "ingame/box.lua"
     blob s_camera, "ingame/camera.lua"
     blob s_report, "ingame/report.lua"
     .section .note.GNU-stack,"",@progbits

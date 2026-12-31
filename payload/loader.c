@@ -15,7 +15,7 @@
 #include "game_version.h"
 #include "relocate.h"
 extern const uint8_t bridge[], bridge_end[], bridge_size[], bridge_back[], core_so[], core_so_end[], s_coop[], s_coop_end[];
-#define MODULES(X) X(draw) X(pieces) X(playable) X(menu) X(session) X(give) X(camera) X(report)     /* in the order they are loaded; coop.lua is the last one */
+#define MODULES(X) X(draw) X(pieces) X(playable) X(menu) X(session) X(give) X(box) X(camera) X(report)     /* in the order they are loaded; coop.lua is the last one */
 #define DECLARE(name) extern const uint8_t s_##name[], s_##name##_end[];
 MODULES(DECLARE)
 #define ENTRY(name) {#name, s_##name, s_##name##_end},
@@ -29,7 +29,7 @@ enum { NMODULES = sizeof module / sizeof *module };
 #define DETACH 0
 #endif
 #define VERSION "0.1.0-alpha"
-#define BUILD   "45"
+#define BUILD   "46"
 static FILE *flog;
 static double started;
 static double clock_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }

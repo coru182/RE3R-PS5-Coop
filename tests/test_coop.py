@@ -3,14 +3,14 @@
 #   FIXED              python3 tests/sim_setup.py listing.txt
 #   WEAPONS, PLAYABLE  the same with "weapons" or "playable" after listing.txt
 #   WRAPPERS           wrappers.bin
-# Build with: make re3coop_pc WAIT=18. With arguments it only runs the cases whose name has one of them.
+# Build with: make re3coop_pc WAIT=22. With arguments it only runs the cases whose name has one of them.
 import json, subprocess, sys, tempfile, os, re, shutil
 from concurrent.futures import ThreadPoolExecutor
 exe=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","re3coop_pc")
 F=os.environ["FIXED"]; empty=re.sub(r"(\d+:o\d+,)(\d+):v1,(\d+:o71930)",r"\1\2:v0,\3",F); assert empty!=F
 rays=re.sub(r"v0$","v1",F); assert rays!=F
 SWITCH,SESSION="the playable character comes and goes","the session: join, use the menu, leave"
-CASES=(("ok",6,("Player 2 has a weapon","fires: weapon 21","asking the weapon"),os.environ["WEAPONS"]),("ok",6,("turning ray tracing off","@Turn ray tracing off"),rays),("ok",6,("Player 2 is Carlos","ray tracing: off","registered as character 13","picture 1: full","active","camera 2: position",": started false, orders","camera 2: ToneMapping, settings","screen split","P2 1.25","(order 8)","45 installed (45 through a pointer","RE3 (PPSA03952, version 01.002.003), pid 5","player 2 joins","made for player 2"),F),
+CASES=(("ok",6,("Player 2 has a weapon","fires: weapon 21","asking the weapon"),os.environ["WEAPONS"]),("ok",6,("turning ray tracing off","@Turn ray tracing off"),rays),("ok",6,("Player 2 is Carlos","ray tracing: off","registered as character 13","picture 1: full","active","camera 2: position",": started false, orders","camera 2: ToneMapping, settings","screen split","P2 1.25","(order 8)","46 installed (46 through a pointer","RE3 (PPSA03952, version 01.002.003), pid 5","player 2 joins","made for player 2"),F),
  ("ok",6,("There is no character available","there is no character for player 2 here"),empty),("nomem",3,("no free memory",),F),("lowmem",5,("too little memory for the type database",),F),
  ("other",1,("this version of RE3 is not supported (PPSA03952, version 01.002.003). Nothing was modified","its type database: 87677 types and 592443 methods","0 encrypted, hash 0xec2243f023f1c33b"),F),("dirty",1,("already loaded",),F),("nofunc",1,("missing 'strtod'",),F),("noplayer",6,("no player appeared",),F),
  ("ok",6,(SWITCH,"hooks in place after 30 frames, 0 missing","areas ready: 11","Carlos (playable) is player 2","requests stopped inside: 1","objects 1, ranges 11, inside 0, playable character offline.survivor.player.PlayerCondition",
@@ -90,7 +90,7 @@ def version(name,steps,before={},change=None):
 def signed_again(b): b[0x1C]^=1
 def encrypted(b): b[0x20]|=2
 VERSIONS=(("a new one: it asks first, and goes ahead when it is sent again",[(NEW,"nomem",1,("is new to the mod and nobody has tried it yet. To try it, send this again. Nothing was modified","{.types = 87677, .methods = 592443, .tdb = 0x752d430,")),
-    (NEW,"ok",6,("pid 5","new to the mod","[notice] re3coop: trying a version of RE3 that is new to the mod","45 installed (45 through a pointer","screen split","player 2 joins","camera 2: ToneMapping, settings"))]),
+    (NEW,"ok",6,("pid 5","new to the mod","[notice] re3coop: trying a version of RE3 that is new to the mod","46 installed (46 through a pointer","screen split","player 2 joins","camera 2: ToneMapping, settings"))]),
   ("a new one with the mod already in it",[(NEW,"dirty",1,("nobody has tried it yet",)),(NEW,"dirty",1,("already loaded",))]),
   ("a new one after another new one",[(NEW,"nomem",1,("nobody has tried it yet",))],{"new_build.txt":"the numbers of the other one\n"}),
   ("a known one in another package",[(exe,"nomem",3,("it is the same program as build 1 of the list, in another package","no free memory"))],{},signed_again),

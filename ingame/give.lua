@@ -25,6 +25,42 @@ function __give(C, H)
         return false
     end
 
+    ------------------------------------------------ what player 2 has: also for the item box (box.lua)
+    function G.gets(ty, rounds, parts)              -- a weapon is theirs from now on
+        bag.gone[ty], bag.parts[ty], bag.gifts[ty] = nil, parts ~= 0 and parts or nil, true
+        bag.size[ty], bag.mag[ty] = nil, nil
+        bag.meet(ty)
+        bag.mag[ty] = max(0, min(bag.size[ty], rounds))
+        bag.rearm()
+    end
+    function G.loses(ty)                            -- and no longer; what was player 1's to begin with is simply back
+        bag.gifts[ty] = nil
+        if not C.must(ty) then bag.gone[ty] = C.p1:call("get_SurvivorType") end
+        bag.parts[ty], bag.mag[ty], bag.size[ty] = nil, nil, nil
+        bag.rearm()
+    end
+    function G.spends(q, n)                         -- n of something that is not a weapon
+        if q.heal then for i, h in ipairs(bag.heal) do if h.id == q.id then table.remove(bag.heal, i) break end end
+        else
+            bag.left[q.id] = max(0, (bag.left[q.id] or 0) - n)
+            if bag.saved and bag.saved[q.id] then bag.saved[q.id] = max(0, bag.saved[q.id] - n) end
+        end
+        if q.heal or q.stuff then bag.vacate(q) end
+    end
+    function G.free(q, n, go)                       -- go(q, n), once that weapon is not in their hands; false if it cannot be
+        local gun = H.gun()
+        if G.wait or C.loading then return false end
+        if gun.ty ~= q.ty or C.thrown[q.ty] and n < (bag.mag[q.ty] or 0) then return go(q, n) end
+        for i, a in ipairs(gun.list) do             -- they take another one first
+            if a.w ~= q.ty then
+                G.wait = { q = q, t = C.n, n = n, go = go }
+                C.pick(i)
+                return true
+            end
+        end
+        return false
+    end
+
     ------------------------------------------------ to player 2
     -- What is given with player 1's inventory open shows on the screen of player 2 once it is closed.
     local seen = {}
@@ -68,11 +104,7 @@ function __give(C, H)
                 told(string.format("player 1 gives %d of %d of weapon %d, player 2 has %d now", n, rounds, q.ty, bag.mag[q.ty]))
                 return true
             end
-            bag.gone[q.ty], bag.parts[q.ty], bag.gifts[q.ty] = nil, parts ~= 0 and parts or nil, true
-            bag.size[q.ty], bag.mag[q.ty] = nil, nil
-            bag.meet(q.ty)
-            bag.mag[q.ty] = max(0, min(bag.size[q.ty], rounds))
-            bag.rearm()
+            G.gets(q.ty, rounds, parts)
             show(q, 1)
             told(string.format("player 1 gives weapon %d with %d rounds, parts %d", q.ty, rounds, parts))
             return true
@@ -159,10 +191,7 @@ function __give(C, H)
         local parts, rounds, id = bag.parts[ty] or 0, floor(bag.mag[ty] or 0), bag.kinds_of(ty)[1] or 0
         local i = place(ty, parts)
         if not put(i, ty, parts, rounds, id) then return no(C.T("%s CANNOT TAKE IT NOW", "%s NO LO PUEDE AGARRAR AHORA")) end
-        bag.gifts[ty] = nil
-        if not C.must(ty) then bag.gone[ty] = C.p1:call("get_SurvivorType") end       -- what was player 1's to begin with is simply back
-        bag.parts[ty], bag.mag[ty], bag.size[ty] = nil, nil, nil
-        bag.rearm()
+        G.loses(ty)
         told(string.format("player 2 gives weapon %d with %d rounds, slot %d", ty, rounds, i))
         return given(q, 1, parts)
     end
@@ -190,25 +219,11 @@ function __give(C, H)
         if q.arm then
             if G.wait or C.loading then C.chime(ORDER, "ERROR") return false end
             if refused(q) ~= true then return false end
-            local gun = H.gun()
-            if gun.ty ~= q.ty or C.thrown[q.ty] and n < (bag.mag[q.ty] or 0) then return hand(q, n) end
-            for i, a in ipairs(gun.list) do        -- it is in their hands: they take another one first
-                if a.w ~= q.ty then
-                    G.wait = { q = q, t = C.n, n = n }
-                    C.pick(i)
-                    return true
-                end
-            end
-            return false
+            return G.free(q, n, hand)
         end
         n = pour(q.id, n)
         if n <= 0 then return no(C.T("%s HAS NO ROOM", "%s NO TIENE LUGAR")) end
-        if q.heal then for i, h in ipairs(bag.heal) do if h.id == q.id then table.remove(bag.heal, i) break end end
-        else
-            bag.left[q.id] = max(0, (bag.left[q.id] or 0) - n)
-            if bag.saved and bag.saved[q.id] then bag.saved[q.id] = max(0, bag.saved[q.id] - n) end
-        end
-        if q.heal or q.stuff then bag.vacate(q) end
+        G.spends(q, n)
         C.chime(ORDER, "DECIDE", PUT, q)
         C.note = { s = C.T("GIVEN TO %s", "SE LO DISTE A %s"):format(one():upper()), t = C.n + 90 }
         try("notice for player 1", function() single("gui.GUIMaster"):call("drawGetItemInfo(offline.gamemastering.Item.ID, System.Int32, via.vec3)", q.id, n, chest()) end)
@@ -256,8 +271,9 @@ function __give(C, H)
         w.calm = (w.calm or 0) + 1                  -- the change has an animation, and it needs both weapons
         if w.calm < 20 then return end
         G.wait = nil
-        hand(w.q, w.n)
+        w.go(w.q, w.n)
     end
+    G.one, G.two, G.fits, G.why_not = one, two, fits, why_not
 
     ------------------------------------------------ player 1's inventory
     local T = sdk.find_type_definition(N .. "gui.EsInventorySlotBehavior")

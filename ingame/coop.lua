@@ -2150,10 +2150,11 @@ local hunt = { list = {}, k = 0, logs = 0 }
 -- them (EnemyDefine.ConditionStateBitFlag.SAME_AREA). It always stays set on the ones chasing player 2.
 -- It also forbids them to move depending on player 1's area (EnemyAreaRestriction) and makes them think less the further
 -- away player 1 is (EnemyDefine.LOD). For the ones after player 2, neither depends on where player 1 is.
--- Distance also decides how often an enemy is animated: the ones far from player 1 look choppy. The ones near
--- player 2 (hunt.lod) are always treated as if they were close, no matter who they chase.
-hunt.on2, hunt.zone, hunt.lod, hunt.mind, hunt.roam, hunt.crowd = {}, {}, {}, {}, {}, {}
+-- Distance also decides how often an enemy is animated: the ones far from player 1 look choppy. The ones that either of them can
+-- have in sight (hunt.lod) are always treated as if they were close, no matter who they chase, and also while they die.
+hunt.on2, hunt.zone, hunt.lod, hunt.mind, hunt.roam, hunt.crowd, hunt.bodies = {}, {}, {}, {}, {}, {}, {}
 hunt.FLUID = 62                                 -- metres: a little more than how far player 2 can go (C.stay_setup)
+hunt.FALL = 1200                                -- frames a dead one still counts as close: it has finished falling by then
 hunt.SIGHT, hunt.LEAVE = 24, 34                 -- metres: from how far they notice player 2, and when they give up on them
 sdk.hook(sdk.find_type_definition(N .. "EnemyManager"):get_method("getLOD"), function(args)
     thread.get_hook_storage().e = hunt.lod[sdk.to_int64(args[3])]
@@ -2283,10 +2284,42 @@ do
         if s.near then return sdk.to_ptr(0) end
         return ret
     end)
+    -- The dead are cleared away as soon as player 1's camera has its back to them. Not in front of player 2's.
+    local BODY = 25                                 -- metres
+    sdk.hook(sdk.find_type_definition(N .. "EnemyController"):get_method("CheckOutOfViewForDead"), function(args)
+        thread.get_hook_storage().e = args[2]
+    end, function(ret)
+        local v = C.view2
+        if not v or not hunt.at or sdk.to_int64(ret) & 0xFF == 0 then return ret end
+        local e = thread.get_hook_storage().e
+        local id = sdk.to_int64(e)
+        local s = hunt.bodies[id]
+        if not s or C.n >= s.n then
+            local o = sdk.to_managed_object(e)
+            s = { n = C.n + 10, seen = false }
+            if o:call("get_IsLive") == false then
+                local p = o:call("get_GameObject"):call("get_Transform"):call("get_Position")
+                local x, z = p.x - v.x, p.z - v.z
+                local r = sqrt(x * x + z * z)
+                s.seen = r < BODY and x * v.fx + z * v.fz > 0.4 * r
+            end
+            hunt.bodies[id] = s
+        end
+        if s.seen then hunt.left = (hunt.left or 0) + 1 return sdk.to_ptr(0) end
+        return ret
+    end)
+    function hunt.dying(h, e, a, b)                 -- for the log: whether the game goes on animating it on every frame
+        if h.told_fall or C.n - h.fell < 60 or (hunt.falls or 0) >= 20 then return end
+        hunt.falls, h.told_fall = (hunt.falls or 0) + 1, true
+        local p, t = e:call("get_GameObject"):call("get_Transform"):call("get_Position"), obj(e:call("get_Think"))
+        local m = t and obj(t:call("get_MotionIntervalController"))
+        log.info(string.format("%s died %.1f m from 1 and %.1f m from 2: distance level %s, animated every %s frames", h.kind, sqrt((p.x - a.x) ^ 2 + (p.z - a.z) ^ 2), sqrt((p.x - b.x) ^ 2 + (p.z - b.z) ^ 2),
+            tostring(e:call("get_LOD")), tostring(m and m:call("get_IntervalFrame"))))
+    end
     function hunt.forget()                          -- player 2 is gone: everything goes back to player 1
         for _, h in pairs(hunt.list) do hunt.part(h) end
         hunt.g1, hunt.at, hunt.safe = nil, nil, false
-        hunt.list, hunt.on2, hunt.zone, hunt.lod, hunt.mind, hunt.roam, hunt.crowd = {}, {}, {}, {}, {}, {}, {}
+        hunt.list, hunt.on2, hunt.zone, hunt.lod, hunt.mind, hunt.roam, hunt.crowd, hunt.bodies = {}, {}, {}, {}, {}, {}, {}, {}
     end
 end
 sdk.hook(sdk.find_type_definition(N .. "EnemyHateController"):get_method("find"), function(args)
@@ -2316,11 +2349,24 @@ local function hunting()                        -- every 10 frames, a third of t
     local busy1, busy2 = C.p1:call("get_IsJack") == true, C.p2:call("get_IsJack") == true
     hunt.k, hunt.at = (hunt.k + 1) % 3, b
     try("the safe room", hunt.room)
-    local on2, all, fluid = 0, 0, 0
-    local live = {}
+    local on2, all, fluid, fallen = 0, 0, 0, 0
+    local live, lod = {}, {}
+    local function close(p)
+        return (p.x - b.x) ^ 2 + (p.y - b.y) ^ 2 + (p.z - b.z) ^ 2 < hunt.FLUID ^ 2 or (p.x - a.x) ^ 2 + (p.y - a.y) ^ 2 + (p.z - a.z) ^ 2 < hunt.FLUID ^ 2
+    end
     each(single("EnemyManager"):call("get_ActiveEnemyList"), function(e, i)
+        if e:call("get_IsLive") ~= true then        -- dead: as smooth as it was, until it has finished falling
+            local o = addr(e)
+            local h = hunt.lod[o]
+            if h then h.fell = h.fell or C.n end
+            if h and C.n - h.fell < hunt.FALL then
+                lod[o], fallen = h, fallen + 1
+                try("one that died", hunt.dying, h, e, a, b)
+            end
+            return
+        end
         local hc = obj(e:call("get_HateController"))
-        if not hc or e:call("get_IsLive") ~= true then return end
+        if not hc then return end
         local id = addr(hc)
         local h = hunt.list[id]
         if not h then
@@ -2341,8 +2387,7 @@ local function hunting()                        -- every 10 frames, a third of t
         if h.who == 2 then on2 = on2 + 1 end
         local tr = e:call("get_GameObject"):call("get_Transform")
         local p = tr:call("get_Position")
-        hunt.lod[h.e] = (p.x - b.x) ^ 2 + (p.y - b.y) ^ 2 + (p.z - b.z) ^ 2 < hunt.FLUID ^ 2 and h or nil
-        if hunt.lod[h.e] then fluid = fluid + 1 end
+        if close(p) then lod[h.e], fluid = h, fluid + 1 end
         if h.boss or i % 3 ~= hunt.k then return end
         local d1, d2 = sqrt((p.x - a.x) ^ 2 + (p.z - a.z) ^ 2), sqrt((p.x - b.x) ^ 2 + (p.z - b.z) ^ 2)
         local marks = h.flags and h.flags:read_dword(0x10) or 0
@@ -2390,17 +2435,18 @@ local function hunting()                        -- every 10 frames, a third of t
         if not live[id] then
             hunt.list[id] = nil
             try("an enemy that is gone", hunt.part, h)
-            if hunt.lod[h.e] == h then hunt.lod[h.e] = nil end
             if hunt.on2[h.e] == h then hunt.on2[h.e] = nil end
             if h.z and hunt.zone[h.z] == h then hunt.zone[h.z] = nil end
         end
     end
+    hunt.lod = lod
     if C.n % 600 < 10 and all > 0 and (hunt.sums or 0) < 60 then
         hunt.sums = (hunt.sums or 0) + 1
         local near, total = 0, 0
         for id, s in pairs(hunt.crowd) do if C.n > s.n + 300 then hunt.crowd[id] = nil else total = total + 1 if s.near then near = near + 1 end end end
-        log.info(string.format("enemies: %d, after player 2 %d, requests redirected %d, area marks set %d, areas freed %d, smooth %d, got up %d, kept awake %d, scenery %d of %d%s",
-            all, on2, hunt.turned or 0, hunt.marked or 0, hunt.freed or 0, fluid, hunt.woken or 0, hunt.kept or 0, near, total, hunt.safe and ", player 1 in a safe room" or ""))
+        for id, s in pairs(hunt.bodies) do if C.n > s.n + 300 then hunt.bodies[id] = nil end end
+        log.info(string.format("enemies: %d, after player 2 %d, requests redirected %d, area marks set %d, areas freed %d, smooth %d and %d dying, bodies left in sight %d, got up %d, kept awake %d, scenery %d of %d%s",
+            all, on2, hunt.turned or 0, hunt.marked or 0, hunt.freed or 0, fluid, fallen, hunt.left or 0, hunt.woken or 0, hunt.kept or 0, near, total, hunt.safe and ", player 1 in a safe room" or ""))
     end
 end
 local function free_grab()                      -- if a grab on player 2 does not end by itself, they are let go
@@ -3946,6 +3992,7 @@ C.carlos_setup = function()
         m.real = m.on and (i == 1 or C.real == true)                -- a companion fires and reloads in its own way
         local eq, ty, hold = obj(c:call("get_Equipment")), c:call("get_EquipWeaponType") or 0, c:call("get_IsHold") == true
         local a = eq and ty > 0 and obj(eq:call("get_EquipWeapon")) or nil
+        if a and a:call("get_Valid") == false then a = nil end      -- it has not arrived yet, or it is on its way out
         if ty ~= m.ty or m.arm ~= (a and addr(a)) or a and not m.root then
             local g = m.gaps and m.gaps[m.ty]
             if g and g.new then g.new = nil told(string.format("player %d fires weapon %s every %d frames at the fastest, %d shots", m.i, named(m), g.d, g.n)) end
@@ -4525,6 +4572,8 @@ C.bag_setup = function()
         move = "6b5f4bcfa921b4438411c4f0d06725a1", moving = "caa5b4b502e7fd48b144d97bd0349d6e",
         pad_new = "373eaa4d0dc36d4698660e361901e2ad", pad_swap = "52067166c62f414f8a0aa49c98840722", pad_move = "4c09e0647328684294e61981ed6ea2c0", pad_erase = "74cc595fff502a468ed0ee214c43bf7c",
         endless = "7340e5c75141dc4db74727e5c3f52855",
+        store = "f201050148aaf7458f68c41309523c00", store_help = "777324027c085d4aa5a52679c96286e1", store_menu = "edeb48f57e5de9419a71534580ee7957",
+        take = "8975532313697b49b049b39060d4a182", take_help = "49d6dba3721ffe40a8dfbb89e6db7013", take_menu = "0dfe64a77c9f054ebcfd9d62f1057be4",
     }
     local function say(k, own)                      -- own: what is shown if the game does not have it
         bag.say = bag.say or {}
@@ -4582,6 +4631,7 @@ C.bag_setup = function()
         bag.names[id] = bag.names[id] or name(id)
         return bag.names[id]
     end
+    function bag.endless_sign() return say("endless", "∞") end
     local function weapon_row(i)
         local a = gun.list[i]
         local ty = a.w
@@ -4589,7 +4639,7 @@ C.bag_setup = function()
         bag.names = bag.names or {}
         bag.names["a" .. ty] = bag.names["a" .. ty] or arm_name(ty)
         local n = floor(bag.mag[ty])                -- like the game's: no number on a knife, and the sign of infinity on what never runs out
-        if bag.endless[ty] then n = say("endless", "∞") end
+        if bag.endless[ty] then n = bag.endless_sign() end
         return { arm = i, ty = ty, id = ty, parts = bag.parts[ty], key = "a" .. ty, s = bag.names["a" .. ty], n = n, hide = blade(ty) or nil, full = not bag.endless[ty] and n >= bag.size[ty],
             wide = big("a" .. ty, true, ty) }
     end
@@ -4704,7 +4754,11 @@ C.bag_setup = function()
         layout()
         return true
     end
-    local function on() local q = bag.grid[bag.cur] return type(q) == "table" and q or nil end
+    local function on()                             -- what is selected: a slot, or a row of the item box
+        if bag.box and bag.box.at then return bag.box.list[bag.box.at] end
+        local q = bag.grid[bag.cur]
+        return type(q) == "table" and q or nil
+    end
     local function seek(key) for i = 0, bag.total - 1 do if type(bag.grid[i]) == "table" and bag.grid[i].key == key then return i end end end
     local function move(down)                       -- D-pad around the grid, wrapping at the edges
         local i, n = bag.cur, bag.total
@@ -4770,6 +4824,12 @@ C.bag_setup = function()
     local function commands(q)
         local o = {}
         local function put(s, what, help, pic) o[#o + 1] = { s, what, help, pic = pic } end     -- pic: the game's picture of that order
+        if bag.box then                             -- with the item box open the game has a single order, and so does this
+            if bag.box.at then put(say("take", C.T("Take out", "Sacar")), "box", say("take_menu", C.T("Take it out of the item box.", "Sacarlo del baúl.")), 9)
+            else put(say("store", C.T("Store", "Guardar")), "box", say("store_menu", C.T("Put it in the item box.", "Guardarlo en el baúl.")), 9) end
+            o[1].most, o[1].num = C.box.many(q)
+            return o
+        end
         if q.arm and q.ty ~= gun.ty then put(say("equip", C.T("Equip", "Equipar")), "equip", say("equip_help", C.T("Take it in hand.", "La toma en la mano.")), 3) end
         if q.heal then
             local use, one = say("use", C.T("Use", "Usar")), C.name1 or C.T("PLAYER 1", "JUGADOR 1")
@@ -4809,7 +4869,8 @@ C.bag_setup = function()
                 if #bag.heal < n then vacate(q) end
             elseif what == "mix" then bag.mode, bag.from = "mix", bag.cur
             elseif what == "pad" then bag.mode, bag.to = "pad", q.pad or 1
-            elseif what == "share" then C.share.over(q, o.num or 1) end
+            elseif what == "share" then C.share.over(q, o.num or 1)
+            elseif what == "box" then C.box.over(q, o.num or 1) end
         elseif bag.mode == "mix" then
             local a = bag.grid[bag.from]
             if no or yes and bag.cur == bag.from then bag.mode, bag.cur = nil, bag.from C.chime(GRID, "CANCEL")
@@ -4839,12 +4900,23 @@ C.bag_setup = function()
             elseif yes or down & B.SQUARE ~= 0 then
                 if relocate(bag.from, bag.cur) then bag.mode = nil C.chime(GRID, "DECIDE", PLAIN, a, q) else C.chime(GRID, "ERROR") end
             elseif down & PADS ~= 0 then move(down) end
+        elseif bag.box and down & PADS ~= 0 then C.box.move(down, move)
+        elseif bag.box and yes and q and C.box.why(q) then C.chime(GRID, "ERROR")
         elseif down & PADS ~= 0 then move(down)
         elseif yes and q then bag.mode, bag.menu = "menu", { list = commands(q), at = 1 } C.chime(GRID, "DECIDE", PLAIN, q)
         elseif no or down & B.TRIANGLE ~= 0 then C.bag_close()
-        elseif down & B.SQUARE ~= 0 and q then bag.mode, bag.from = "move", bag.cur C.chime(GRID, "DECIDE", CHOOSE, q) end
+        elseif down & B.SQUARE ~= 0 and q and not bag.box then bag.mode, bag.from = "move", bag.cur C.chime(GRID, "DECIDE", CHOOSE, q) end
     end
-    function C.bag_close() if bag.open then bag.open = nil C.chime(ALL, "CLOSE") end end
+    function C.bag_open()                           -- with Triangle, or next to the item box (box.lua)
+        bag.open, bag.fade, bag.mode, bag.flash = true, 0, nil, nil
+        C.chime(ALL, "OPEN")
+        layout()
+        bag.cur = gun.ty and seek("a" .. gun.ty) or bag.cur
+    end
+    function C.bag_close()
+        if bag.open then bag.open = nil C.chime(ALL, "CLOSE") end
+        if bag.box then C.box.shut() end
+    end
     local function quick(down)                      -- outside the inventory, the D-pad brings out what is assigned
         for i = 1, 4 do
             if down & DIR[i] ~= 0 then
@@ -4861,21 +4933,18 @@ C.bag_setup = function()
         local jack = C.p2:call("get_IsJack") == true
         if C.menu or C.down or b & B.L2 ~= 0 or jack then C.bag_close() end
         if not bag.open then
-            if down & B.TRIANGLE ~= 0 and b & B.L2 == 0 and not C.menu and not C.down and gun.list and not jack then
-                bag.open, bag.fade, bag.mode, bag.flash = true, 0, nil, nil
-                C.chime(ALL, "OPEN")
-                layout()
-                bag.cur = gun.ty and seek("a" .. gun.ty) or bag.cur
+            if down & B.TRIANGLE ~= 0 and b & B.L2 == 0 and not C.menu and not C.down and gun.list and not jack then C.bag_open()
             elseif b & L1 == 0 and down & PADS ~= 0 and not C.menu and not C.down and gun.list and not jack then quick(down) end
             local mask = ~(B.TRIANGLE | (b & L1 == 0 and PADS or 0))    -- with L1 held the D-pad does what it did before
             C.keys_down = down & mask
             return b & mask
         end
         layout()
-        local side = b & (B.LEFT | B.RIGHT)             -- held while choosing how many: it goes on by itself
-        bag.held = bag.mode == "menu" and side ~= 0 and side == bag.side and (bag.held or 0) + 1 or 0
+        -- held while choosing how many, or going along the list of the item box: it goes on by itself
+        local side = b & (bag.mode == "menu" and B.LEFT | B.RIGHT or bag.box and bag.box.at and B.UP | B.DOWN or 0)
+        bag.held = side ~= 0 and side == bag.side and (bag.held or 0) + 1 or 0
         bag.side = side
-        press(bag.held > 20 and bag.held % 3 == 0 and down | side or down)
+        press(bag.held > 20 and bag.held % (bag.mode == "menu" and 3 or 5) == 0 and down | side or down)
         C.keys_down = down & ~KEYS
         return b & ~KEYS
     end
@@ -4972,8 +5041,9 @@ C.bag_setup = function()
         end
         pad_icon(x, y, 2, set and here, a)
     end
-    local function menu(a)                          -- what can be done with what is selected
+    local function menu(a, at)                      -- what can be done with what is selected; at: where, if it is not in its usual place
         local x, y, w = 1500, 506, 360
+        if at then x, y, w = 936 + at[1], at[2] - 21, 220 end
         for i, m in ipairs(bag.menu.list) do
             local here = i == bag.menu.at
             for k = 0, 5 do draw.filled_rect(x + k * w / 6, y + (i - 1) * 46, w / 6, 42, hud.tone(here and 0xC8D0D0 or 0x181818, a * (here and 0.7 or 0.8) * (1 - k / 7))) end
@@ -4981,6 +5051,44 @@ C.bag_setup = function()
             hud.words(m[1], x + 24, y + 5 + (i - 1) * 46, hud.WHITE, a, 26)
             if m.most then hud.words((m.num > 1 and "< " or "  ") .. m.num .. (m.num < m.most and " >" or "  "), x + w - 20, y + 5 + (i - 1) * 46, hud.WHITE, a, 26, "right") end
         end
+    end
+    -- The list of the item box, to the right of the slots, where the D-pad is the rest of the time.
+    local DRAWN = { n = 9, x = 486, y = Y0, w = 446, h = 62 }       -- the rows in sight and where the first one is on their half, when it is drawn here
+    local function chest(a, p)
+        local b, shape = bag.box, p and p.box_rows() or DRAWN
+        local n, x, w, h = #b.list, 960 + shape.x, shape.w, shape.h
+        b.shape = shape
+        if b.at then b.top = max(min(b.top, b.at - 1), b.at - shape.n) end
+        b.top = max(0, min(b.top, n - shape.n))
+        hud.words(C.T("ITEM BOX", "BAÚL"), x + w / 2, 84, hud.WHITE, a, 32, true)
+        rule(x, 134, w, a * 0.7)
+        local view, here = {}, b.at and b.at - b.top or nil
+        for i = 1, shape.n do view[i] = b.list[b.top + i] end
+        if not (p and p.box({ list = view, at = here, lock = bag.mode == "menu" })) then
+            for i, q in pairs(view) do
+                local y, dim = shape.y + (i - 1) * h, q.why and 0.45 or 1
+                if i == here then for k = 0, 7 do draw.filled_rect(x + k * w / 8, y, w / 8, h - 3, hud.tone(0xD4DCDC, a * 0.5 * (1 - k / 9))) end end
+                draw.filled_rect(x, y + h - 2, w, 1, hud.tone(GRAY, a * 0.35))
+                if not __draw or __draw.icons ~= false then draw.icon(q.arm and 2 or 1, q.id, x + 4, y + 3, (q.wide and 2 or 1) * (h - 8), h - 8, hud.tone(0xFFFFFF, a * dim)) end
+                hud.words(q.s, x + 122, y + h / 2 - 15, hud.WHITE, a * dim, 24)
+                if not q.hide then number(q, x + w - 4, y + h / 2 + 13, a * dim) end
+            end
+        end
+        if n > shape.n then
+            local tall = shape.n * h
+            draw.filled_rect(x + w + 6, shape.y, 3, tall, hud.tone(GRAY, a * 0.25))
+            draw.filled_rect(x + w + 6, shape.y + tall * b.top / n, 3, tall * shape.n / n, hud.tone(0xE0E0E0, a * 0.8))
+        elseif n == 0 then hud.words(C.T("Empty", "Vacío"), x + w / 2, shape.y + 24, 0xB0B0B0, a, 24, true) end
+    end
+    local function berth()                          -- where the menu goes on their half with the item box open: over the slots, so that the list stays in sight
+        local b = bag.box
+        if b.at then return { 282, b.shape.y + (b.at - b.top - 0.5) * b.shape.h } end
+        local q, c = bag.grid[bag.cur], bag.cur % COLS
+        local wide = type(q) == "table" and q.wide
+        local x, y = X0 - 960 + c * STEP + S / 2, Y0 + (bag.cur // COLS - bag.top) * STEP + S / 2
+        if c + (wide and 1 or 0) < 2 then return { x + 71 + (wide and STEP or 0), y + 19 } end      -- to its right, as usual
+        if c >= 2 then return { x - 244, y + 19 } end           -- or to its left
+        return { x - 19, y + 68 }                   -- or below, for the one in the middle that takes two
     end
     local function panel()
         bag.fade = min(1, (bag.fade or 1) + 0.125)
@@ -4996,13 +5104,14 @@ C.bag_setup = function()
         draw.filled_rect(960, 0, 960, 1080, hud.tone(0x080808, a * 0.62))
         hud.words(say("title", C.T("INVENTORY", "INVENTARIO")), X0 + 187, 84, hud.WHITE, a, 32, true)
         rule(X0 - 12, 134, 400, a * 0.7)
-        local moving = bag.mode == "move"
-        local view = {}
+        local moving, b = bag.mode == "move", bag.box
+        if b then chest(a, p) end
+        local view, cur, spot = {}, not (b and b.at) and bag.cur - from or nil, b and bag.mode == "menu" and berth() or nil
         for i = 0, n - 1 do view[i] = bag.grid[i + from] end
-        if not (p and p.slots({ list = view, total = n, cursor = bag.cur - from, gun = gun.ty, mix = mixing and bag.from - from or nil, fits = fits, carry = moving and bag.from - from or nil, carried = moving and bag.grid[bag.from] or nil, menu = bag.mode == "menu" and bag.menu or nil, flash = flash, flash_new = flash ~= nil and C.n - bag.flash_t <= 1 })) then
+        if not (p and p.slots({ list = view, total = n, cursor = cur, spot = spot, gun = gun.ty, mix = mixing and bag.from - from or nil, fits = fits, carry = moving and bag.from - from or nil, carried = moving and bag.grid[bag.from] or nil, menu = bag.mode == "menu" and bag.menu or nil, flash = flash, flash_new = flash ~= nil and C.n - bag.flash_t <= 1 })) then
             for pass = 1, 2 do                      -- the selected one last, so its border is on top
                 for i = 0, n - 1 do
-                    local q, here = view[i], i == bag.cur - from
+                    local q, here = view[i], i == cur
                     if q ~= "covered" and here == (pass == 2) then
                         cell(X0 + i % COLS * STEP, Y0 + i // COLS * STEP, q, here or (mixing or moving) and i == bag.from - from or i == flash, a, mixing and q and not fits[i] and i ~= bag.from - from)
                     end
@@ -5023,8 +5132,8 @@ C.bag_setup = function()
             elseif list[bag.to] then label = say("pad_swap", C.T("Replace", "Reemplazar")) else label = say("pad_new", C.T("Assign", "Asignar")) end
         end
         local done = not set and bag.done and C.n - bag.done_t < 20 and bag.done or nil
-        if not (p and p.quick({ list = list, here = set and bag.to or nil, set = set, done = done, label = label })) then cross(list, set and bag.to, set, a, 1700, 330) end
-        if bag.mode == "menu" and not (p and p.commands()) then menu(a) end
+        if not b and not (p and p.quick({ list = list, here = set and bag.to or nil, set = set, done = done, label = label })) then cross(list, set and bag.to, set, a, 1700, 330) end
+        if bag.mode == "menu" and not (p and p.commands()) then menu(a, spot) end
         pulse(a)
         local q = on()
         local short, long = "", ""
@@ -5034,17 +5143,18 @@ C.bag_setup = function()
             rule(1448, 800, 440, a * 0.7)
             for i, s in ipairs(wrap(short, 21, 420)) do if i <= 5 then hud.words(s, 1460, 784 + i * 27, 0xD0D0D0, a, 21) end end
         end
-        local help = C.note and C.note.s or bag.mode == "menu" and bag.menu.list[bag.menu.at][3] or mixing and say("mixing", C.T("Choose what to combine it with.", "Elegí con qué combinarlo."))
+        local help = C.note and C.note.s or bag.mode == "menu" and bag.menu.list[bag.menu.at][3]
+            or b and q and (C.box.why(q) or b.at and say("take_help", C.T("Choose what to take out.", "Elegí qué sacar.")) or say("store_help", C.T("Choose what to store.", "Elegí qué guardar."))) or mixing and say("mixing", C.T("Choose what to combine it with.", "Elegí con qué combinarlo."))
             or moving and say("moving", C.T("Choose where to move it.", "Elegí a dónde moverlo.")) or set and say("padding", C.T("Choose an arrow and confirm.", "Elegí una flecha y confirmá.")) or nil
         local keys
-        if bag.mode then keys = buttons("ok", "back") elseif q then keys = buttons("move", "ok", "close") else keys = buttons("close") end
+        if bag.mode then keys = buttons("ok", "back") elseif q and b then keys = buttons("ok", "close") elseif q then keys = buttons("move", "ok", "close") else keys = buttons("close") end
         if keys and p and p.guide(help, keys) then return end
         if help then hud.words(help, 1440, 944, 0xD8D8D8, a, 23, true) end
         local x = 1880                              -- the buttons, from right to left
         local function key(s, f) x = x - hud.wide(s, 24) hud.words(s, x, 1000, hud.WHITE, a, 24) x = x - 26 f(x, 1016, 0.62, a) x = x - 40 end
         key(bag.mode and say("back", C.T("Cancel", "Cancelar")) or say("close", C.T("Close", "Cerrar")), hud.ring)
         if q or bag.mode then key(say("ok", C.T("Confirm", "Confirmar")), hud.button) end
-        if q and not bag.mode then key(say("move", C.T("Move", "Mover")), hud.square) end
+        if q and not bag.mode and not b then key(say("move", C.T("Move", "Mover")), hud.square) end
     end
     function C.items(down)                          -- every frame
         C.near, C.seen = nil, nil
@@ -5129,6 +5239,7 @@ C.bag_setup = function()
             for _, s in ipairs({ -1, 1 }) do draw.filled_rect(x + s * (6 - i) - 1.2, y + i, 2.4, 2, hud.tone(0xE0E0E0, a)) end
         end
     end
+    local function dot(x, y) draw.ellipse(x, y, 7, 7, 0x60000000) draw.ellipse(x, y, 4.5, 4.5, 0xE0E0E0E4) chevron(x, y + 11, 0.6) end      -- something of theirs, still a few steps away
     local function label(e, x, y, got, bye)         -- the label of the item, next to the X
         local v = { key = e, kind = e.arm and 2 or 1, id = e.id, name = e.arm and arm_name(e.id) or named(e.id), n = e.n, wide = big((e.arm and "a" or "o") .. e.id, e.arm, e.id), got = got ~= nil, bye = bye }
         if pieces() and pieces().card(v, x - 960, y) then return end
@@ -5168,13 +5279,17 @@ C.bag_setup = function()
             local x, y = spot(C.gate)
             if x then hud.button(x, y, 0.6, 1) chevron(x, y + 24, 0.9) end
         end
+        if C.chest then                             -- the item box
+            local x, y = spot(C.chest)
+            if x and C.chest.near then hud.button(x, y, 0.6, 1) chevron(x, y + 24, 0.9) elseif x then dot(x, y) end
+        end
         for _, e in ipairs(C.seen or {}) do
             local x, y = spot(e)
             if x and e == C.near then
                 hud.button(x, y, 0.6, 1)
                 chevron(x, y + 24, 0.9)
                 if not bag.got then label(e, x, y) end
-            elseif x then draw.ellipse(x, y, 7, 7, 0x60000000) draw.ellipse(x, y, 4.5, 4.5, 0xE0E0E0E4) chevron(x, y + 11, 0.6) end
+            elseif x then dot(x, y) end
         end
     end
 end
@@ -5211,14 +5326,16 @@ if __session then
 end
 -- The playable character (playable.lua): what it needs from here.
 if __playable then
-    try("playable", __playable, C, { try = try, comp = comp, addr = addr, single = single, each = each, alive = alive, obj = obj, B = B, WT = WT, codes = PLAYER, names = NAMES, arsenal = arsenal, moves = moves,
+    try("playable", __playable, C, { try = try, comp = comp, addr = addr, single = single, each = each, obj = obj, B = B, WT = WT, codes = PLAYER, names = NAMES, arsenal = arsenal, moves = moves,
         wounds = wounds, grabbed = grabbed, hit = life.on_hit, busy = busy, side = C.beside, gun = function() return gun end,
         settle = function() spawn.stage, C.armed = "ready", true end, let_go = let_go })
 end
 -- Player 2's camera and reticle, with the numbers of the game (camera.lua).
-if __camera then try("the camera of player 2", __camera, C, { try = try, comp = comp, addr = addr, single = single, obj = obj, main = main_camera }) end
+if __camera then try("the camera of player 2", __camera, C, { try = try, comp = comp, addr = addr, single = single, obj = obj, each = each, main = main_camera }) end
 -- Handing things over between both players (give.lua).
 if __give then try("give", __give, C, { try = try, single = single, addr = addr, obj = obj, names = NAMES, arsenal = arsenal, gun = function() return gun end }) end
+-- The item box, which is the same one for both (box.lua).
+if __box and C.share then try("item box", __box, C, { try = try, native = native, comp = comp, addr = addr, single = single, obj = obj, free = free_part, gun = function() return gun end }) end
 if not C.R then C.who = "companion" end
 -- What goes into the report when a player marks a moment (report.lua).
 if __report then
@@ -5254,6 +5371,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
         try("posture", C.posture)
         C.carlos()
         if C.share then try("give", C.share.step) end
+        if C.box then try("item box", C.box.step) end
         try("pace", C.gait)
         if C.n % 5 == 1 then try("area", C.stay) end
         if C.p2 and gun.list and C.n % 60 == 3 then try("endless ammunition", C.plenty, C.set.endless) end

@@ -320,7 +320,8 @@ local function street(foes)
         list[i] = keep({ id = f.e, home = true })
         list[i].call = function(_, m)
             if m == "get_ConditionFlagsField" then return flags elseif m == "get_HateController" then return hc elseif m == "get_GameObject" then return g
-            elseif m == "get_Think" then return think elseif m == "get_CommonParam" then return param elseif m == "get_LoiteringController" then return roam end
+            elseif m == "get_Think" then return think elseif m == "get_CommonParam" then return param elseif m == "get_LoiteringController" then return roam elseif m == "get_IsLive" then return not f.dead
+            elseif m == "get_LOD" then return 0 end
             return true
         end
         list[i].get_field = function(o) return o.home end
@@ -330,6 +331,9 @@ local function street(foes)
     local up, down, kept
     thread = { get_hook_storage = function() return kept end }
     local hooks, scenery = {}, {}
+    for i, f in ipairs(foes) do scenery[f.e] = list[i] end
+    function C.level(f, own) kept = {} C.lod[1]({ 0, 1, f.e }) return C.lod[2](own) end       -- the distance level it ends up with; own: the game's
+    function C.leave(i) table.remove(list, i) end
     C.hooks, C.scenery, C.rooms = hooks, scenery, {}      -- C.rooms: who is in a safe room
     local sdk = { hook = function(m, f, g) if m == "update" then up, down = f, g elseif m == "getLOD" then C.lod = { f, g } elseif m == "updateRestrictArea()" then C.zone = { f, g } elseif m == "find" then pre = f else hooks[m] = { f, g } end end, to_int64 = function(v) return v end, to_ptr = function(v) return v end,
         PreHookResult = { SKIP_ORIGINAL = "skipped" }, to_managed_object = function(v) return scenery[v] end,
@@ -364,19 +368,36 @@ do
     check(f[1].target == 1 and f[2].target == 2 and f[3].target == 1, "each enemy chases the closest one, and the bosses player 1")
     check(f[1].flag == 4 and f[2].flag == 6 and f[3].flag == 4, "the ones after player 2 keep the flag of their area, and the others do not")
     check(f[4].target == nil and f[5].target == 2, "one that is not after them only reacts when they are in front")
-    local lod = {}
-    for i = 1, 3 do
-        C.lod[1]({ 0, 1, f[i].e }) lod[i] = C.lod[2](2)
-        C.zone[1]({ 0, f[i].area.id }) C.zone[2]()
-    end
-    check(lod[1] == 0 and lod[2] == 0 and lod[3] == 0, "enemies less than 60 metres from player 2 move smoothly, bosses too")
-    g2.tr.x = 90 run(20, false) C.lod[1]({ 0, 1, f[1].e }) check(C.lod[2](2) == 2, "and the ones further away, as the game likes") g2.tr.x = 10 run(10, false)
+    for i = 1, 3 do C.zone[1]({ 0, f[i].area.id }) C.zone[2]() end
+    check(C.level(f[1], 2) == 0 and C.level(f[2], 2) == 0 and C.level(f[3], 2) == 0, "enemies less than 60 metres from player 2 move smoothly, bosses too")
+    g2.tr.x = 90 run(20, false) check(C.level(f[1], 2) == 0, "and the ones that player 1 can have in sight")
+    f[1].go.tr.x = -70 run(20, false) check(C.level(f[1], 2) == 2, "the ones far from both, as the game likes") f[1].go.tr.x = 2 g2.tr.x = 10 run(10, false)
     check(f[1].area.ban and not f[2].area.ban and f[2].area.let and f[3].area.ban, "and they can move even if player 1 is in another area")
     run(120, true)
     check(f[1].target == 1 and f[2].target == 2 and f[3].target == 1, "even if the game makes them look for player 1")
     g2.tr.x = -30
     run(60, true)
     check(f[2].target == 1 and f[5].target == 1, "if player 2 walks away they go back to player 1")
+end
+do                                              -- dying
+    local f = { { x = 40 }, { x = 45 }, { x = 41, dead = true }, { x = 50 } }
+    local run, _, g2, _, C, lines, hunt = street(f)
+    run(30) check(C.level(f[1], 3) == 0 and C.level(f[3], 3) == 3, "one that was dead already is left to the game")
+    f[1].dead = true check(C.level(f[1], 3) == 0, "one that dies far from player 1 is still animated on every frame")
+    run(20) check(C.level(f[1], 3) == 0 and hunt.list[f[1].hc.id] == nil and not hunt.on2[f[1].e], "also once it is no longer followed")
+    run(60) check(table.concat(lines, "\n"):find("Em0000Think died 40.0 m from 1 and 30.0 m from 2: distance level 0", 1, true), "it is written down once")
+    local n = #lines run(200) check(#lines == n or not table.concat(lines, "\n", n + 1):find("died"), "and only once")
+    run(800) check(C.level(f[1], 3) == 0, "until it has finished falling") run(200) check(C.level(f[1], 3) == 3, "and then it is up to the game again")
+    f[2].dead = true run(20) check(C.level(f[2], 3) == 0, "each one has its own time") f[2].dead = nil run(20) f[2].dead = true run(1100) check(C.level(f[2], 3) == 0, "and if it got up again, it starts over")
+    f[4].dead = true run(20) C.leave(4) run(20) check(C.level(f[4], 3) == 3 and next(hunt.lod) ~= nil, "one that is no longer there is forgotten")
+    -- the game clears them away behind player 1's camera
+    local o = f[1].e
+    f[1].go.tr.x = 14 C.view2 = { x = 8, y = 1.6, z = 0, fx = 1, fy = 0, fz = 0 } C.n = C.n + 10
+    check(C.ask("CheckOutOfViewForDead", 1, o) == 0, "a body that player 2 is looking at is not cleared away") C.view2.fx = -1 check(C.ask("CheckOutOfViewForDead", 1, o) == 0, "looked at again a moment later") C.n = C.n + 10
+    check(C.ask("CheckOutOfViewForDead", 1, o) == 1, "with their back to it, it is") check(C.ask("CheckOutOfViewForDead", 0, o) == 0, "and the ones in front of player 1 never are")
+    C.view2.fx = 1 f[1].go.tr.x = 60 C.n = C.n + 10 check(C.ask("CheckOutOfViewForDead", 1, o) == 1, "nor does it count from far away") f[1].go.tr.x = 14 f[1].dead = nil C.n = C.n + 10 check(C.ask("CheckOutOfViewForDead", 1, o) == 1, "with the living the game does as it likes")
+    f[1].dead = true C.n = C.n + 10 hunt.forget() check(C.ask("CheckOutOfViewForDead", 1, o) == 1 and next(hunt.lod) == nil, "and once player 2 is gone")
+    check(not table.concat(lines):find("ERROR"), "without errors")
 end
 do                                              -- the ones in a role: leaning on a car, eating, sitting
     local f = { { x = 30, role = 0x200, ends = { 12, 5 } }, { x = 30, role = 0x200, ends = { 40, 5 } }, { x = 17, zx = -1, zz = 0, role = 0x200, finded = true },
@@ -1033,7 +1054,7 @@ do  -- Carlos with Jill's weapons
                 if m == "get_LocalPosition" then return at.p elseif m == "get_LocalRotation" then return at.q elseif m == "get_ParentJoint" then return w.from or "r_weapon"
                 elseif m == "getJointByName" and joints[v] then return thing(function() return on(on(w.hand, at), joints[v]) end) end
             end)
-            g.call = function(_, m, n) if m == "get_GameObject" then return { call = function() return t end } elseif m:find("executeReload") then w.feeds[#w.feeds + 1] = { ty, n, w.as, w.C.n } elseif m == "executeEndReload" then w.ends[#w.ends + 1] = { ty, w.as } if w.obeys then w.over = true end elseif m == "getReloadableBulletNumber" then return w.room or 4 elseif m == "get_Motion" then return ty == 11 and w.pump and { call = function(_, k) return k == "getLayerCount" and 1 or w.pump end } or nil
+            g.call = function(_, m, n) if m == "get_Valid" then return not g.absent elseif m == "get_GameObject" then if g.absent then error("the game raised an exception (System.InvalidOperationException)") end return { call = function() return t end } elseif m:find("executeReload") then w.feeds[#w.feeds + 1] = { ty, n, w.as, w.C.n } elseif m == "executeEndReload" then w.ends[#w.ends + 1] = { ty, w.as } if w.obeys then w.over = true end elseif m == "getReloadableBulletNumber" then return w.room or 4 elseif m == "get_Motion" then return ty == 11 and w.pump and { call = function(_, k) return k == "getLayerCount" and 1 or w.pump end } or nil
                 elseif m == "get_WeaponParts" then return w.parts and w.parts[g.ty] elseif m == "get_MuzzleJoint" then return w.muzzle and thing(function() return w.muzzle end) end end
             g.at, g.hundred, g.one = at, hundred, one
             w.weapons[ty] = g
@@ -1132,6 +1153,9 @@ do  -- Carlos with Jill's weapons
     local n = carlos.picks w.run(300) check(carlos.picks == n, "and nothing is asked again on every frame")
     w.loaded[7] = nil w.run(6) check(carlos.group == 0x1000004, "if he gives that pistol away another one is used") w.loaded[4], w.loaded[3] = nil, nil w.run(6)
     check(carlos.group == 0x100011F and w.asks[1] == 7, "without any, the magnum's own motions while a pistol's are asked for") w.arrives = true w.run(70) check(carlos.group == 0x1000004, "and they are used when they arrive")
+    -- a weapon that is in his hands before it is in the scene, as when he comes back
+    w = world() w.setup() carlos = w.person(2, 0) w.weapons[7].absent = true w.equip(carlos, 7) local calm, why = pcall(w.run, 5) w.weapons[7].absent = nil carlos.hold = true w.run(40)
+    check(calm and w.said("left hand from r_weapon"), "a weapon that has not arrived yet is waited for: " .. tostring(why))
     -- a magnum before any pistol
     w = world() w.setup() C, p7, p31 = w.C, w.weapons[7], w.weapons[31] carlos = w.person(1, 0) carlos.hold = true w.equip(carlos, 31) w.run(1)
     local G18 = { 0.0637, -0.0468, -0.0178, -0.9625, 0.2373, -0.1313, -0.1620, -0.8914, -0.4234, -0.2175, -0.3862, 0.8964 }      -- measured on the console
@@ -1583,5 +1607,24 @@ do                                                  -- which controller belongs 
     for _, k in ipairs({ "pad", "pad1", "pad_id", "pad1_id", "no_pad" }) do C[k] = nil end
     list = { both, other, a, b } find() check(C.pad == b, "one of player 1's own user is not player 2's either")
     list = { both, other, a } for _ = 1, 9 do find() end check(C.pad == other, "unless theirs is gone and it is the only one left") list = { both, other, a, b } find() check(C.pad == b, "until it comes back")
+end
+do                                              -- what coop.lua hands over to each of the other scripts is what they use
+    for _, name in ipairs({ "camera", "give", "box", "playable", "report" }) do
+        local given, used, short, spare = {}, {}, {}, {}
+        local call = assert(src:match("__" .. name .. ", C, (%b{})"), name):gsub("function%b().- end%f[%W]", "0")
+        local depth, k = 0, 1
+        while k <= #call do                     -- the keys of the table itself, not those of what is inside
+            local c = call:sub(k, k)
+            local key = depth == 1 and call:match("^[{,]%s*([%w_]+)%s*=[^=]", k)
+            if key then given[key] = true end
+            if c:find("[%({]") then depth = depth + 1 if k == 1 then key = call:match("^{%s*([%w_]+)%s*=[^=]", k) if key then given[key] = true end end elseif c:find("[%)}]") then depth = depth - 1 end
+            k = k + 1
+        end
+        local file = io.open("ingame/" .. name .. ".lua"):read("a"):gsub("%-%-[^\n]*", "")
+        for key in file:gmatch("%f[%w_]H%.([%w_]+)") do used[key] = true end
+        for key in pairs(used) do if not given[key] then short[#short + 1] = key end end
+        for key in pairs(given) do if not used[key] then spare[#spare + 1] = key end end
+        check(next(used) and #short == 0 and #spare == 0, name .. ".lua is handed what it uses, and nothing else" .. (#short > 0 and "; missing: " .. table.concat(short, " ") or "") .. (#spare > 0 and "; not used: " .. table.concat(spare, " ") or ""))
+    end
 end
 os.exit(bad == 0 and 0 or 1)

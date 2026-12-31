@@ -3,7 +3,8 @@ local ok, all = true, 0
 local function check(v, s) all = all + 1 if not v then ok = false end print((v and "OK  " or "FAIL ") .. s) end
 local by, last = {}, 0x1000
 local function mem() last = last + 0x1000 return last end
-local BASE = { ["via.gui.Panel"] = "via.gui.Control", ["via.gui.View"] = "via.gui.Control", ["via.gui.Control"] = "via.gui.TransformObject" }
+local grow                                              -- what the engine's list does when it is told how many rows there are
+local BASE = { ["via.gui.ScrollList"] = "via.gui.Control", ["via.gui.SelectItem"] = "via.gui.Control", ["via.gui.HitArea"] = "via.gui.TransformObject", ["via.gui.Scale9Grid"] = "via.gui.TransformObject", ["via.gui.Panel"] = "via.gui.Control", ["via.gui.View"] = "via.gui.Control", ["via.gui.Control"] = "via.gui.TransformObject" }
 local function thing(ty, name)
     local o = { ty = ty, name = name, at = mem(), m = {}, p = { x = 0, y = 0, z = 0 }, kids = {}, sets = {} }
     by[o.at] = o
@@ -21,7 +22,8 @@ local function thing(ty, name)
         elseif f == "get_PlayState" then return o.now elseif f == "set_PlayState" then o.now, o.count = a, (o.count or 0) + 1
         elseif f == "set_Play" then o.play = a elseif f == "set_PlayFrame" then o.frame, o.frames = a, (o.frames or 0) + 1 elseif f == "set_Visible" then o.visible = a
         elseif f == "set_UVPatternNo" then o.uv = a elseif f == "set_ForceInvisible" then o.gone = a elseif f == "set_Message" then o.text = a
-        elseif f == "get_Size" or f == "get_FontSize" then return { get_field = function() return 10 end } elseif f == "get_FontSlot" then return 0
+        elseif f == "get_Size" or f == "get_FontSize" then return { get_field = function(_, k) return o.size and o.size[k] or 10 end } elseif f == "get_ControlPoint" then return o.corner or 0
+        elseif f == "set_StatePattern" then o.pattern = a elseif f == "set_InputType" or f == "set_MouseSelectType" then o.sets[f] = a elseif f:find("^init%(System.UInt32, System.UInt32, System.Int32, System.Int32%)") then grow(o, a, b) elseif f == "get_FontSlot" then return 0
         else error("unexpected method " .. f) end
     end
     return o
@@ -52,7 +54,12 @@ local grid = {} for i = 0, 19 do grid[i + 1] = slot(string.format("c_slot_item%0
 grid[21] = { "c_dup_slot_move", "Panel", { "DEFAULT" }, { slot("c_dup_slot") } } grid[21][4][1][3] = { "DEFAULT", "FADE_IN", "DEFAULT_W", "FADE_IN_W" }
 local TINTS, KINDS = { "DEFAULT", "RED", "BLUE", "GREEN" }, { "TYPE0", "TYPE1", "TYPE2", "TYPE3", "TYPE4", "TYPE5", "TYPE6", "TYPE7", "TYPE8", "TYPE9", "TYPE0_S", "TYPE2_S" }
 local function kinds() local t = {} for i, k in ipairs(KINDS) do t[i] = { "c_" .. k:lower(), "Panel", { "DEFAULT", "TO_CONCENTRATE" } } end return t end
+local ROW = { "DEFAULT", "FOCUS", "UNFOCUS", "SELECT", "DISABLE", "DISABLE_FOCUS", "DISABLE_SELECT" }
+local function row(name) return { name, "SelectItem", ROW, { { "HitArea", "HitArea" }, { "itembox_bg_line1", "Scale9Grid" }, { "c_cursor", "Panel", { "DEFAULT", "LOCK" }, { { "wide", "Scale9Grid" } } }, { "c_slot", "Panel", { "DEFAULT", "ITEM_W" } },
+    { "c_item", "Panel", { "DEFAULT", "ITEM_W" }, { { "icon_item", "Texture" }, { "c_info", "Panel", { "DEFAULT" } } } }, { "c_num", "Panel", { "SELECT", "DEFAULT", "FULL", "FULL_DEFAULT", "EMPTY", "EMPTY_DEFAULT" }, { { "m_num", "Text" }, { "m_num01", "Text" } } },
+    { "m_name", "Text" }, { "c_gauge", "Panel", nil, { { "bar", "Scale9Grid" } } } } } end
 local TREE = {
+    EsItemBoxBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "itembox_bg", "Texture" }, { "itembox_bg_line2", "Texture" }, { "sl_itembox", "ScrollList", nil, { row("si_itembox"), { "sb_itembox", "Panel" }, { "c_cover_compoe", "Panel" } } } } } },
     EsInventorySlotBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_position_move", "Panel", nil, { { "mode", "Panel", { "DEFAULT", "LINE3" }, { { "c_pointer_move", "Panel", { "FADE_IN" } }, { "c_command", "Panel", { "DEFAULT", "FADE_IN" }, { { "list_command", "Panel", nil, { { "c_command_bg", "Panel", { "size_1", "size_2", "size_3" } }, item("si_command00"), item("si_command01"), item("si_command02") } } } }, { "c_list", "Panel", { "DEFAULT", "LINE3" }, grid } } } } } } } },
     EsRemainingBulletBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_type", "Panel", { "TYPE0", "TYPE1", "TYPE2", "TYPE4" }, { { "c_type0", "Panel", { "DEFAULT", "FULL", "EMPTY" }, { { "m_num0", "Text" }, { "m_num1", "Text" } } },
         { "c_type2", "Panel", { "DEFAULT", "FULL", "EMPTY" }, { { "m_num0", "Text" } } }, { "c_type4", "Panel", { "DEFAULT", "FULL", "EMPTY" }, { { "m_num0", "Text" }, { "c_grenade", "Panel", { "DEFAULT", "TYPE0", "TYPE1" } } } } } } } } },
@@ -186,6 +193,59 @@ do                                                      -- the reticle
     P.step(true) P.reticle({ cat = 18, ty = 50, rate = 5, tint = 3 }) check(Ty.now == "TYPE9", "and the biggest one")
     P.step(true) P.reticle({ bye = true }) check(M.now == "FADE_OUT", "lowering the weapon it fades out") P.step(true) P.step(true) check(made.re3coop_ps5_reticle.drawn == false, "and hides")
     P.step(true) P.reticle({ cat = 0, ty = 3, rate = 0, tint = 3 }) check(M.now == "FADE_IN" and pistol.now == "DEFAULT" and pistol.frame == 0, "and starts over the next time")
+end
+do                                                      -- with the item box open: the cursor may be in its list, and the menu goes where it is told
+    P.step(true) P.slots({ list = view.list, total = 12, cursor = nil, gun = 21, fits = {}, menu = { list = { { "Take out", pic = 9, most = 40, num = 40 } }, at = 1 }, spot = { 282, 400 } })
+    check(mode.kids.c_pointer_move.gone == true and a.now == "DEFAULT_W" and c.now == "DEFAULT", "with the cursor in the list, no slot is marked")
+    x, y = where(G, W.p.x, W.p.y, 4) check(P.commands() and math.abs(x - 282) < 0.1 and math.abs(y - 400) < 0.1, "and the menu goes where it is told")
+    P.step(true) P.slots(view) check(mode.kids.c_pointer_move.gone == false and not P.commands(), "and back as usual")
+end
+do                                                      -- the list of the item box
+    local g = made.re3coop_ps5_box.g
+    local M = g.view.kids.main local S = M.kids.sl_itembox local first = S.kids.si_itembox
+    M.p, S.p, first.p = { x = 10, y = 20 }, { x = 320, y = 184 }, { x = 0, y = 40 }
+    first.kids.HitArea.size, first.kids.HitArea.corner, first.kids.HitArea.p = { w = 640, h = 78 }, 4, { x = -20, y = 0 }     -- from its left, half way up
+    first.kids.c_cursor.kids.wide.size = { w = 3000, h = 300 } first.kids.c_gauge.kids.bar.size = { w = 3000, h = 300 }
+    local rows, asked = { first }, nil
+    function grow(o, n, k)
+        asked = { n, k }
+        for i = 1, n do add(o, { row("si_itembox" .. i) }) end      -- the last one is a spare
+        local before = S.kids.c_cover_compoe
+        for i = 1, n do local r = o.kids["si_itembox" .. i] r.p = { x = 0, y = 40 + 80 * i } before.m[0x38], before = r.at, r rows[i + 1] = r end
+        o.m[0x118] = first.at
+    end
+    local file, wrote, mark = { out = 45 }, 0, nil
+    json = { load_file = function() return file end, dump_file = function(_, o) file, wrote = o, wrote + 1 return true end }
+    __session = { BUILD = 46 }
+    check(P.box_rows() == nil and P.box({ list = {} }) == nil and made.re3coop_ps5_box.drawn == false, "the list of the item box: until it has its rows the other file draws it")
+    P.step(true) P.box_make() check(file.trying == true and not asked, "it is written down before the list makes them")
+    for _ = 1, 89 do P.step(true) P.box_make() end check(not asked and wrote == 1, "and time is left for that to reach the disk")
+    P.step(true) P.box_make() check(asked and asked[1] == 9 and asked[2] == 9 and S.sets.set_InputType == 0 and P.box_rows() == nil, "then the engine makes the nine the game shows, and nobody moves it from outside")
+    for _ = 1, 3 do P.step(true) P.box_make() end
+    local z = P.box_rows() check(z and file.trying == false and wrote == 2, "and two frames later they can be used")
+    P.step(true) local q1, q2, q3, q4 = { arm = true, ty = 21, id = 21, n = "∞", s = "Assault Rifle", wide = true, parts = 1 }, { id = 90, n = 1, s = "Bolt Cutters", hide = true, why = "no" }, { id = 32, n = 60, full = true, s = "Handgun Ammo" }, { id = 31, n = 0, s = "Shells" }
+    check(P.box({ list = { q1, q2, q3, q4 }, at = 1 }) == true and made.re3coop_ps5_box.drawn == true and M.now == "FADE_IN" and M.kids.itembox_bg.gone == true and S.kids.sb_itembox.gone == true, "the list shows, without its background nor its bar")
+    x, y = where(g, 10 + 320 - 20, 20 + 184 + 40 - 40, 4) check(math.abs(x - z.x) < 0.1 and math.abs(y - z.y) < 0.1, "its first row starts where it is said")
+    x2 = where(g, 10 + 320 + 620, 0, 4) local _, y2 = where(g, 0, 20 + 184 + 40 - 40 + 80 * z.n, 4) check(math.abs(x2 - z.x - z.w) < 0.1 and math.abs(y2 - z.y - z.n * z.h) < 0.1, "and the last one ends where it is said")
+    check(z.x > 446 and x2 < 945 and y2 < 760 and z.n >= 7, "it fits between the slots and the edge, and above the description: " .. z.n .. " rows of " .. math.floor(z.h))
+    check(rows[z.n + 1].gone == true and rows[10].gone == true and rows[5].gone == true and rows[4].gone ~= true, "the ones that do not fit and the ones left over are hidden")
+    local r1, r2, r3, r4 = rows[1].kids, rows[2].kids, rows[3].kids, rows[4].kids
+    check(rows[1].now == "FOCUS" and r1.c_cursor.gone == false and r1.c_cursor.now == "DEFAULT" and r1.c_slot.now == "ITEM_W" and r1.c_item.now == "ITEM_W" and r1.c_item.kids.icon_item.pic == "setWeaponIconTexture21" and r1.m_name.text == "Assault Rifle", "the marked one, a weapon of two slots")
+    check(r1.c_num.pattern == 1 and r1.c_num.now == "SELECT" and r1.c_num.kids.m_num01.text == "∞", "that never runs out")
+    check(rows[2].now == "DISABLE" and r2.c_num.gone == true and r2.c_cursor.gone == true and r2.c_item.kids.icon_item.pic == "setItemIconTexture90", "one that stays: greyed out, and there is only one")
+    check(rows[3].now == "DEFAULT" and r3.c_num.pattern == 0 and r3.c_num.now == "FULL_DEFAULT" and r3.c_num.kids.m_num.text == "60" and r4.c_num.now == "EMPTY_DEFAULT" and r3.c_slot.now == "DEFAULT", "a full one and an empty one")
+    P.step(true) P.box({ list = { q1, q2, q3, q4 }, at = 2 }) check(rows[1].now == "UNFOCUS" and r1.c_cursor.gone == true and rows[2].now == "DISABLE_FOCUS" and r2.c_cursor.gone == false, "going down, the mark moves")
+    P.step(true) P.box({ list = { q1, q2, q3, q4 }, at = 3, lock = true }) check(rows[3].now == "SELECT" and r3.c_cursor.now == "LOCK" and r3.c_num.now == "FULL" and rows[2].now == "DISABLE", "with its menu open it stays lit")
+    rows[3].now = "DEFAULT" P.step(true) P.box({ list = { q1, q2, q3, q4 }, at = 3 }) check(rows[3].now == "FOCUS", "if the list changes it by itself, it is corrected") local n = rows[3].count P.step(true) P.box({ list = { q1, q2, q3, q4 }, at = 3 }) check(rows[3].count == n, "and otherwise nothing is repeated")
+    P.step(true) P.box({ list = { q3 } }) check(rows[1].now ~= "FOCUS" and r1.c_num.pattern == 0 and r1.c_num.kids.m_num.text == "60" and rows[2].gone == true, "what is left goes up, and the rest hide")
+    P.step(true) P.step(true) check(made.re3coop_ps5_box.drawn == false, "closed, it hides")
+    -- the game went down while the rows were being made
+    local function again(o, past) file, P.box_ok, P.bad.box, P.h.box.rows, P.h.box.asked, P.h.box.made, asked = o, nil, nil, nil, nil, nil, nil __session.past = past for _ = 1, 100 do P.step(true) P.box_make() end end
+    grow = function(_, n, k) asked = { n, k } end
+    again({ trying = true }, nil) check(asked, "if it was being made and the game was closed as usual, it is made again")
+    again({ trying = true }, "it went down") check(not asked and P.bad.box and file.out == 46 and P.box_rows() == nil and P.box({ list = {} }) == nil, "if the game went down with it, this version does not try again")
+    again({ out = 46 }, nil) check(not asked and P.bad.box, "not the next times either") again({ out = 45 }, nil) check(asked and not P.bad.box, "a newer one does")
+    json, __session = nil, nil
 end
 P.on = false P.step(true) check(P.slots(view) == nil and P.ammo(1, 1) == nil, "turned off, the other file draws") P.on = true
 P.step(false) P.step(false) check(made.re3coop_ps5_slots.drawn == false, "they hide during the pause")

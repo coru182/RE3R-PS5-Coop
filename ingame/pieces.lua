@@ -1,5 +1,5 @@
 -- The game's original pieces for player 2's half: slots, pulse, description, shortcut D-pad, ammo
--- counter, item label and reticle. For each one, another interface like it (same resource) is made on output 2 and driven by the
+-- counter, item label, reticle and the list of the item box. For each one, another interface like it (same resource) is made on output 2 and driven by the
 -- names of its parts and states, as the game does with player 1's. If one is missing, coop.lua draws it.
 local P = { on = true, bad = {}, h = {}, n = 0, told = 0 }
 __pieces = P
@@ -13,8 +13,9 @@ local SRC = {
     card = { ty = "EsGetItemInfoBehavior", need = "main/c_item_icon/c_item_icon_comp/icon_item" },
     reticle = { ty = "EsReticleBehavior", need = "main/c_color/c_reticle_type/c_type0" },
     guide = { ty = "GeneralGuideBehavior", from = "TextButton" },        -- the help and the buttons: their place comes from the game itself
+    box = { ty = "EsItemBoxBehavior", need = "main/sl_itembox/si_itembox" },
 }
-local ORDER = { "ammo", "reticle", "card", "quick", "slots", "vital", "caption", "guide" }
+local ORDER = { "ammo", "reticle", "card", "quick", "slots", "vital", "caption", "guide", "box" }
 P.ORDER = ORDER
 local FITTED, FIT, SAFE, ANCHORS = 0x80, 0x90, 0x130, 0x1D0             -- via.gui.GUI, same as in coop.lua
 local NODE_ALL, NODE_DIRTY, CHILD, NEXT = 0x4C, 0x4E, 0x118, 0x38
@@ -220,6 +221,7 @@ local PLACE = {
     slots = { k = 0.86, x = -568, y = 0 }, quick = { k = 0.84, x = -574, y = -123.6 }, hud = { k = 0.72, x = -422.4, y = 151.2 },
     vital = { k = 0.8, x = 0, y = 172 }, caption = { k = 0.86, x = -145, y = 119 }, ammo = { k = 0.72, x = -422.4, y = 302.4 }, card = { k = 0.72, x = 0, y = 0 },
     guide = { k = 0.8, x = -288, y = 192 }, reticle = { k = 0.72, x = -211.2, y = 151.2 },        -- in the middle of the half
+    box = { k = 0.7, x = 262, y = 24 },             -- until its rows are measured
 }
 P.PLACE = PLACE
 local function prepare(h)                           -- hidden until it has its shape
@@ -356,7 +358,8 @@ local function carried(h, q, x, y)                  -- moving: the copy of what 
     state(h, p .. "/c_item/c_equip", "DEFAULT")
     show(h, p .. "/c_shortcut", false)
 end
--- v: list = slots (nothing = empty, "covered" = taken by the one next to it), total, cursor, gun = weapon in hand, mix = what is being combined, carry = where it is moved from
+-- v: list = slots (nothing = empty, "covered" = taken by the one next to it), total, cursor (nothing = none of them), gun = weapon in hand, mix = what is being combined,
+-- carry = where it is moved from, spot = where the menu goes on the half, if not next to the selected one
 local function slots(v)
     local h = P.h.slots
     h = P.use("slots", h and h.place)
@@ -411,24 +414,144 @@ local function slots(v)
             if flash and v.flash_new then again(h, p .. "/c_combine_flash", "COMBINE" .. w, "COMBINE") end
         end
     end
-    local a, b = at(h, LIST .. "c_slot_item00"), at(h, LIST .. string.format("c_slot_item%02d", v.cursor))
+    local a, b = at(h, LIST .. "c_slot_item00"), v.cursor and at(h, LIST .. string.format("c_slot_item%02d", v.cursor)) or nil
     local p = "main/c_position_move/mode/c_pointer_move"
+    show(h, p, b ~= nil)
     if a and b then
         a.px, a.py = pos(a)
         b.px, b.py = pos(b)
         move(h, p, b.px - a.px, b.py - a.py)
         state(h, p, "FADE_IN", "DEFAULT")
     end
-    local q = v.list[v.cursor]
+    local q = v.cursor and v.list[v.cursor]
     carried(h, v.carry and v.carried or nil, b and b.px - a.px or 0, b and b.py - a.py or 0)
     P.menu = false
-    if v.menu and b then
-        local x, y = lx + b.px + 82 + (q and q.wide and 112 or 0), ly + b.py + 22
+    if v.menu and (b or v.spot) then
+        local x, y
+        if v.spot then x, y = (v.spot[1] - h.p.x) / h.p.k, (v.spot[2] - h.p.y) / h.p.k
+        else x, y = lx + b.px + 82 + (q and q.wide and 112 or 0), ly + b.py + 22 end
         local sx, sy = h.p.x + h.p.k * x, h.p.y + h.p.k * y
         if sx > 20 and sx < 760 and sy > 0 and sy < 900 then P.menu = commands(h, v.menu, x, y)
         elseif not h.out then h.out = true say(string.format("slots: the menu would be outside the half, at %.0f,%.0f; drawn apart", sx, sy)) end
     end
     if not P.menu then h.menu = nil show(h, COMMAND, false) end
+    return true
+end
+------------------------------------------------ the item box
+-- Its list is one of the engine's, which makes its rows out of the first one when it is told how many there are. Here there are always as many as
+-- the game has in sight, and what goes in each one is decided outside (coop.lua).
+local BOX, SHOWN, MADE = "main/sl_itembox", 9, "box_list.json"
+local LEFT, TOP, WIDE, TALL = 486, 153, 446, 572     -- the room there is for it on the half: to the right of the slots, and above the description
+local function reach(o, x, y, b, first)             -- how far the shapes of a row go: left, top, right and bottom, seen from the list
+    local c, n = node(o, CHILD), 0
+    while c and n < 60 do
+        n = n + 1
+        local name = tostring(c:call("get_Name"))
+        local shape = is(c, "via.gui.HitArea") or is(c, "via.gui.Scale9Grid") or is(c, "via.gui.Rect")
+        if (shape or is(c, "via.gui.Control")) and not (first and (name == "c_cursor" or name == "c_gauge")) then
+            local p = c:call("get_Position")
+            if shape then
+                local z, v = c:call("get_Size"), c:call("get_ControlPoint")
+                local w, t = z:get_field("w"), z:get_field("h")
+                local l, u = x + p.x - w * (v & 3) / 2, y + p.y - t * (v >> 2) / 2
+                b[1], b[2], b[3], b[4] = math.min(b[1], l), math.min(b[2], u), math.max(b[3], l + w), math.max(b[4], u + t)
+            else reach(c, x + p.x, y + p.y, b) end
+        end
+        c = node(c, NEXT)
+    end
+    return b
+end
+local function build_no() return __session and __session.BUILD or 0 end
+local function flag(o) if json then pcall(json.dump_file, MADE, o) end end
+-- Makes the rows, and finds out where they go. It is called every frame from where the game does this (UpdateBehavior). It is written down before
+-- the list makes them: if the game goes down with it, the next time the list is the one drawn in coop.lua.
+local function make()
+    local h = get("box")
+    if not h or h.rows then return end
+    local l = at(h, BOX)
+    if not h.asked then
+        if not P.box_ok and json then
+            local ok, o = pcall(json.load_file, MADE)
+            o = ok and type(o) == "table" and o or {}
+            if o.trying == true and __session and __session.past then o = { out = build_no() } flag(o) end
+            if o.out == build_no() then return bad("box", "the last time, the game went down while its list was being made") end
+            flag({ trying = true })
+        end
+        h.asked = P.n + (P.box_ok and 0 or 90)      -- the program outside writes the file a moment later
+    end
+    if P.n < h.asked then return end
+    if not h.made then
+        h.made = P.n
+        l.o:call("set_InputType", 0)                -- nobody moves it but this
+        l.o:call("set_MouseSelectType", 0)
+        l.o:call("init(System.UInt32, System.UInt32, System.Int32, System.Int32)", SHOWN, SHOWN, 0, 0)
+        return
+    end
+    if P.n - h.made < 2 then return end
+    local all, c, n = {}, node(l.o, CHILD), 0
+    while c and n < 60 do
+        n = n + 1
+        if is(c, "via.gui.SelectItem") then local p = c:call("get_Position") all[#all + 1] = { o = c:add_ref(), x = p.x, y = p.y } end
+        c = node(c, NEXT)
+    end
+    table.sort(all, function(a, b) return a.y < b.y end)
+    if #all < SHOWN then error("the list made " .. #all .. " rows") end
+    local lx, ly = pos(l)
+    local mx, my = pos(at(h, "main"))
+    local b = reach(all[1].o, all[1].x, all[1].y, { 1e9, 1e9, -1e9, -1e9 }, true)
+    local wide, step = b[3] - b[1], all[2].y - all[1].y
+    local s = string.format("%d rows, the first one from %.0f,%.0f to %.0f,%.0f, the next one %.0f below, the list at %.0f,%.0f", #all, b[1], b[2], b[3], b[4], step, mx + lx, my + ly)
+    if wide < 200 or wide > 1300 or step < 30 or step > 160 then error(s) end
+    local k = math.min(0.86, WIDE / wide)
+    local fits = math.max(5, math.min(SHOWN, math.floor(TALL / (k * step) + 0.01)))
+    h.place = { k = k, x = LEFT - k * (mx + lx + b[1]), y = TOP - k * (my + ly + (b[2] + b[4] - step) / 2) }
+    h.shape = { n = fits, x = LEFT, y = TOP, w = k * wide, h = k * step }
+    h.rows = {}
+    for i, e in ipairs(all) do
+        if i <= fits then h.rows[i] = { k = "box", view = l.o, parts = { row = { o = e.o } } } else e.o:call("set_ForceInvisible", true) end
+    end
+    say(string.format("box: %s; on the half %d of them, at %.2f", s, fits, k))
+    if not P.box_ok then P.box_ok = true flag({ trying = false }) end
+end
+-- v: list[1..] = what is in sight, at = the marked one, lock = with its menu open
+local function box(v)
+    local h = get("box")
+    if not h or not h.rows then return end
+    P.use("box", h.place)
+    if h.fresh then
+        again(h, "main", "FADE_IN", "DEFAULT")
+        for _, p in ipairs({ "main/itembox_bg", "main/itembox_bg_line2", BOX .. "/sb_itembox", BOX .. "/c_cover_compoe" }) do show(h, p, false) end
+    end
+    for i, r in ipairs(h.rows) do
+        local q, here = v.list[i], v.at == i
+        show(r, "row", q ~= nil)
+        if q then
+            local e, off = r.parts.row, q.why and "DISABLE" or nil
+            if e.s and tostring(e.o:call("get_PlayState")) ~= e.s then e.s = nil end        -- the list also changes them by itself
+            if here then state(r, "row", off and (v.lock and "DISABLE_SELECT" or "DISABLE_FOCUS") or v.lock and "SELECT" or "FOCUS", "FOCUS", "DEFAULT")
+            else state(r, "row", off or r.lit and "UNFOCUS" or "DEFAULT", "DEFAULT") end
+            r.lit = here or r.lit
+            local w = q.wide and "ITEM_W" or "DEFAULT"
+            show(r, "row/c_cursor", here)
+            if here then state(r, "row/c_cursor", v.lock and "LOCK" or "DEFAULT", "DEFAULT") end
+            state(r, "row/c_slot", w, "DEFAULT")
+            state(r, "row/c_item", w, "DEFAULT")
+            state(r, "row/c_item/c_info", "DEFAULT")
+            show(r, "row/c_gauge", false)
+            icon(r, "row/c_item/icon_item", q.arm and 2 or 1, q.id, q.parts)
+            write(r, "row/m_name", q.s)
+            local num = at(r, "row/c_num")
+            show(r, "row/c_num", not q.hide)
+            if num and not q.hide then
+                local free = type(q.n) ~= "number"  -- it never runs out: the sign of infinity is another set of states
+                if num.free ~= free then num.free, num.s = free, nil num.o:call("set_StatePattern", free and 1 or 0) end
+                if q.n == 0 then state(r, "row/c_num", here and "EMPTY" or "EMPTY_DEFAULT", "DEFAULT")
+                elseif q.full then state(r, "row/c_num", here and "FULL" or "FULL_DEFAULT", "DEFAULT")
+                else state(r, "row/c_num", here and "SELECT" or "DEFAULT", "DEFAULT") end
+                write(r, "row/c_num/" .. (free and "m_num01" or "m_num"), tostring(q.n))
+            end
+        end
+    end
     return true
 end
 ------------------------------------------------ the rest
@@ -606,3 +729,6 @@ function P.guide(...) return safe("guide", guide, ...) end
 function P.ammo(...) return safe("ammo", ammo, ...) end
 function P.reticle(v) return safe("reticle", reticle, v) end
 function P.card(...) return safe("card", card, ...) end
+function P.box_make() safe("box", make) end
+function P.box_rows() local h = get("box") return h and h.rows and h.shape or nil end      -- { n = how many are in sight, x, y, w, h = where the first one is on the half }
+function P.box(v) return safe("box", box, v) end
