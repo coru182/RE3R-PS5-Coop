@@ -10,4 +10,5 @@ bool ctx_owns(uint64_t obj);                     /* the object belongs to a comp
 void ctx_enter(void);
 void ctx_leave(void);
 void ctx_panic(void);                            /* leaves everything as the game had it and changes nothing again */
+extern uint64_t ctx_long;                        /* how long a turn is waited for, in ticks of the processor; only the test changes it */
 #endif

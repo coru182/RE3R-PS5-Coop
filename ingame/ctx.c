@@ -64,19 +64,23 @@ bool ctx_owns(uint64_t obj) {
 }
 
 /* What the engine calls from its animation threads may run for both players at the same time. They take turns: otherwise player 1 could
- * read player 2's camera while it is in place. If somebody takes too long (~2 ms) nobody waits any more. */
-enum { MINE = 1, TURN = 2 };
+ * read player 2's camera while it is in place. A turn lasts microseconds, but the system may stop whoever has it halfway, so the
+ * wait is long (~40 ms). If it runs out five times something else is wrong, and then it is short (~2 ms), or it would show on every frame;
+ * every 512 waits that end well one of those times is forgotten. */
+enum { MINE = 1, TURN = 2, PATIENT = 5, SHORT = 3000000, FORGET = 512 };
+uint64_t ctx_long = 64000000;
+static volatile uint32_t spent;
 __attribute__((used)) uint32_t ctx_turn(uint64_t obj) {
     uint64_t me = self(), t0 = __builtin_ia32_rdtsc(), z = 0; uint32_t r = 0;
     if (__atomic_load_n(&turn, __ATOMIC_ACQUIRE) != me) {
-        bool waited = false;
+        bool waited = false; const uint64_t most = __atomic_load_n(&spent, __ATOMIC_RELAXED) < PATIENT ? ctx_long : SHORT;
         r = TURN;
         while (!__atomic_compare_exchange_n(&turn, &z, me, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
             z = 0; waited = true;
             __builtin_ia32_pause();
-            if (__builtin_ia32_rdtsc() - t0 > 3000000) { r = 0; __atomic_add_fetch(&late, 1, __ATOMIC_RELAXED); break; }
+            if (__builtin_ia32_rdtsc() - t0 > most) { r = 0; __atomic_add_fetch(&late, 1, __ATOMIC_RELAXED); __atomic_add_fetch(&spent, 1, __ATOMIC_RELAXED); break; }
         }
-        if (waited) __atomic_add_fetch(&waits, 1, __ATOMIC_RELAXED);
+        if (waited && !(__atomic_add_fetch(&waits, 1, __ATOMIC_RELAXED) % FORGET) && r && spent) __atomic_sub_fetch(&spent, 1, __ATOMIC_RELAXED);      /* only whoever has the turn takes away */
     }
     if (ctx_owns(obj)) { ctx_enter(); __atomic_add_fetch(&turns, 1, __ATOMIC_RELAXED); return r | MINE; }
     uint64_t in = ctx_thread;

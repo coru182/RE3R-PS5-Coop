@@ -13,6 +13,7 @@ Not yet confirmed on console.
 - In player 2's inventory a weapon shows the parts it has on, takes one place or two depending on them, and shows the sign of infinity if it never runs out, all as in player 1's.
 - With infinite ammo grenades are not used up. What there was comes back when it is turned off.
 - The first time, the D-pad gets a weapon of each kind instead of the first four of the list.
+- Both characters point their weapons in turns, each with their own camera. If the console stopped one of them halfway, the other went on after two milliseconds and could look at the wrong camera for a frame; it waits longer now.
 
 ## 41: 0.1.0-alpha
 

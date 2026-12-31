@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "../ingame/ctx.h"
 #include "lauxlib.h"
 #include "lualib.h"
@@ -34,8 +35,11 @@ static uint64_t slow(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e,
     uint64_t want = b == (uintptr_t)&mine ? own_value : 1; (void)d; (void)e; (void)f;
     for (int i = 0; i < 40; i++) if (*(volatile uint64_t *)&live[0] != want) wrong++;
     if (c == 9) call(third, a, (uintptr_t)&other, 3, 4, 5, 6);
+    if (c == 8) { go_on = 4; while (go_on == 4) usleep(200); }
     return a + 7;
 }
+static void *stuck(void *p) { (void)p; call(third, 1, (uintptr_t)&other, 8, 4, 5, 6); return NULL; }      /* has the turn and does not finish */
+static long stat(lua_State *L, int i) { lua_settop(L, 0); long n = luaL_dostring(L, "return __ctx.stats()") ? -1 : (long)lua_tointeger(L, i); lua_settop(L, 0); return n; }
 static void *player1(void *p) { (void)p; while (go_on == 2) if (call(third, 1, (uintptr_t)&other, 3, 4, 5, 6) != 8) wrong++; return NULL; }
 int main(void) {
     A = aligned_alloc(4096, A_HEAP); memset(A, 0, A_HEAP); A->base = 0x400000; slots = (HookSlot *)((uint8_t *)A + A_HOOKS);
@@ -73,16 +77,37 @@ int main(void) {
         " assert(not pcall(__ctx.run, function() __ctx.fresh(sh) end)) __ctx.set(sh, 'q', 101, 102, 103)"); run(L, s);
     CHECK(live[0] == 1 && live[2] == 3, "fresh: the copy starts again the same as the game's");
     pthread_t t; go_on = 1; pthread_create(&t, NULL, foreign, NULL);
-    for (int i = 0; i < 300000; i++) { call(&slots[0], 1, 2, (uintptr_t)&mine, 4, 5, 6); if (live[0] != 1) { bad++; puts("FAIL it stayed swapped"); break; } }
+    for (int k = 0; k < 8 && stat(L, 2) == 0; k++)       /* until both threads meet, which on a busy machine may take a while */
+        for (int i = 0; i < 300000; i++) { call(&slots[0], 1, 2, (uintptr_t)&mine, 4, 5, 6); if (live[0] != 1) { bad++; puts("FAIL it stayed swapped"); break; } }
     go_on = 0; pthread_join(t, NULL);
     run(L, "local a, m = __ctx.stats() print('  entries ' .. a .. ', mixed with another thread ' .. m) assert(m > 0)");
     run(L, "h3 = __ctx.hook(0x500300, 3) assert(h3 == 3) __ctx.set(sh, 'q', 555) before = select(2, __ctx.stats())"); third = &slots[3]; third->tramp = (uintptr_t)slow; own_value = 555;
+    const uint64_t usual = ctx_long; ctx_long = 20000000000ull;      /* a busy machine may stop either of them for a while: here nobody gives up */
     go_on = 2; pthread_create(&t, NULL, player1, NULL);
     for (int i = 0; i < 200000; i++) if (call(third, 1, (uintptr_t)&mine, 3, 4, 5, 6) != 8) wrong++;
     go_on = 0; pthread_join(t, NULL);
     CHECK(!wrong && live[0] == 1, "taking turns: neither player reads what is the other's (%d times wrong)", wrong);
-    run(L, "local _, m, _, _, c, n, w, l = __ctx.stats() print('  turns ' .. n .. ', waited ' .. w .. ', given up ' .. l) assert(m == before and c == 0 and n == 200000)");
+    run(L, "local _, m, _, _, c, n, w, l = __ctx.stats() print('  turns ' .. n .. ', waited ' .. w .. ', given up ' .. l) assert(m == before and c == 0 and n == 200000 and l == 0)");
     r = call(third, 1, (uintptr_t)&mine, 9, 4, 5, 6); CHECK(r == 8 && live[0] == 1, "a turn inside another does not get stuck");
+    ctx_long = usual;
+    uint64_t took[7] = {0};
+    pthread_create(&t, NULL, stuck, NULL); while (go_on != 4) usleep(100);
+    for (int i = 0; i < 6; i++) { uint64_t t0 = __builtin_ia32_rdtsc(); call(third, 1, (uintptr_t)&mine, 3, 4, 5, 6); took[i] = __builtin_ia32_rdtsc() - t0; }
+    CHECK(go_on == 4 && stat(L, 8) == 6 && live[0] == 1, "a turn that does not end: nobody waits for ever (%ld given up)", stat(L, 8));
+    CHECK(took[0] > usual && took[4] > usual && took[5] > 3000000 && took[5] < took[4], "five long waits and then a short one (%.0f and %.0f million ticks)", took[4] / 1e6, took[5] / 1e6);
+    go_on = 0; pthread_join(t, NULL);
+    r = call(third, 1, (uintptr_t)&mine, 3, 4, 5, 6); CHECK(r == 8 && live[0] == 1 && stat(L, 8) == 6, "and once it ends there are turns again");
+    ctx_long = 20000000000ull; long w0 = stat(L, 7), g0 = stat(L, 8);
+    go_on = 2; pthread_create(&t, NULL, player1, NULL);
+    for (int k = 0; k < 8 && stat(L, 7) - w0 < 1024; k++) for (int i = 0; i < 50000; i++) call(third, 1, (uintptr_t)&mine, 3, 4, 5, 6);
+    go_on = 0; pthread_join(t, NULL);
+    ctx_long = usual;
+    if (stat(L, 7) - w0 >= 1024 && stat(L, 8) - g0 <= 1) {     /* only if there were enough of them, and on a machine that is not too busy */
+        pthread_create(&t, NULL, stuck, NULL); while (go_on != 4) usleep(100);
+        uint64_t t0 = __builtin_ia32_rdtsc(); call(third, 1, (uintptr_t)&mine, 3, 4, 5, 6); took[6] = __builtin_ia32_rdtsc() - t0;
+        CHECK(took[6] > usual, "after enough turns that end well the wait is long again (%.0f million ticks)", took[6] / 1e6);
+        go_on = 0; pthread_join(t, NULL);
+    } else puts("  (this machine is too busy to see whether the wait is long again)");
     run(L, "__ctx.on(false)"); call(&slots[0], 1, 2, (uintptr_t)&mine, 4, 5, 6); CHECK(seen[0] == 1, "off again");
     CHECK(call(third, 1, (uintptr_t)&other, 3, 4, 5, 6) == 8, "off: no turns, it goes straight on");
     run(L, "__ctx.on(true)"); ctx_enter(); CHECK(live[0] != 1, "inside"); ctx_panic(); CHECK(live[0] == 1, "after a crash the game's data comes back"); ctx_leave(); CHECK(live[0] == 1, "and it is not swapped again");
