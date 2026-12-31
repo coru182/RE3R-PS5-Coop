@@ -13,7 +13,13 @@
 #include "image_loader.h"
 #include "game_version.h"
 #include "relocate.h"
-extern const uint8_t bridge[], bridge_end[], bridge_size[], bridge_back[], core_so[], core_so_end[], script[], script_end[], script0[], script0_end[], script1[], script1_end[], script2[], script2_end[], script3[], script3_end[], script4[], script4_end[], script5[], script5_end[], script6[], script6_end[];
+extern const uint8_t bridge[], bridge_end[], bridge_size[], bridge_back[], core_so[], core_so_end[], s_coop[], s_coop_end[];
+#define MODULES(X) X(draw) X(pieces) X(playable) X(menu) X(session) X(give) X(camera) X(report)     /* in the order they are loaded; coop.lua is the last one */
+#define DECLARE(name) extern const uint8_t s_##name[], s_##name##_end[];
+MODULES(DECLARE)
+#define ENTRY(name) {#name, s_##name, s_##name##_end},
+static const struct { const char *name; const uint8_t *from, *to; } module[] = { MODULES(ENTRY) };
+enum { NMODULES = sizeof module / sizeof *module };
 
 #ifndef WAIT_S
 #define WAIT_S 0                                         /* 0: stay with the game until it closes */
@@ -22,16 +28,62 @@ extern const uint8_t bridge[], bridge_end[], bridge_size[], bridge_back[], core_
 #define DETACH 0
 #endif
 #define VERSION "0.1.0-alpha"
-#define BUILD   "44"
+#define BUILD   "45"
 static FILE *flog;
-void say(const char *f, ...) {
+static double started;
+static double clock_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
+void say(const char *f, ...) {                           /* each line of the report starts with the time since the payload was sent */
     va_list a; char s[600];
     va_start(a, f); vsnprintf(s, sizeof s, f, a); va_end(a);
     printf("%s\n", s); fflush(stdout);
-    if (flog) { fprintf(flog, "%s\n", s); fflush(flog); fsync(fileno(flog)); }
+    unsigned t = (unsigned)(clock_s() - started);
+    if (flog) { fprintf(flog, "%3u:%02u %s\n", t / 60, t % 60, s); fflush(flog); fsync(fileno(flog)); }
+}
+/* ---- the reports: re3coop.txt is this run and re3coop_prev.txt the one before it. The report of a crash is easy to lose, because sending the
+ * payload again, even with the game closed, starts a new one: it is also kept apart, and the scripts are told how that run ended. */
+enum { WELL, CRASHED, CUT };                             /* CUT: it just stops, because the console hung or was turned off */
+static struct { int end, joined, last; bool told, again; } past = {WELL, -1, -1, false, false};
+static char r_now[256], r_prev[256], r_old[256], r_crash[256];
+static void look_back(void) {
+    FILE *f = fopen(r_now, "rb");
+    char l[1024];
+    bool ran = false, done = false;
+    while (f && fgets(l, sizeof l, f)) {
+        unsigned m, s;
+        if (sscanf(l, " %u:%u ", &m, &s) == 2) past.last = (int)(m * 60 + s);
+        if (strstr(l, "step 4: ")) ran = true;
+        if (strstr(l, "RESULT: ")) done = true;
+        if (strstr(l, "CRASH: signal")) past.end = CRASHED;
+        if (strstr(l, "[session] player 2 joins")) past.joined = past.last;
+    }
+    if (past.end == WELL && ran && !done) past.end = CUT;
+    if (f) fclose(f);
+}
+static bool copy(const char *from, const char *to) {
+    static char b[65536]; size_t n; FILE *i = fopen(from, "rb"), *o = i ? fopen(to, "wb") : NULL; bool ok = o != NULL;
+    while (ok && (n = fread(b, 1, sizeof b, i)) > 0) ok = fwrite(b, 1, n, o) == n;
+    if (i) fclose(i);
+    if (o && fclose(o)) ok = false;
+    return ok;
+}
+static void keep_past(void) {                            /* once it is known that the run before is over */
+    char p[300];
+    if (past.told || past.again) return;
+    past.told = true;
+    unlink(r_old);
+    snprintf(p, sizeof p, "%s/data/last_run.json", plat_dir()); unlink(p);
+    if (past.end == WELL || !copy(r_prev, r_crash)) return;
+    bool soon = past.joined >= 0 && past.last - past.joined < 60;        /* right after player 2 joined */
+    say("  the run before this one %s%s: its report is kept in re3coop_crash.txt", past.end == CRASHED ? "ended in a crash" : "was cut short", soon ? " right after player 2 joined" : "");
+    plat_notify(past.end == CRASHED ? "re3coop: the last run ended in a crash. Its report is re3coop_crash.txt." : "re3coop: the last run was cut short. Its report is re3coop_crash.txt.");
+    snprintf(p, sizeof p, "%s/data", plat_dir()); mkdir(p, 0777);
+    snprintf(p, sizeof p, "%s/data/last_run.json", plat_dir());
+    FILE *f = fopen(p, "wb");
+    if (f) { fprintf(f, "{\"ended\":\"%s\",\"soon\":%s}", past.end == CRASHED ? "crash" : "cut", soon ? "true" : "false"); fclose(f); }
 }
 static int end(int r, const char *msg) {
     char s[400];
+    keep_past();
     snprintf(s, sizeof s, "re3coop: %s", msg);
     say("RESULT: %s", msg);
     plat_notify(s);
@@ -166,15 +218,13 @@ static int load_scripts(void) {
     if (!(text = calloc(1, A_SCRIPT_SIZE))) return 1;
     snprintf(dir, sizeof dir, "%s/mod", plat_dir());
     DIR *d = opendir(dir);
-    for (struct dirent *e; d && (e = readdir(d)) && n < MAX_SCRIPTS - 8; ) {
+    for (struct dirent *e; d && (e = readdir(d)) && n < MAX_SCRIPTS - NMODULES - 1; ) {
         size_t l = strlen(e->d_name);
         if (l > 4 && !strcmp(e->d_name + l - 4, ".lua")) snprintf(names[n++], sizeof names[0], "%s", e->d_name);
     }
     if (d) closedir(d);
     qsort(names, (size_t)n, sizeof names[0], (int (*)(const void *, const void *))strcmp);
-    if (!add_script("draw", script0, (size_t)(script0_end - script0)) || !add_script("pieces", script1, (size_t)(script1_end - script1)) || !add_script("playable", script2, (size_t)(script2_end - script2))
-        || !add_script("menu", script3, (size_t)(script3_end - script3)) || !add_script("session", script4, (size_t)(script4_end - script4))
-        || !add_script("give", script5, (size_t)(script5_end - script5)) || !add_script("camera", script6, (size_t)(script6_end - script6))) return 1;
+    for (int i = 0; i < NMODULES; i++) if (!add_script(module[i].name, module[i].from, (size_t)(module[i].to - module[i].from))) return 1;
     for (int i = 0; i < n; i++) {
         snprintf(p, sizeof p, "%s/%s", dir, names[i]);
         FILE *f = fopen(p, "rb"); if (!f) return 1;
@@ -184,7 +234,7 @@ static int load_scripts(void) {
         free(b); fclose(f);
         if (!ok) return 1;
     }
-    return !add_script("coop", script, (size_t)(script_end - script));
+    return !add_script("coop", s_coop, (size_t)(s_coop_end - s_coop));
 }
 /* ---- mod files: /data/re3core/data. Each is written separately and then replaces the previous one,
  * which is kept as .bak: a power cut never leaves a half-written file. */
@@ -264,47 +314,78 @@ static uint32_t drain(uint64_t mem, uint32_t from, uint32_t to) {
     return to;
 }
 
+/* For the report: which executable is installed. It only reads the file, never the game. */
+static const char *version_of(const char *title) { static char v[32]; if (!plat_version(title, v, sizeof v)) snprintf(v, sizeof v, "unknown"); return v; }
+static void about_file(const char *title) {
+    static const uint8_t mark[8] = {'T', 'D', 'B', 0, 70};
+    uint8_t b[EXE_HEAD]; uint32_t h[5]; uint64_t at, hash; unsigned ns, enc;
+    long long size = plat_exe_file(title, b, sizeof b);
+    if (size < 0) return;
+    exe_head(b, &ns, &enc, &hash);
+    say("  installed executable: %lld bytes, %u segments, %u encrypted, hash 0x%llx", size, ns, enc, (unsigned long long)hash);
+    if (enc) return;
+    if (plat_exe_find(title, mark, sizeof mark, h, sizeof h, &at)) say("  its type database: %u types and %u methods, at 0x%llx of the file", h[3], h[4], (unsigned long long)at);
+    else say("  its type database was not found");
+}
 /* Why the game was not found: another version of RE3, another game, or none open. */
 static const char *no_game(const Proc *ps, int n, char *msg, size_t size) {
     const char *other = NULL;
     for (int i = 0; i < n; i++) {
-        if (!strcmp(ps[i].title, "PPSA03952")) {
+        if (is_re3(ps[i].title)) {
             uint64_t b = plat_mapbase(ps[i].pid); uint32_t h[5] = {0}; bool ok = b && plat_read(ps[i].pid, b + TDB_AT, h, sizeof h);
-            say("  RE3 is open, base 0x%llx, read %s: %08x %u %u %u %u", (unsigned long long)b, ok ? "yes" : "NO", h[0], h[1], h[2], h[3], h[4]);
-            return ok ? "this version of RE3 is not supported. Nothing was modified." : "RE3 is open but its memory could not be read. Nothing was modified.";
+            const char *v = version_of(ps[i].title);
+            say("  RE3 is open (%s, version %s), base 0x%llx, read %s: %08x %u %u %u %u", ps[i].title, v, (unsigned long long)b, ok ? "yes" : "NO", h[0], h[1], h[2], h[3], h[4]);
+            if (!ok) return "RE3 is open but its memory could not be read. Nothing was modified.";
+            about_file(ps[i].title);
+            snprintf(msg, size, "this version of RE3 is not supported (%s, version %s). Nothing was modified.", ps[i].title, v);
+            return msg;
         }
         if (!strncmp(ps[i].title, "PPSA", 4) || !strncmp(ps[i].title, "CUSA", 4)) other = ps[i].title;
     }
     if (!other) return "RE3 is not open. Open it, wait for the main menu and send this again.";
-    snprintf(msg, size, "the open game (%s) is not the supported RE3 (PPSA03952). Nothing was modified.", other);
+    snprintf(msg, size, "the open game (%s) is not RE3 for PS5 (PPSA03952 or PPSA03953). Nothing was modified.", other);
     return msg;
 }
 
 int main(void) {
-    char path[256], prev[256], msg[400];
+    char msg[400];
+    started = clock_s();
     plat_notify("re3coop " VERSION ": starting. Stay in the main menu until the next message.");
     mkdir(plat_dir(), 0777);
-    snprintf(path, sizeof path, "%s/re3coop.txt", plat_dir());
-    snprintf(prev, sizeof prev, "%s/re3coop_prev.txt", plat_dir());
-    rename(path, prev);                                  /* the previous report stays: sending this twice would erase the one being written */
-    flog = fopen(path, "w");
+    snprintf(r_now, sizeof r_now, "%s/re3coop.txt", plat_dir());
+    snprintf(r_prev, sizeof r_prev, "%s/re3coop_prev.txt", plat_dir());
+    snprintf(r_old, sizeof r_old, "%s/re3coop_old.txt", plat_dir());
+    snprintf(r_crash, sizeof r_crash, "%s/re3coop_crash.txt", plat_dir());
+    look_back();
+    rename(r_prev, r_old); rename(r_now, r_prev);
+    flog = fopen(r_now, "w");
     say("re3coop " VERSION " (build " BUILD "), firmware 0x%08x", plat_firmware());
 
     /* 1. checks: nothing is written before step 3 */
     Proc ps[16];
     int n = plat_games(ps, 16), why = 0;
+    const char *title = "";
     for (int i = 0; i < n && !pid; i++) {
         uint64_t b = plat_mapbase(ps[i].pid);
         int k = b ? same_game(ps[i].pid, b, ps[i].title) : 0;
+        if (k) title = ps[i].title;
         if (k == 1) { pid = ps[i].pid; base = b; } else if (k) why = k;
     }
+    if (!pid && why == 4) about_file(title);
     if (!pid && why) return end(1, why == 2 ? "the installed RE3 is an encrypted copy, which is not supported. Nothing was modified." : why == 3 ? "could not read the installed eboot.bin. Nothing was modified." : "the installed eboot.bin is not the supported one. Nothing was modified.");
     if (!pid) return end(1, no_game(ps, n, msg, sizeof msg));
-    say("RE3 pid %d, base 0x%llx", pid, (unsigned long long)base);
+    say("RE3 (%s, version %s), pid %d, base 0x%llx", title, version_of(title), pid, (unsigned long long)base);
     slot = base + SLOT_AT;
     uint64_t v = 0, fn = base + UPDATE_AT, cave = base + CAVE_AT;
     uint8_t head[8];
-    if (!rd64(pid, slot, &v) || v) return end(1, "the mod is already loaded. Close RE3, open it again and retry.");
+    if (!rd64(pid, slot, &v)) return end(1, "the game's memory could not be read. Nothing was modified.");
+    if (v) {                                             /* the run that loaded it is still writing its report: it gets its name back */
+        past.again = true;
+        int r = end(1, "the mod is already loaded. Close RE3, open it again and retry.");
+        rename(r_prev, r_now); rename(r_old, r_prev);
+        return r;
+    }
+    keep_past();
     if (!plat_peek(pid, fn, head, 8) || memcmp(head, UPDATE_HEAD, 8)) return end(1, "the function is not as expected. Restart the console before retrying.");
     int pc = plat_protection(pid, cave);
     if (pc < 0 || !(pc & 4)) return end(1, "the free space is not executable. Nothing was modified.");

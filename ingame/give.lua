@@ -68,7 +68,7 @@ function __give(C, H)
                 told(string.format("player 1 gives %d of %d of weapon %d, player 2 has %d now", n, rounds, q.ty, bag.mag[q.ty]))
                 return true
             end
-            bag.gone[q.ty], bag.parts[q.ty], bag.gifts[q.ty] = nil, parts ~= 0 and parts or nil, C.gifts[q.ty]
+            bag.gone[q.ty], bag.parts[q.ty], bag.gifts[q.ty] = nil, parts ~= 0 and parts or nil, true
             bag.size[q.ty], bag.mag[q.ty] = nil, nil
             bag.meet(q.ty)
             bag.mag[q.ty] = max(0, min(bag.size[q.ty], rounds))
@@ -159,7 +159,8 @@ function __give(C, H)
         local parts, rounds, id = bag.parts[ty] or 0, floor(bag.mag[ty] or 0), bag.kinds_of(ty)[1] or 0
         local i = place(ty, parts)
         if not put(i, ty, parts, rounds, id) then return no(C.T("%s CANNOT TAKE IT NOW", "%s NO LO PUEDE AGARRAR AHORA")) end
-        if C.gifts[ty] then bag.gifts[ty] = nil else bag.gone[ty] = C.p1:call("get_SurvivorType") end       -- what was theirs to begin with is simply back
+        bag.gifts[ty] = nil
+        if not C.must(ty) then bag.gone[ty] = C.p1:call("get_SurvivorType") end       -- what was player 1's to begin with is simply back
         bag.parts[ty], bag.mag[ty], bag.size[ty] = nil, nil, nil
         bag.rearm()
         told(string.format("player 2 gives weapon %d with %d rounds, slot %d", ty, rounds, i))

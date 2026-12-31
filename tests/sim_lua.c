@@ -280,6 +280,14 @@ int plat_protection(int p, uint64_t a) { (void)p; (void)a; return 7; }
 const char *plat_reader(void) { return "sim"; }
 uint64_t plat_authid(int p) { (void)p; return 0; }
 long long plat_exe_file(const char *t, void *h, size_t n) { (void)t; FILE *f = fopen(getenv("EBOOT"), "rb"); if (!f || fread(h, 1, n, f) != n) return -1; fseek(f, 0, SEEK_END); long long s = ftell(f); fclose(f); return s; }
+bool plat_exe_find(const char *t, const void *w, size_t n, void *out, size_t m, uint64_t *at) {
+    (void)t; FILE *f = fopen(getenv("EBOOT"), "rb"); if (!f) return false;
+    fseek(f, 0, SEEK_END); size_t s = (size_t)ftell(f); rewind(f);
+    uint8_t *b = malloc(s), *q = fread(b, 1, s, f) == s ? memmem(b, s, w, n) : NULL; fclose(f);
+    if (q) { memcpy(out, q, m); *at = (uint64_t)(q - b); }
+    free(b); return q != NULL;
+}
+bool plat_version(const char *t, char *out, size_t n) { (void)t; snprintf(out, n, "01.002.003"); return true; }
 uint32_t plat_firmware(void) { return 0x14230000; }
 void plat_notify(const char *m) { printf("[notice] %s (order %d)\n", m, want_pet); if (g) { printf("game calls %lu, foreign hits %lu, with damage %lu, stages %lu, taken %ld, released %ld, resources %ld\n", calls, blows, bad, moments, taken, given, res_made); printf("hijos %ld, rechazados %ld, prioridades %ld, invalidas %ld\n", kids, refused, prios, badprio); if (bad) _exit(99); } }
 const char *plat_dir(void) { return getenv("OUT"); }

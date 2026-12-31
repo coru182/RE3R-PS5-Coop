@@ -10,13 +10,13 @@ exe=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","re3coop_pc")
 F=os.environ["FIXED"]; empty=re.sub(r"(\d+:o\d+,)(\d+):v1,(\d+:o71930)",r"\1\2:v0,\3",F); assert empty!=F
 rays=re.sub(r"v0$","v1",F); assert rays!=F
 SWITCH,SESSION="the playable character comes and goes","the session: join, use the menu, leave"
-CASES=(("ok",6,("Player 2 has a weapon","fires: weapon 21","asking the weapon"),os.environ["WEAPONS"]),("ok",6,("turning ray tracing off","@Turn ray tracing off"),rays),("ok",6,("Player 2 is Carlos","ray tracing: off","registered as character 13","picture 1: full","active","camera 2: position",": started false, orders","camera 2: ToneMapping, settings","screen split","P2 1.25","(order 8)","44 installed (44 through a pointer","player 2 joins","made for player 2"),F),
+CASES=(("ok",6,("Player 2 has a weapon","fires: weapon 21","asking the weapon"),os.environ["WEAPONS"]),("ok",6,("turning ray tracing off","@Turn ray tracing off"),rays),("ok",6,("Player 2 is Carlos","ray tracing: off","registered as character 13","picture 1: full","active","camera 2: position",": started false, orders","camera 2: ToneMapping, settings","screen split","P2 1.25","(order 8)","44 installed (44 through a pointer","RE3 (PPSA03952, version 01.002.003), pid 5","player 2 joins","made for player 2"),F),
  ("ok",6,("There is no character available","there is no character for player 2 here"),empty),("nomem",3,("no free memory",),F),("lowmem",5,("too little memory for the type database",),F),
- ("other",1,("this version of RE3 is not supported. Nothing was modified",),F),("dirty",1,("already loaded",),F),("nofunc",1,("missing 'strtod'",),F),("noplayer",6,("no player appeared",),F),
+ ("other",1,("this version of RE3 is not supported (PPSA03952, version 01.002.003). Nothing was modified","its type database: 87677 types and 592443 methods","0 encrypted, hash 0xec2243f023f1c33b"),F),("dirty",1,("already loaded",),F),("nofunc",1,("missing 'strtod'",),F),("noplayer",6,("no player appeared",),F),
  ("ok",6,(SWITCH,"hooks in place after 30 frames, 0 missing","areas ready: 11","Carlos (playable) is player 2","requests stopped inside: 1","objects 1, ranges 11, inside 0, playable character offline.survivor.player.PlayerCondition",
   "camera record: inside their own true, outside the game's true, far 1000","damage to what took the place of an old record: 0","perfect dodge: player 1's holds camera 2 false, player 2's 0.50 true, player 1's end lets go false, and player 2's true","a turn of the camera: player 1's in camera 2 false, player 2's 0.40 s true false 1.50 0.25","pad reads true, by hand true","the first character is the playable one: camera behind them until the screen splits true","out: playable nil, objects 0, ranges 0",
   "after pressing many times: all or nothing true","characters player 2 had: offline.survivor.player.PlayerCondition\n","old camera records written to: 0"),os.environ["PLAYABLE"]),
- ("ok",6,(SESSION,"session: 23 good, 0 bad"),os.environ["WEAPONS"]))
+ ("ok",6,(SESSION,"session: 26 good, 0 bad"),os.environ["WEAPONS"]))
 HERE=os.path.dirname(os.path.abspath(__file__))
 def one(c):
     # The options live in the data folder: with "auto" player 2 joins alone; in the session case they join with the buttons.
@@ -44,4 +44,30 @@ with ThreadPoolExecutor(12) as p:
         g=g and not e; ok&=g
         print("OK " if g else "FAIL","coop:",m,txt[0],*e[:4],sep=" ")
         if not g: print([t for t in texts if t not in r.stdout],r.returncode,r.stdout[-3000:],r.stderr)
+# The reports: what is left of the run before this one, by how its report ends.
+STEP="  0:07 step 4: starting Lua inside the game\n"; JOIN=" 12:00   | [lua info] [session] player 2 joins\n"; BAD="CRASH: signal 11, address 0x0\n"; OVER="RESULT: RE3 closed. Player 2 data is saved.\n"
+def report(name,mode,before,after,said,unsaid=()):
+    global ok
+    with tempfile.TemporaryDirectory() as d:
+        shutil.copy(os.environ["WRAPPERS"],d+"/wrappers.bin"); os.mkdir(d+"/data")
+        for f,t in before.items(): open(d+"/"+f,"w").write(t)
+        r=subprocess.run([exe],env={**os.environ,"MODE":mode,"OUT":d,"FIXED":F},capture_output=True,text=True)
+        got={f:open(d+"/"+f).read() if os.path.exists(d+"/"+f) else None for f in ("re3coop.txt","re3coop_prev.txt","re3coop_old.txt","re3coop_crash.txt","data/last_run.json")}
+    e=[f for f,t in after.items() if not (t(got[f]) if callable(t) else got[f]==t)]+[t for t in said if t not in r.stdout]+[t for t in unsaid if t in r.stdout]
+    ok&=not e
+    print("OK " if not e else "FAIL","reports:",name,*e[:4])
+    if e: print(got,r.stdout[-1500:],r.stderr)
+if len(sys.argv)<2 or "reports" in sys.argv[1:]:
+    new=lambda t: bool(re.match(r"  0:0\d re3coop 0\.\d+\.\d+-alpha \(build \d+\), firmware",t or "")) and "RESULT: " in t
+    a=STEP+JOIN+" 12:40 "+BAD+" 12:40 RESULT: the game crashed.\n"
+    report("a crash right after joining","other",{"re3coop.txt":a,"re3coop_prev.txt":"older"},{"re3coop.txt":new,"re3coop_prev.txt":a,"re3coop_old.txt":None,"re3coop_crash.txt":a,"data/last_run.json":'{"ended":"crash","soon":true}'},("ended in a crash right after player 2 joined","[notice] re3coop: the last run ended in a crash. Its report is re3coop_crash.txt."))
+    a=STEP+JOIN+" 45:00   | [lua info] pulse\n"
+    report("one that just stops","other",{"re3coop.txt":a},{"re3coop_prev.txt":a,"re3coop_crash.txt":a,"data/last_run.json":'{"ended":"cut","soon":false}'},("was cut short: its report","the last run was cut short"))
+    a=STEP.strip()[5:]+"\n  | [lua info] [session] player 2 joins\n"+BAD
+    report("a crash in a report of an older build, without times","other",{"re3coop.txt":a},{"re3coop_crash.txt":a,"data/last_run.json":'{"ended":"crash","soon":false}'},("ended in a crash: its report",))
+    a=STEP+JOIN+" 50:00 "+OVER
+    report("one that ended well","other",{"re3coop.txt":a,"re3coop_crash.txt":"kept","data/last_run.json":'{"ended":"crash","soon":true}'},{"re3coop_prev.txt":a,"re3coop_crash.txt":"kept","data/last_run.json":None},(),("the last run",))
+    report("nothing before","other",{},{"re3coop.txt":new,"re3coop_prev.txt":None,"re3coop_crash.txt":None,"data/last_run.json":None},(),("the last run",))
+    a=STEP+JOIN
+    report("sent twice: the run that is still going keeps its report","dirty",{"re3coop.txt":a,"re3coop_prev.txt":"older"},{"re3coop.txt":a,"re3coop_prev.txt":"older","re3coop_old.txt":None,"re3coop_crash.txt":None,"data/last_run.json":None},("already loaded",),("the last run",))
 raise SystemExit(not ok)

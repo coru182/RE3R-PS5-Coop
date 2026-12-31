@@ -96,7 +96,7 @@ local function player(ty) return thing({ m = { get_SurvivorType = function() ret
 local TABLE = { [0] = { { w = 21, r = 1 }, { w = 3, r = 2 }, { w = 11, r = 3 }, { w = 2, r = 12 } }, [2] = { { w = 21, r = 1 }, { w = 1, r = 2 }, { w = 11, r = 3 } } }
 local function start()
     rung, steps, box = {}, {}, {}
-    C = { n = 100, thrown = { [65] = true, [66] = true }, gifts = { [48] = true }, knife = 9, real = true, T = function(en) return en end, name1 = "JILL", chime = function(m, what, kind, a) rung[#rung + 1] = m:gsub("INVENTORY_", "") .. " " .. what .. (kind and " " .. kind or "") .. (a and " " .. a.id or "") end,
+    C = { n = 100, thrown = { [65] = true, [66] = true }, gifts = { [48] = true }, must = function(ty) return ty == 48 or nil end, knife = 9, real = true, T = function(en) return en end, name1 = "JILL", chime = function(m, what, kind, a) rung[#rung + 1] = m:gsub("INVENTORY_", "") .. " " .. what .. (kind and " " .. kind or "") .. (a and " " .. a.id or "") end,
         p1 = player(2), p2 = player(0), type2 = 0, tr2 = { call = function() return spot end }, joined = true }
     gun = { ok = true, ty = 21, cat = 2, k = 1 }
     assert(load(cut("C.bag_setup = function()", "function C.forget()")))()
@@ -204,8 +204,15 @@ b.gifts[48] = true b.rearm() fill() m = order("a48") tap(CROSS) check("what play
 C.keep() check("what is kept", #kept.gifts == 0 and #kept.gone == 0)
 b.stack(65, 9) b.gifts[48] = true b.rearm() C.keep() b = start()
 check("the file brings it all back, also more than fit in one place", b.mag[65] == 9 and b.size[65] == 3 and b.gifts[48] == true and held() == "21 3 11 46 48 65 66") C.keep() check("without a change it is the same", kept.gifts[1] == 48)
+do                                                      -- with the option for only their own weapons, one that is not theirs goes and comes back as one from the shop
+    local old = C.must C.must = function(ty) return ty == 48 or ty == 11 or nil end b.gifts[11] = true b.rearm() fill() local m = order("a11") tap(CROSS)
+    check("given back: it is player 1's again, not lent", here() == "0:11x" .. (bag1.slots[0].n or 0) and b.gifts[11] == nil and b.gone[11] == nil) C.must = old b.gone[11] = nil b.rearm()
+end
 b.real, b.mag[65] = { [65] = 1 }, 3 C.keep() local real for _, v in ipairs(kept.mag) do if v[1] == 65 then real = v[2] end end check("with endless ammunition, the real count is kept", real == 1) b.real = nil
 b.mag[65] = 0 b.rearm() C.keep() b = start() check("and none is none", b.mag[65] == 0 and held() == "21 3 11 46 48 66")
+b.gone[11], b.parts[21], b.left[32], b.pads[1], b.heal[1] = 2, 256, 77, "a21", { id = 1, v = 100 } b.rearm() C.keep() b.saved, b.real = { [32] = 5 }, { [65] = 1 }
+check("starting over: their things as the first time", C.start_over() == true and #kept.gone + #kept.gifts + #kept.parts + #kept.left + #kept.mag + #kept.heal + #kept.pads + #kept.where + #kept.first == 0 and kept.paired == false and b.saved == nil and b.real == nil)
+b = start() check("also after closing the game", b.gone[11] == nil and b.left[32] == nil and #b.heal == 0 and b.pads[1] == nil and not b.paired and held() == "21 3 11 46 65 66")
 kept = nil TABLE[0], TABLE[2] = PLAIN[1], PLAIN[2] b = start() b.gone[11], b.gone[21] = 2, 2 gun.list = arsenal() fill({ 0, ty = 21, n = 30 })
 
 ------------------------------------------------ nothing gets lost
@@ -326,4 +333,9 @@ c.who = "companion" check("the companion only has guns", list() == "21 3 11") c.
 c.bag.gone[3] = 2 check("without the ones given away", list() == "21 11 46 65 66" and list(0) == "21 3 11 46 48 65 66")
 c.who, c.bag.gone[21], c.bag.gone[11] = "companion", 2, 2 check("never empty-handed", list() == "21 3 11 46 48 65 66") c.who = nil
 c.type2 = 7 check("a character without a table", list() == "" and list() == "" and asked == 4)
+c.type2, c.bare, c.bag = 0, true, { gone = {}, gifts = {}, mag = {} } check("only their own: Carlos", list() == "21 3 46 65 66" and list(0) == "21 3 11 46 48 65 66" and list(2) == "21 1 11 47 65")
+c.bag.gifts[11] = true check("and what player 1 gives", list() == "21 3 11 46 65 66")
+c.type2, c.bag.gifts = 2, {} check("only their own: Jill", list() == "1 47 65")
+c.type2 = 7 check("another character has no list of its own", c.must(11) == nil and c.must(48) == true)
+c.type2, c.bare = 0, false check("without the option, all", list() == "21 3 11 46 65 66" and c.must(11) == nil and c.must(48) == true)
 print(string.format("%d good, %d bad", good, bad)) os.exit(bad == 0 and 0 or 1)

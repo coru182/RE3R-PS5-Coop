@@ -49,6 +49,13 @@ local plan = coroutine.wrap(function()
     check("damage", S.set.damage == 1)
     press(2, UP) press(2, RIGHT)
     check("endless ammunition for player 2", S.set.endless == 1)
+    press(2, R1) press(2, R1) press(2, R1) press(2, CROSS)
+    check("a moment is marked in the report", C.report ~= nil and C.report.n == 1 and not C.board.open)
+    wait(70)
+    check("and it goes on looking", C.report.left == 4)
+    hold[2] = STICKS
+    till("the menu again", function() return C.board.open == 2 end)
+    hold[2] = 0 wait(30)
     rung = {}
     press(2, CIRCLE)
     till("it closes", function() return not C.board.open and C.off2 == false end, 60)

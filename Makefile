@@ -63,6 +63,7 @@ test-lua:
 	$(LUA_BIN) tests/test_give.lua
 	$(LUA_BIN) tests/test_camera.lua
 	$(LUA_BIN) tests/test_playable.lua
+	$(LUA_BIN) tests/test_report.lua
 test-ctx: tests/test_ctx.c ingame/ctx.c $(wildcard ingame/*.h)
 	@mkdir -p build
 	$(CC) -O1 -g -std=gnu11 -Wall -Icore -Iingame -I$(LUA_DIR) -o build/test_ctx tests/test_ctx.c ingame/ctx.c $(LUA) -lm -lpthread -ldl

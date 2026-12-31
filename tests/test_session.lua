@@ -72,9 +72,9 @@ local function pad(ty)
     p.m.resetLightBarColor = function(o) o.light = o.light + 1 end
     return p
 end
-local function world(o)                                 -- o: file (options), items (player2.json), npc, jill, tongue, pad
+local function world(o)                                 -- o: file (options), items (player2.json), past (last_run.json), npc, jill, tongue, pad
     o = o or {}
-    lines, missing, files, killed, screen, language = {}, {}, { ["coop_settings.json"] = o.file, ["player2.json"] = o.items }, {}, {}, o.tongue or 1
+    lines, missing, files, killed, screen, language = {}, {}, { ["coop_settings.json"] = o.file, ["player2.json"] = o.items, ["last_run.json"] = o.past }, {}, {}, o.tongue or 1
     W = { busy = false, coming = false, prefabs = {}, outs = {}, removed = {}, let = {}, kept = 0, rays = 0, brought = 0, forgot = 0, chosen = 0 }
     dofile("ingame/menu.lua") dofile("ingame/session.lua")
     __draw = {}
@@ -94,6 +94,8 @@ local function world(o)                                 -- o: file (options), it
         get_WwiseTargetOperationTrigger = {}, wwiseTriggerTarget = function(_, id) W.rung[#W.rung + 1] = names[id]:gsub("^offline%.gui%.[%w_]+%.GUI_", "") end })
     C = { n = 1000, p1 = nil, pad = o.pad ~= false and pad(o.pad) or nil, pad1 = pad() }
     C.keep = function() W.kept = W.kept + 1 end
+    C.start_over = function() W.over = (W.over or 0) + 1 return true end
+    C.report = { n = 0, mark = function(who) C.report.n, W.marked = C.report.n + 1, who end }
     C.rays_back = function() W.rays = W.rays + 1 end
     C.bring = function() W.brought = W.brought + 1 end
     C.forget = function() W.forgot = W.forgot + 1 C.p2, C.tr2, C.view, C.story = nil, nil, nil, nil end
@@ -372,6 +374,66 @@ press(C.pad, UP) press(C.pad, CROSS) frames(60)
 check("player 2 joins from the menu", C.joined and C.p2 ~= nil)
 clean("the menu")
 
+---------------------------------------------------------------- the pages to read and to report
+world() frames(100) both() frames(400)
+local function menu(i) local p = i == 1 and C.pad1 or C.pad p.b = L3R3 frames(70) p.b = 0 frames(5) return p end
+local function pages(p, n) for _ = 1, n do press(p, R1) end end
+pages(menu(2), 3)
+check("the fourth page says which buttons player 2 has", shows("PLAYER 2'S BUTTONS") ~= nil and shows("Touchpad + Options") ~= nil and shows("L1 + D-pad left") ~= nil and shows("Stand next to them") ~= nil)
+local was = S.told()
+for _ = 1, 9 do press(C.pad, RIGHT) press(C.pad, CROSS) press(C.pad, DOWN) end
+check("they are only to be read", S.told() == was and C.board.open == 2 and C.joined)
+pages(C.pad, 1)
+check("the fifth: the report, where it is and where to send it", shows("Mark this moment") ~= nil and shows("/data/re3core/re3coop.txt") ~= nil and shows("github.com/coru182/RE3R-PS5-Coop") ~= nil)
+check("and which version it is", shows("Version") ~= nil and shows(S.VERSION .. ", build " .. S.BUILD) ~= nil)
+check("the run before this one, if nothing was left of it", shows("Ended well") ~= nil)
+press(C.pad, CROSS)
+check("a moment is marked, and it says who asked", W.marked == 2 and not C.board.open and shows("Moment 1 marked in the report") ~= nil)
+pages(menu(1), 4) press(C.pad1, CROSS)
+check("the same from the first controller", W.marked == 1 and shows("Moment 2 marked in the report") ~= nil)
+C.report.mark = function() C.report.n = C.report.n + 1 error("something") end
+pages(menu(2), 4) press(C.pad, CROSS)
+check("if a part of it fails, it is marked all the same", shows("Moment 3 marked in the report") ~= nil and said("ERROR mark"))
+lines = {}
+C.report = nil
+pages(menu(2), 4) press(C.pad, CROSS)
+check("without that part of the mod it cannot be asked for", C.board.open == 2 and #lines == 1, table.concat(lines, " / "))
+press(C.pad, CIRCLE)
+check("the report says which options there are when it starts and when they change", (function()
+    world({ file = { camera = 120 } })
+    local first = said("[session] build " .. S.BUILD .. ", options: aim 100, auto false, camera 120, damage 2, endless 0, invert false, start 0, triggers true, vibration true")
+    frames(100) both() frames(400) lines = {}
+    pages(menu(2), 1) press(C.pad, CIRCLE)
+    local quiet = not said("options:")
+    pages(menu(2), 1) press(C.pad, RIGHT) press(C.pad, CIRCLE)
+    return first and quiet and said("[session] options: aim 100, auto false, camera 120, damage 2, endless 1")
+end)())
+clean("the pages to read and to report")
+
+---------------------------------------------------------------- which weapons, and starting over
+world() frames(100) both() frames(60)
+check("player 2 joins with all the weapons", C.bare == false)
+pages(menu(2), 1) press(C.pad, DOWN) press(C.pad, DOWN)
+check("the option for it is there", shows("Weapons on joining") ~= nil and shows("All") ~= nil)
+press(C.pad, RIGHT)
+check("only their own", S.set.start == 1 and shows("Only their own") ~= nil and files["coop_settings.json"].start == 1)
+check("it does not change for the one who is playing", C.bare == false)
+press(C.pad, DOWN) press(C.pad, DOWN) press(C.pad, CROSS)
+check("starting over has to wait until player 2 is out", W.over == nil and shows("Player 2 has to leave first.") ~= nil)
+press(C.pad, CIRCLE) both() frames(60)
+check("(out)", C.session.stage == "out")
+pages(menu(2), 1) press(C.pad, CROSS)                   -- (it is still on that one)
+check("it asks once more", W.over == nil and shows("Press again") ~= nil and C.board.open == 2)
+press(C.pad, UP) press(C.pad, DOWN)
+check("and forgets it if they go on to something else", shows("Press again") == nil)
+press(C.pad, CROSS) press(C.pad, CROSS)
+check("asked twice, their things start over", W.over == 1 and shows("Player 2 will start over") ~= nil)
+C.start_over = nil press(C.pad, CROSS) press(C.pad, CROSS)
+check("without the inventory there is nothing to start over", W.over == 1)
+press(C.pad, CIRCLE) frames(130) both() frames(60)
+check("the next time, only their own", C.bare == true)
+clean("which weapons, and starting over")
+
 ---------------------------------------------------------------- the menu sounds like the options of the game
 world() frames(100) both() frames(400)
 check("without the menu there is no sound", rang())
@@ -460,6 +522,27 @@ check("if player 2 leaves it does not come back by itself", not C.joined)
 frames(10, false) frames(200)
 check("until another game is loaded", C.joined)
 clean("the file")
+world({ file = { auto = true }, past = { ended = "crash", soon = true } })
+frames(200)
+check("if the game went down as player 2 joined, it does not join by itself", not C.joined and C.session.stage == "out" and shows("this time it waits") ~= nil and said("ended right after player 2 joined"))
+both() frames(60)
+check("with the buttons it does", C.joined and C.p2 ~= nil)
+both() frames(400) frames(10, false) frames(200)
+check("and it was only that time", C.joined)
+pages(menu(2), 4)
+check("the page of the report says how it ended", shows("The game crashed") ~= nil and shows("Ended well") == nil)
+for _ = 1, 3 do press(C.pad, DOWN) end
+check("and where that report is", shows("re3coop_crash.txt") ~= nil)
+clean("after a bad end")
+world({ file = { auto = true }, past = { ended = "cut", soon = false } })
+frames(200)
+check("if it was later on, it joins as always", C.joined and C.p2 ~= nil)
+pages(menu(2), 4)
+check("one that was cut short", shows("Was cut short") ~= nil)
+world({ file = { auto = true }, past = "?" })
+frames(200)
+check("a file that is not what it should be does not matter", C.joined and S.past == nil)
+clean("after another one")
 
 ---------------------------------------------------------------- Spanish
 world({ tongue = 5 })

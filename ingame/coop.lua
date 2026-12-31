@@ -329,11 +329,16 @@ local RANK = { [2] = 1, [0] = 2, [1] = 3, [3] = 4, [9] = 5, [10] = 6, [11] = 7, 
 C.knife = 9                                     -- from this kind on they are not guns: only for a character with the player's own actions
 C.thrown = { [65] = true, [66] = true }         -- what runs out when it is thrown: the same two the game asks about (Equipment.use)
 C.gifts = { [45] = true, [48] = true, [49] = true }     -- from the shop: player 2 only has them if player 1 hands them over
+C.theirs = { [0] = { [3] = true, [21] = true, [46] = true, [65] = true, [66] = true }, [2] = { [1] = true, [2] = true, [47] = true, [65] = true, [66] = true } }
+function C.must(ty)                             -- it has to be given to them: also, with the option for it (C.bare), all but the ones each one has in the story
+    local own = C.bare and C.theirs[C.type2]
+    return C.gifts[ty] or own and not own[ty] or nil
+end
 local function arsenal(who)                      -- the ones a character can use; without who, the ones player 2 has: all of its own but those given away
     local id = who or C.type2
     local function has(a)
         local bag = C.bag or { gone = {}, gifts = {}, mag = {} }
-        if bag.gone[a.w] or C.gifts[a.w] and not bag.gifts[a.w] then return false end
+        if bag.gone[a.w] or C.must(a.w) and not bag.gifts[a.w] then return false end
         if (a.k or 0) >= C.knife and C.who == "companion" then return false end
         return not (C.thrown[a.w] and bag.mag[a.w] and bag.mag[a.w] <= 0)
     end
@@ -3773,7 +3778,9 @@ C.carlos_setup = function()
             r.bank = r.bank + 1
             if not id then return end
             r.info = r.info or sdk.create_instance("via.motion.MotionInfo"):add_ref()
-            for i = 0, min(600, b:call("getMotionCount(System.UInt32)", id) or 0) - 1 do
+            local from, all = r.from or 0, b:call("getMotionCount(System.UInt32)", id) or 0      -- 400 in each frame
+            if all > from + 400 then r.from, r.bank = from + 400, r.bank - 1 else r.from = nil end
+            for i = from, min(from + 400, all) - 1 do
                 local s = b:call("getMotionInfoByIndex(System.UInt32, System.UInt32, via.motion.MotionInfo)", id, i, r.info) == true and tostring(r.info:call("get_MotionName"))
                 for _, w in ipairs(s and not r.seen[s] and NAMES or {}) do
                     if s:find(w, 1, true) then
@@ -4475,15 +4482,22 @@ C.bag_setup = function()
         bag.kept = json.dump_string(pack())
         told(string.format("player 2's things kept from before: %d weapons, %d kinds of ammunition, %d healing items", #o.mag, #o.left, #o.heal))
     end
-    local ok, why = pcall(unpack_file)
-    if not ok then
+    local function empty()
         bag.left, bag.mag, bag.size, bag.first, bag.heal, bag.pads, bag.gone, bag.gifts, bag.parts = {}, {}, {}, {}, {}, {}, {}, {}, {}
-        told("could not read " .. FILE .. ": " .. tostring(why))
+        bag.where, bag.paired, bag.saved, bag.real = {}, nil, nil, nil
     end
+    local ok, why = pcall(unpack_file)
+    if not ok then empty() told("could not read " .. FILE .. ": " .. tostring(why)) end
     function C.keep()                               -- every 5 seconds
         local o = pack()
         local s = json.dump_string(o)
         if s ~= bag.kept and json.dump_file(FILE, o) ~= false then bag.kept = s end
+    end
+    function C.start_over()                         -- from the menu, while they are out: their things, as the first time they joined
+        empty()
+        C.keep()
+        log.info("player 2's things start over")
+        return true
     end
     ------------------------------------------------ inventory
     -- It works like the game's: slots, a menu per item, combining by choosing the other one, and the four shortcuts on the
@@ -5203,6 +5217,12 @@ if __camera then try("the camera of player 2", __camera, C, { try = try, comp = 
 -- Handing things over between both players (give.lua).
 if __give then try("give", __give, C, { try = try, single = single, addr = addr, obj = obj, names = NAMES, arsenal = arsenal, gun = function() return gun end }) end
 if not C.R then C.who = "companion" end
+-- What goes into the report when a player marks a moment (report.lua).
+if __report then
+    try("report", __report, C, { single = single, obj = obj, each = each, addr = addr, alive = alive, gun = function() return gun end, errors = told, names = NAMES,
+        cameras = function() local _, c = main_camera() return c, cam.on and cam.c or nil end,
+        after = function(e) local hc = obj(e:call("get_HateController")) local h = hc and hunt.list[addr(hc)] return h and h.who end })
+end
 re.on_pre_application_entry("UpdateBehavior", function()
     C.n = C.n + 1
     local R = C.R
@@ -5239,6 +5259,7 @@ re.on_pre_application_entry("UpdateBehavior", function()
         if R then try("playable", R.step) end
     end
     if R and R.stage then try("context", R.frame) end
+    if C.report then try("report", C.report.step) end
 end)
 re.on_application_entry("UpdateBehavior", function() try("order", insist) try("height", lean) end)
 re.on_application_entry("LateUpdateBehavior", function()

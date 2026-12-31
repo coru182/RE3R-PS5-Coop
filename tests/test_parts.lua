@@ -1165,6 +1165,9 @@ do  -- Carlos with Jill's weapons
     w.run(590) check(not w.said("getting out of the way"), "not right away") w.run(30)
     check(w.said("player 2 has 2 motions for getting out of the way, in 3 banks") and w.said("pl0000_es_0421_KFF_Escape_Step_01 46, pl0000_es_0600_Tackle_F 53"), "the names of the motions for dodging, once each, with how long they are")
     local many = #w.lines w.run(700) check(#w.lines == many, "and only once")
+    w = world() w.setup() C = w.C carlos = w.person(2, 0) w.equip(carlos, 46) w.banks = { [0] = { 5 }, { 9, "pl0000_es_0600_Tackle_F" } }
+    for i = 1, 1000 do w.banks[0][i + 1] = i == 1000 and "pl0000_es_0425_KFF_BackStep" or i == 401 and "pl0000_es_0600_Tackle_L" or "pl0000_" .. i end
+    w.run(640) check(w.said("player 2 has 3 motions for getting out of the way, in 2 banks") and w.said("pl0000_es_0600_Tackle_L 445, pl0000_es_0425_KFF_BackStep 1044, pl0000_es_0600_Tackle_F 49"), "in a long bank too, some in each frame")
     -- and how fast a weapon fires is only measured between two shots of the same one
     w = world() w.setup() C = w.C carlos = w.person(2, 0) carlos.hold = true w.equip(carlos, 7) w.run(5) C.paced(w.weapons[7].id) w.run(8) w.equip(carlos, 4) w.run(4) C.paced(w.weapons[4].id) w.run(60) w.equip(carlos, 7) w.run(5)
     check(not w.said("at the fastest"), "one shot with each of two weapons says nothing about how fast they are") C.paced(w.weapons[7].id) w.run(40) C.paced(w.weapons[7].id) w.run(5) w.equip(carlos, 4) w.run(5) check(w.said("every 40 frames at the fastest"), "and two shots of the same one do")

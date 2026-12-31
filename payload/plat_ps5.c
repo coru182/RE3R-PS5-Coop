@@ -205,23 +205,68 @@ size_t plat_peek_run(int pid, uint64_t addr, void *buf, size_t n) {
 }
 const char *plat_reader(void) { return way == 1 ? "mdbg" : way == 2 ? "kernel" : "none"; }
 int plat_protection(int pid, uint64_t addr) { return kernel_get_vmem_protection(pid, (intptr_t)addr, 1); }
-/* What the game sees as /app0 is in /mnt/sandbox/<title>_NNN/app0. */
-long long plat_exe_file(const char *title, void *head, size_t n) {
+/* What the game sees as /app0 is in /mnt/sandbox/<title>_NNN/app0. Opens one of its files, only to read it. */
+static int in_app0(const char *title, const char *file, char *p, size_t room) {
     DIR *d = opendir("/mnt/sandbox");
-    long long size = -1;
+    int f = -1;
     if (!d) { say("  could not open /mnt/sandbox (error %d)", errno); return -1; }
-    for (struct dirent *e; size < 0 && (e = readdir(d)); ) {
-        char p[512]; struct stat st;
+    for (struct dirent *e; f < 0 && (e = readdir(d)); ) {
         if (strncmp(e->d_name, title, strlen(title))) continue;
-        snprintf(p, sizeof p, "/mnt/sandbox/%s/app0/eboot.bin", e->d_name);
-        int f = open(p, O_RDONLY);
-        if (f < 0) { say("  could not open %s (error %d)", p, errno); continue; }
-        if (!fstat(f, &st) && read(f, head, n) == (ssize_t)n) { size = st.st_size; say("  installed file: %s, %lld bytes", p, size); }
-        else say("  could not read %s (error %d)", p, errno);
-        close(f);
+        snprintf(p, room, "/mnt/sandbox/%s/app0/%s", e->d_name, file);
+        f = open(p, O_RDONLY);
+        if (f < 0) say("  could not open %s (error %d)", p, errno);
     }
     closedir(d);
+    return f;
+}
+long long plat_exe_file(const char *title, void *head, size_t n) {
+    char p[512]; struct stat st; long long size = -1;
+    int f = in_app0(title, "eboot.bin", p, sizeof p);
+    if (f < 0) return -1;
+    if (!fstat(f, &st) && read(f, head, n) == (ssize_t)n) { size = st.st_size; say("  installed file: %s, %lld bytes", p, size); }
+    else say("  could not read %s (error %d)", p, errno);
+    close(f);
     return size;
+}
+static uint8_t *look(uint8_t *b, size_t n, const void *what, size_t k) {      /* the SDK has no memmem */
+    for (uint8_t *q = b; n >= k && (q = memchr(q, *(const uint8_t *)what, n - k + 1 - (size_t)(q - b))); q++) if (!memcmp(q, what, k)) return q;
+    return NULL;
+}
+bool plat_exe_find(const char *title, const void *what, size_t n, void *out, size_t m, uint64_t *at) {
+    enum { PIECE = 4 << 20, OVER = 4096 };                /* one piece at a time, each one starting with the end of the previous one */
+    char p[512]; bool found = false; uint64_t from = 0; size_t have = 0;
+    int f = in_app0(title, "eboot.bin", p, sizeof p);
+    uint8_t *b = f < 0 ? NULL : malloc(OVER + PIECE);
+    for (ssize_t k; b && !found && (k = read(f, b + have, PIECE)) > 0; ) {
+        size_t all = have + (size_t)k;
+        for (uint8_t *q = b; !found && (q = look(q, all - (size_t)(q - b), what, n)); q++) {
+            if ((size_t)(q - b) + m > all) break;         /* it does not fit: it is looked at again with the next piece */
+            memcpy(out, q, m); *at = from + (uint64_t)(q - b); found = true;
+        }
+        size_t keep = all < OVER ? all : OVER;
+        memmove(b, b + all - keep, keep); from += all - keep; have = keep;
+    }
+    free(b); if (f >= 0) close(f);
+    return found;
+}
+/* In param.json, "contentVersion": "01.003.000". */
+bool plat_version(const char *title, char *out, size_t n) {
+    static const char *const other[] = {"/user/appmeta", "/system_data/priv/appmeta"};
+    static char b[65536]; char p[512];
+    for (int i = 0; i < 3; i++) {
+        int f;
+        if (i) { snprintf(p, sizeof p, "%s/%s/param.json", other[i - 1], title); f = open(p, O_RDONLY); }
+        else f = in_app0(title, "sce_sys/param.json", p, sizeof p);
+        ssize_t k = f < 0 ? -1 : read(f, b, sizeof b - 1);
+        if (f >= 0) close(f);
+        if (k <= 0) continue;
+        b[k] = 0;
+        char *q = strstr(b, "\"contentVersion\""), *z;
+        q = q ? strchr(q + 16, '"') : NULL;
+        z = q ? strchr(q + 1, '"') : NULL;
+        if (z && (size_t)(z - q) <= n) { memcpy(out, q + 1, (size_t)(z - q - 1)); out[z - q - 1] = 0; return true; }
+    }
+    return false;
 }
 uint64_t plat_authid(int pid) { return kernel_get_ucred_authid(pid); }
 uint32_t plat_firmware(void) { return kernel_get_fw_version(); }
