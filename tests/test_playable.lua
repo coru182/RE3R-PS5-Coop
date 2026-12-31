@@ -72,7 +72,10 @@ do
     hits.AsyncCastHandleCharacter = 12 distance(v) check("and behind it, it is not", math.abs(select(2, now()) - 10) < 1e-6)
     hits.AsyncCastHandleAim = 7 distance(v) check("nor is anything else that can be aimed at left out", math.abs(select(2, now()) - 7) < 1e-6)
     check("the log says what it is", table.concat(said, " / ") == "the reticle marks nothing, at 50.0 m / the reticle marks the scenery, at 10.0 m / the reticle marks an enemy, at 4.0 m / the reticle marks the scenery, at 10.0 m / the reticle marks something else, at 7.0 m")
-    R.cond = nil distance(v) check("without a character it does not fail", select(2, now()) == 50)
+    check("and there is something to aim at", R.far.aim == true) hits.AsyncCastHandleCharacter = 6 distance(v) check("also with a body in front of it", R.far.aim == true)
+    hits.AsyncCastHandleTerrain = 5 distance(v) check("but not behind a wall", R.far.aim == false) hits.AsyncCastHandleTerrain = nil distance(v) check("without a wall there is", R.far.aim == true)
+    hits.AsyncCastHandleAim = nil distance(v) check("and with nothing under the reticle there is not", R.far.aim == false)
+    R.cond = nil distance(v) check("without a character it does not fail", select(2, now()) == 50 and not R.far.aim)
 end
 
 ------------------------------------------------ their weapons

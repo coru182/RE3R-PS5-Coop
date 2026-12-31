@@ -1,5 +1,5 @@
 -- The game's original pieces for player 2's half: slots, pulse, description, shortcut D-pad, ammo
--- counter and item label. For each one, another interface like it (same resource) is made on output 2 and driven by the
+-- counter, item label and reticle. For each one, another interface like it (same resource) is made on output 2 and driven by the
 -- names of its parts and states, as the game does with player 1's. If one is missing, coop.lua draws it.
 local P = { on = true, bad = {}, h = {}, n = 0, told = 0 }
 __pieces = P
@@ -11,9 +11,10 @@ local SRC = {
     quick = { ty = "EsShortcutBehavior", need = "c_shortcut/c_slot_top/icon_item" },
     ammo = { ty = "EsRemainingBulletBehavior", need = "main/c_type/c_type0/m_num0" },
     card = { ty = "EsGetItemInfoBehavior", need = "main/c_item_icon/c_item_icon_comp/icon_item" },
+    reticle = { ty = "EsReticleBehavior", need = "main/c_color/c_reticle_type/c_type0" },
     guide = { ty = "GeneralGuideBehavior", from = "TextButton" },        -- the help and the buttons: their place comes from the game itself
 }
-local ORDER = { "ammo", "card", "quick", "slots", "vital", "caption", "guide" }
+local ORDER = { "ammo", "reticle", "card", "quick", "slots", "vital", "caption", "guide" }
 P.ORDER = ORDER
 local FITTED, FIT, SAFE, ANCHORS = 0x80, 0x90, 0x130, 0x1D0             -- via.gui.GUI, same as in coop.lua
 local NODE_ALL, NODE_DIRTY, CHILD, NEXT = 0x4C, 0x4E, 0x118, 0x38
@@ -218,7 +219,7 @@ end
 local PLACE = {
     slots = { k = 0.86, x = -568, y = 0 }, quick = { k = 0.84, x = -574, y = -123.6 }, hud = { k = 0.72, x = -422.4, y = 151.2 },
     vital = { k = 0.8, x = 0, y = 172 }, caption = { k = 0.86, x = -145, y = 119 }, ammo = { k = 0.72, x = -422.4, y = 302.4 }, card = { k = 0.72, x = 0, y = 0 },
-    guide = { k = 0.8, x = -288, y = 192 },
+    guide = { k = 0.8, x = -288, y = 192 }, reticle = { k = 0.72, x = -211.2, y = 151.2 },        -- in the middle of the half
 }
 P.PLACE = PLACE
 local function prepare(h)                           -- hidden until it has its shape
@@ -543,6 +544,38 @@ local function ammo(mag, rest, full, bye, kind)     -- kind: that of the weapon.
     write(h, "main/c_type/c_type0/m_num1", tostring(rest))
     return true
 end
+-- The reticle (EsReticleBehavior.draw). Each kind of weapon has its own, and its animation is not played: the game puts it at the frame of how
+-- settled the aim is, from 0 to 100, and when it gets there it lights up. Some weapons have a laser with one of their parts, which adds its point.
+-- v: cat and ty = the kind of weapon and which one, sight = with its laser, rate = how settled, tint and laser = the colours chosen, bye = on its way out
+local MARK, TINT = { [0] = 0, 1, 2, 3, 4, 5, 6, 7, 9, [18] = 9 }, { [0] = "RED", "BLUE", "GREEN", "DEFAULT" }
+local DOT = "main/c_color_sight"
+local function reticle(v)
+    local n, was = v.ty == 49 and 8 or MARK[v.cat], get("reticle")       -- the rocket launcher that never runs out has another one
+    if was and (v.bye and not was.shown or not v.bye and not n) then return true end      -- knives and grenades have none
+    local h = P.use("reticle")
+    if not h then return end
+    if v.bye then state(h, "main", "FADE_OUT") return true end
+    if h.fresh then again(h, "main", "FADE_IN", "DEFAULT") h.mark = nil else state(h, "main", "FADE_IN", "DEFAULT") end
+    local s = v.sight and "_S" or ""
+    local p = "main/c_color/c_reticle_type/c_type" .. n .. s:lower()
+    local e = at(h, p)
+    if not e then error("it has no " .. p) end
+    state(h, "main/c_color/c_reticle_type", "TYPE" .. n .. s)
+    if h.mark ~= p then h.mark, e.s, e.play, e.frame = p, nil, nil, nil end
+    local full = v.rate >= 100
+    if e.play ~= full then e.play, e.frame = full, nil e.o:call("set_Play", full) end
+    state(h, p, full and "TO_CONCENTRATE" or "DEFAULT", "DEFAULT")
+    if not full and e.frame ~= v.rate then e.frame = v.rate e.o:call("set_PlayFrame", v.rate) end
+    state(h, "main/c_color", TINT[v.tint] or "DEFAULT", "DEFAULT")
+    show(h, DOT, v.sight == true)
+    if v.sight then
+        local d = at(h, DOT)
+        if d and d.seen ~= true then d.seen = true d.o:call("set_Visible", true) end
+        state(h, DOT, TINT[v.laser] or "DEFAULT", "DEFAULT")
+        state(h, DOT .. "/c_sight_type", "TYPE" .. n .. s)
+    end
+    return true
+end
 local COMP = "main/c_item_icon/c_item_icon_comp"
 local function card(v, x, y)                        -- x, y on the half; got: just picked up, bye: on its way out
     local h = P.use("card")
@@ -571,4 +604,5 @@ function P.caption(n, t) return safe("caption", caption, n, t) end
 function P.quick(v) return safe("quick", quick, v) end
 function P.guide(...) return safe("guide", guide, ...) end
 function P.ammo(...) return safe("ammo", ammo, ...) end
+function P.reticle(v) return safe("reticle", reticle, v) end
 function P.card(...) return safe("card", card, ...) end

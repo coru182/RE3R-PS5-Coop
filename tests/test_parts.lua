@@ -780,7 +780,7 @@ do  -- player 2 left far behind
     local lines, jack, event, loose = {}, false, false, 0
     local step, ground = { [5] = 11, [7] = 11 }, { [1] = true, [2] = true }
     local who = { { x = 0, y = 0, z = 0, map = 5 }, { x = 10, y = 0, z = 0, map = 5 } }
-    local wallx
+    local wallx, high
     local function person(i)
         local me = who[i]
         local tr = { call = function(_, m) return m == "get_Position" and me or m == "get_AxisX" and { x = 1, y = 0, z = 0 } or { x = 0, y = 0, z = 1 } end }
@@ -792,7 +792,7 @@ do  -- player 2 left far behind
     end
     local C, _ = { n = 0, name1 = "JILL", loose = function() loose = loose + 1 end }, nil
     C.p1 = person(1) C.p2, C.tr2 = person(2)
-    local function free(x, _, _, dx, dy) if dy ~= 0 then local i = math.abs(x - who[1].x) < 2 and 1 or 2 return ground[i] and 0.25 or 1 end return wallx and dx * wallx > 0 and 0.3 or 1 end
+    local function free(x, _, _, dx, dy) if dy ~= 0 then local i = math.abs(x - who[1].x) < 2 and 1 or 2 return ground[i] and (dy == -4 and 0.2 or high and high(x) or 0.5) or 1 end return wallx and dx * wallx > 0 and 0.3 or 1 end
     assert(load(STAY, "lejos"))(C, { info = function(s) lines[#lines + 1] = s end }, function() return { call = function(_, _, id) return step[id] and { call = function() return step[id] end } end } end, free,
         { new = function(x, y, z) return { x = x, y = y, z = z } end }, math.sqrt, ipairs)
     local two = who[2]
@@ -808,7 +808,11 @@ do  -- player 2 left far behind
     ground[1] = false two.x = 20 run(400) check(two.moved == 2, "if the floor check does not work for player 1 either, it is not used") ground = { true, true }
     step[5], two.map = nil, 5 run(30) check(two.moved == 3, "if the game no longer has the map, they come back")
     two.x = 70 run(300) check(two.moved == 4, "more than 60 metres away they come back")
-    wallx = 1 C.bring() check(math.abs(two.x + 0.9) < 0.01, "if there is a wall to the right, it goes to the left")
+    check(math.abs(two.y) < 0.01, "on the same floor")
+    wallx = 1 C.bring() check(math.abs(two.x + 0.9) < 0.01, "if there is a wall to the right, it goes to the left") wallx = nil
+    high = function(x) return x > 0.1 and 0.15 or x < -0.1 and 1 or 0.7 end C.bring() check(math.abs(two.x) < 0.01 and math.abs(two.z + 0.9) < 0.01 and math.abs(two.y + 0.32) < 0.01, "with a crate on one side and a hole on the other, behind, on the step below")
+    high = function() return 1 end C.bring() check(math.abs(two.x) < 0.01 and math.abs(two.z) < 0.01, "if nowhere will do, where player 1 stands")
+    ground = {} C.bring() check(math.abs(two.x - 0.9) < 0.01, "and if the floor is not seen, on the right") ground, high = { true, true }, nil
 end
 do  -- the pace
     local GAIT = "local C, N, log, comp, addr, abs, min, max, floor, sqrt, pi, os = ...\n" .. cut("C.gait_setup = function()", "---------------------------------------------------------------- passages with an animation")
@@ -1516,8 +1520,8 @@ do  -- ammo and items
 end
 do                                                  -- which controller belongs to each player
     local list, active, C = {}, nil, { own_shake = function() end, own_wave = function() end }
-    local function dev(id, merged) local d d = { at = id * 10, get_address = function() return d.at end, add_ref = function() return d end,
-        call = function(_, m) return ({ get_DeviceKind = 1, get_Merged = merged == true, get_DeviceKindDetails = 8, get_UniqueId = id })[m] end } return d end
+    local function dev(id, merged, user, kind) local d d = { at = id * 10, get_address = function() return d.at end, add_ref = function() return d end,
+        call = function(_, m) return ({ get_DeviceKind = 1, get_Merged = merged == true, get_DeviceKindDetails = kind or 8, get_UniqueId = id, get_UserIndex = user })[m] end } return d end
     local all = { call = function(_, m, i) return m == "get_Count" and #list or list[(i or 0) + 1] end }
     local is = { call = function() return active end }
     local find = assert(load("local C, sdk, log, single, addr, try = ...\n" .. cut("local PADS = ", "-- A DualSense vibrates with one") .. "\nreturn find_pad"))(C,
@@ -1531,5 +1535,15 @@ do                                                  -- which controller belongs 
     list = { both, p1, p2 } find() check(C.pad == p2, "and when it comes back it is still the same one")
     local new = dev(30) list = { both, p1, new } find() check(C.pad == nil, "one with another number does not come in at once") for _ = 1, 4 do find() end check(C.pad == new and C.pad1 == p1, "but after two seconds it is player 2's")
     local back = dev(31) list, active = { both, new }, p1 find() list, active = { both, new, back }, back for _ = 1, 9 do find() end check(C.pad == new and C.pad1 == back, "and if the one that comes back is player 1's, each one keeps their own")
+    -- the controllers of a headset, which count as one more of player 1's user
+    local a, b, sense, other = dev(40, false, 0), dev(41, false, 1), dev(42, false, 0, 10), dev(43, false, 0)
+    for _, k in ipairs({ "pad", "pad1", "pad_id", "pad1_id", "no_pad", "pads_s" }) do C[k] = nil end
+    list, active = { both, a, sense, b }, a find() check(C.pad == b and C.pad1 == a, "the controllers of a headset do not take player 2's place, even if they are first in the list")
+    for _, k in ipairs({ "pad", "pad1", "pad_id", "pad1_id", "no_pad" }) do C[k] = nil end
+    list = { both, a, sense } find() check(C.pad == sense, "with nothing better, any other controller will do") list = { both, a, sense, b } find() check(C.pad == b and C.pad1 == a, "but the good one takes over as soon as it is turned on")
+    active = sense for _ = 1, 9 do find() end check(C.pad == b, "and keeps it") active = a
+    for _, k in ipairs({ "pad", "pad1", "pad_id", "pad1_id", "no_pad" }) do C[k] = nil end
+    list = { both, other, a, b } find() check(C.pad == b, "one of player 1's own user is not player 2's either")
+    list = { both, other, a } for _ = 1, 9 do find() end check(C.pad == other, "unless theirs is gone and it is the only one left") list = { both, other, a, b } find() check(C.pad == b, "until it comes back")
 end
 os.exit(bad == 0 and 0 or 1)

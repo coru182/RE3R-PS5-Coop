@@ -48,20 +48,34 @@ end
 local PADS = sdk.find_type_definition("via.hid.GamePad")
 local function find_pad()
     local is = single("InputSystem")
-    local active = is and addr(is:call("get_ActiveUserDevice")) or 0
-    local devs, pick, seen, one, new = sdk.call_native_func(nil, PADS, "get_ConnectingDevices"), nil, {}, nil, nil
+    local first = is and is:call("get_ActiveUserDevice")
+    local active = addr(first)
+    local devs, pick, seen, one, new, better = sdk.call_native_func(nil, PADS, "get_ConnectingDevices"), nil, {}, nil, nil, nil
+    -- Whoever holds controller 1 may have something else connected that counts as one more, such as the controllers of a headset. One of the
+    -- same user as controller 1, or that is not a DualShock 4 or a DualSense, is player 2's only if there is no other.
+    local user = (C.pad1 or first) and (C.pad1 or first):call("get_UserIndex")
+    local function good(d) local k = d:call("get_DeviceKindDetails") return k >= 5 and k <= 9 and k ~= 7 and (user == nil or d:call("get_UserIndex") ~= user) end
     for i = 0, (devs and devs:call("get_Count") or 0) - 1 do
         local d = devs:call("get_Item", i)
         if d and d:call("get_DeviceKind") == 1 and d:call("get_Merged") ~= true and d:call("get_DeviceKindDetails") > 4 then
-            local id = d:call("get_UniqueId")
-            seen[#seen + 1] = tostring(id) .. (addr(d) == active and " (active)" or "")
-            if C.pad_id then if id == C.pad_id then pick = d elseif addr(d) ~= active and active ~= 0 and id ~= C.pad1_id then new = new or d end
-            elseif addr(d) ~= active and active ~= 0 then pick = pick or d end
+            local id, free = d:call("get_UniqueId"), addr(d) ~= active and active ~= 0
+            seen[#seen + 1] = string.format("%s%s, kind %s, user %s", tostring(id), addr(d) == active and " (active)" or "", tostring(d:call("get_DeviceKindDetails")), tostring(d:call("get_UserIndex")))
+            if C.pad_id then
+                if id == C.pad_id then pick = d
+                elseif free and id ~= C.pad1_id then
+                    if not new or not good(new) and good(d) then new = d end
+                    if good(d) then better = better or d end
+                end
+            elseif free and (not pick or not good(pick) and good(d)) then pick = d end
             if d ~= pick and (addr(d) == active or not one) then one = d end
         end
     end
-    local s = table.concat(seen, ", ")
+    local s = table.concat(seen, "; ")
     if s ~= C.pads_s then C.pads_s = s log.info("controllers: " .. s) end
+    if pick and C.pad_id and better and not good(pick) then      -- the real one has just been turned on
+        log.info("controller " .. tostring(C.pad_id) .. " leaves player 2 for a better one")
+        pick, C.pad_id = better, nil
+    end
     -- A controller that turns off can come back with another number: if player 2's is missing and there is one that is not player 1's, it is that one.
     C.no_pad = not pick and new and (C.no_pad or 0) + 1 or nil
     if C.no_pad and C.no_pad >= 4 then pick, C.pad_id, C.no_pad = new, nil, nil end
@@ -1565,9 +1579,11 @@ local function free_part(x, y, z, dx, dy, dz)   -- how much of the camera's arm 
             if f then log.info(string.format("wall filter: layer %s, mask %x", tostring(f:call("get_Layer")), f:call("get_MaskBits")))
             elseif C.n > (wall.told or 600) then wall.told = math.huge log.info("no wall filter") end
         end
-        local w = wall.filter and C.p2 and C.p2:call("get_WallHitChecker")
+        local who = C.p2 or C.p1                    -- before player 2 is there, player 1's
+        local w = wall.filter and who and who:call("get_WallHitChecker")
         if not w then return 1 end
         local l = sqrt(dx * dx + dy * dy + dz * dz)
+        if l < 0.05 then return 1 end
         local m = (l + 0.2) / l
         local h = w:call("castRay(via.vec3, via.vec3, via.physics.FilterInfo)", Vector3f.new(x, y, z), Vector3f.new(x + dx * m, y + dy * m, z + dz * m), wall.filter)
         if not h then return 1 end
@@ -1580,6 +1596,10 @@ local function free_part(x, y, z, dx, dy, dz)   -- how much of the camera's arm 
     wall.off = true
     log.info("camera without wall check: " .. tostring(e))
     return 1
+end
+function C.facing(fx, fy, fz)                    -- the turn of a camera that looks that way
+    local a, b = math.atan(fx * C.sign, fz * C.sign) / 2, -math.asin(max(-1, min(1, fy * C.sign))) / 2
+    return Quaternion.new(cos(a) * cos(b), cos(a) * sin(b), sin(a) * cos(b), -sin(a) * sin(b))
 end
 local function aim_camera()
     if not cam.on or not C.tr2 then return end
@@ -1596,28 +1616,30 @@ local function aim_camera()
         C.yaw, C.pitch = math.atan(d.x, d.z), -0.12
     end
     local p = C.tr2:call("get_Position")
-    local want = C.hold and 1.05 or 2.1
-    C.dist = (C.dist or want) + (want - (C.dist or want)) * 0.18
     local cp = cos(C.pitch)
     local fx, fy, fz = sin(C.yaw) * cp, sin(C.pitch), cos(C.yaw) * cp
     local rx, rz = -cos(C.yaw), sin(C.yaw)
-    local side = 0.42
-    local dx, dy, dz = rx * side - fx * C.dist, -fy * C.dist, rz * side - fz * C.dist
-    local k = free_part(p.x, p.y + 1.5, p.z, dx, dy, dz)
-    wall.k = k < wall.k and k or wall.k + (k - wall.k) * 0.12    -- it moves closer at once and away slowly
-    C.view2 = { x = p.x + dx * wall.k, y = p.y + 1.5 + dy * wall.k, z = p.z + dz * wall.k, fx = fx, fy = fy, fz = fz }
-    local v, e = C.view2, C.shake_step()
-    if e then                                   -- the shake of the shot moves what is seen, not where it aims
-        v = { x = v.x + rx * e[1] + fx * e[3], y = v.y + e[2] + fy * e[3], z = v.z + rz * e[1] + fz * e[3] }
-        local yaw, pitch = C.yaw + e[5], C.pitch + e[4]
+    -- Where the game would have it, with the settings of their own character (camera.lua). Without them, over the shoulder.
+    local e, x, y, z, dx, dy, dz = C.real and C.eye and C.eye.step(C.facing(fx, fy, fz), C.yaw, fx, fy, fz, p) or nil, p.x, p.y + 1.5, p.z, 0, 0, 0
+    if e then x, y, z, dx, dy, dz = e.ax, e.ay, e.az, e.x - e.ax, e.y - e.ay, e.z - e.az
+    else
+        local want, side = C.hold and 1.05 or 2.1, 0.42
+        C.dist = (C.dist or want) + (want - (C.dist or want)) * 0.18
+        dx, dy, dz = rx * side - fx * C.dist, -fy * C.dist, rz * side - fz * C.dist
+    end
+    local k = free_part(x, y, z, dx, dy, dz)
+    wall.k = k < wall.k and k or wall.k + (k - wall.k) * (e and C.eye.away() or 0.12)      -- it moves closer at once and away slowly
+    C.view2 = { x = x + dx * wall.k, y = y + dy * wall.k, z = z + dz * wall.k, fx = fx, fy = fy, fz = fz }
+    local v, q = C.view2, C.shake_step()
+    if q then                                   -- the shake of the shot moves what is seen, not where it aims
+        v = { x = v.x + rx * q[1] + fx * q[3], y = v.y + q[2] + fy * q[3], z = v.z + rz * q[1] + fz * q[3] }
+        local yaw, pitch = C.yaw + q[5], C.pitch + q[4]
         fx, fy, fz = sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)
     end
     cam.tr:call("set_Position", Vector3f.new(v.x, v.y, v.z))
-    local zx, zy, zz = fx * C.sign, fy * C.sign, fz * C.sign
-    local a, b = math.atan(zx, zz) / 2, -math.asin(max(-1, min(1, zy))) / 2
-    cam.tr:call("set_Rotation", Quaternion.new(cos(a) * cos(b), cos(a) * sin(b), sin(a) * cos(b), -sin(a) * sin(b)))
-    C.fov2 = cam.fov
-    if cam.fov then cam.c:call("set_FOV", cam.fov) end
+    cam.tr:call("set_Rotation", C.facing(fx, fy, fz))
+    C.fov2 = e and e.fov or cam.fov
+    if C.fov2 then cam.c:call("set_FOV", C.fov2) end
 end
 
 ---------------------------------------------------------------- feet
@@ -2867,16 +2889,28 @@ C.stay_setup = function()
         return id, e and e:call("get_CurrentStep") or -1
     end
     local function floor_at(p) return free_part(p.x, p.y + 1, p.z, 0, -4, 0) < 0.98 end
-    function C.beside()                             -- next to player 1, on the side with room; also how they are turned and where they look
+    -- Next to player 1, where there is room and floor at about their height: first on the sides, then behind, in front and in between,
+    -- and then the same closer. If nowhere will do, where they stand; and if the rays do not see their floor either, on the right.
+    local SIDES = { { 1, 0, "on the right" }, { -1, 0, "on the left" }, { 0, -1, "behind" }, { 0, 1, "in front" }, { 0.7, -0.7, "behind, on the right" }, { -0.7, -0.7, "behind, on the left" },
+        { 0.7, 0.7, "in front, on the right" }, { -0.7, 0.7, "in front, on the left" } }
+    local function spot(p, x, z)
+        for _, far in ipairs({ 0.9, 0.6 }) do
+            for _, k in ipairs(SIDES) do
+                local dx, dz = (x.x * k[1] + z.x * k[2]) * far, (x.z * k[1] + z.z * k[2]) * far
+                if free_part(p.x, p.y + 1, p.z, dx * 1.3, 0, dz * 1.3) >= 0.95 then
+                    local d = free_part(p.x + dx, p.y + 1, p.z + dz, 0, -1.6, 0) * 1.6 + 0.2         -- from a metre above, how far the floor is
+                    if d > 0.6 and d < 1.75 then return Vector3f.new(p.x + dx, p.y + 1 - d, p.z + dz), k[3] end
+                end
+            end
+        end
+        if floor_at(p) then return Vector3f.new(p.x, p.y, p.z), "in the same place" end
+        return Vector3f.new(p.x + x.x * 0.9, p.y, p.z + x.z * 0.9), "on the right, without seeing the floor"
+    end
+    function C.beside()                             -- also how they are turned and where they look
         local t = C.p1:call("get_GameObject"):call("get_Transform")
         local p, x, z = t:call("get_Position"), t:call("get_AxisX"), t:call("get_AxisZ")
-        local to
-        for _, k in ipairs({ { x, 1 }, { x, -1 }, { z, -1 }, { z, 1 } }) do
-            local dx, dz = k[1].x * k[2] * 0.9, k[1].z * k[2] * 0.9
-            local q = Vector3f.new(p.x + dx, p.y, p.z + dz)
-            to = to or q                            -- if there is no room on either side, to the right as usual
-            if free_part(p.x, p.y + 1, p.z, dx * 1.3, 0, dz * 1.3) >= 0.95 and floor_at(q) then to = q break end
-        end
+        local to, how = spot(p, x, z)
+        told(string.format("next to player 1: %s, %.2f m higher", how, to.y - p.y))
         return to, t:call("get_Rotation"), z
     end
     function C.bring()
@@ -5056,6 +5090,7 @@ end
 C.bag_setup()
 function C.forget()                             -- player 2's character is gone, or another one replaces it
     if C.bag_close then C.bag_close() end
+    if C.eye then C.eye.reset() end
     C.p2, C.ctrl, C.ord, C.tr2, C.ord_addr, C.view2 = nil, nil, nil, nil, nil, nil
     voice.seq, voice.fsm = nil, nil
     heard.at, heard.gun1, heard.hand, heard.tag2, heard.seen, heard.made, heard.wait, heard.asked, heard.mute, heard.last = {}, nil, nil, nil, nil, nil, nil, nil, nil, 0
@@ -5089,6 +5124,8 @@ if __playable then
         wounds = wounds, grabbed = grabbed, hit = life.on_hit, busy = busy, side = C.beside, gun = function() return gun end,
         settle = function() spawn.stage, C.armed = "ready", true end, let_go = let_go })
 end
+-- Player 2's camera and reticle, with the numbers of the game (camera.lua).
+if __camera then try("the camera of player 2", __camera, C, { try = try, comp = comp, addr = addr, single = single, obj = obj, main = main_camera }) end
 -- Handing things over between both players (give.lua).
 if __give then try("give", __give, C, { try = try, single = single, addr = addr, obj = obj, names = NAMES, arsenal = arsenal, gun = function() return gun end }) end
 if not C.R then C.who = "companion" end
@@ -5138,6 +5175,7 @@ re.on_application_entry("LateUpdateBehavior", function()
     if C.n % 30 == 10 and not C.menu then try("lights", C.lights, cam.on == true) end
     try("camera 2", aim_camera)
     if C.real then try("camera of player 2", C.R.after) end
+    if C.eye and cam.on then try("camera of player 1", C.eye.watch) end
     try("ear", listen)
     if C.p2 and C.p1 and ready >= 16 then
         if C.n % 60 == 30 then try("sound", voices) end
@@ -5171,6 +5209,7 @@ re.on_frame(function()
         if not C.menu and menu_open() then C.menu = true end    -- when the pause opens, what is drawn goes away in that same frame
         hud.life(C.name1, C.name2)
         C.bag_draw()
-        if C.hold and not C.menu and (gun.cat or 0) < C.knife then hud.cross() end      -- knives and grenades have none in the game either
+        -- The game's own reticle. The cross drawn here is only for when that one is not available; knives and grenades have none in the game either.
+        if not C.menu and not (C.eye and C.eye.reticle(gun)) and C.hold and (gun.cat or 0) < C.knife then hud.cross() end
     end)
 end)

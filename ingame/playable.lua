@@ -127,6 +127,7 @@ function __playable(C, H)
         if not w then return want, what end
         local x, y, z, busy = X.run(sight)
         local from, to = Vector3f.new(x, y, z), Vector3f.new(x + v.fx * want, y + v.fy * want, z + v.fz * want)
+        local wall, aim = math.huge, false          -- aim: there is something to aim at under the reticle, and nothing of the scenery before it
         R.rays = R.rays or {}
         for i, n in ipairs(RAYS) do
             local f = R.rays[i]
@@ -138,13 +139,16 @@ function __playable(C, H)
             local h = f and w:call("castRay(via.vec3, via.vec3, via.physics.FilterInfo)", from, to, f)
             local p = h and h:get_field("Position")
             local d = p and sqrt((p.x - x) ^ 2 + (p.y - y) ^ 2 + (p.z - z) ^ 2)
-            if d and d > 0.01 and d < want then want, what = d, i end
+            if d and d > 0.01 then
+                if i == 1 then wall = d elseif i == 3 then aim = d <= wall end
+                if d < want then want, what = d, i end
+            end
         end
-        return want, what, busy
+        return want, what, busy, aim
     end
     local function distance(v)
         local at = addr(R.mine.far)
-        local want, what, busy = reach(v)
+        local want, what, busy, aim = reach(v)
         local now = R.far and X.get(at + 0x10, "f") or want
         now = want + (now - want) * (busy and 0.2 ^ (1 / 12) or 0.5 ^ (1 / 30))      -- 80 % in 0.2 s while they turn or walk, half in 0.5 s if not
         X.set(at + 0x10, "f", now, now) X.set(at + 0x34, "f", want)
@@ -152,7 +156,7 @@ function __playable(C, H)
             R.fars = (R.fars or 0) + 1
             told(string.format("the reticle marks %s, at %.1f m", FAR[what] or "nothing", want))
         end
-        R.far = { what = C.hold and what or nil, want = want, now = now }
+        R.far = { what = C.hold and what or nil, want = want, now = now, aim = aim }
     end
     local function view()                           -- player 2's camera, written like the game's
         local v, r, f = C.view2 or R.first, Z.r, X.set                              -- until the screen splits, one behind them
@@ -241,7 +245,7 @@ function __playable(C, H)
         { "camera.MainCameraController", "exitCameraShake" },
         { "camera.TwirlerCameraControllerRoot", "setPitch setYaw setPitchRange setYawRange resetPitchRange resetYawRange" },
         { "VibrationManager", "requestAdd requestUpdate requestStop requestTriggerHDVibration" },
-        { "gui.GUIMaster", "drawReticle drawUseItemInfo openTutorial" },
+        { "gui.GUIMaster", "drawUseItemInfo openTutorial" },
         { "gamemastering.MainFlowManager", "goGameOver goGameOverSimple goGameOverWhite" },
         { "EnemyManager", "areachangePlayer movePlayerSafeRoom" },
         { "escape.EsPlayerMoveSystem", "UpdateChangeFPSMode" },
@@ -266,6 +270,8 @@ function __playable(C, H)
         -- the usual ones first and then the context: if they share a function, the same entry does both things
         for _, g in ipairs(QUIET) do methods(g[1], g[2], function(m) sdk.hook(m, mute, nil) end) end
         methods("survivor.player.PlayerCondition", "onHitDamage", function(m) sdk.hook(m, H.hit, nil) end)
+        -- The reticle of player 2 is not for player 1's screen: when the game asks for it is written down, and it shows on their half (camera.lua).
+        methods("gui.GUIMaster", "drawReticle", function(m) sdk.hook(m, function() if X.inside() then R.mark = C.n return SKIP end end, nil) end)
         methods("camera.CameraSystem", "entryCameraRecoil", function(m)
             sdk.hook(m, function(args)
                 if not X.inside() then return end
@@ -795,11 +801,12 @@ function __playable(C, H)
     function R.control()                            -- every frame
         local c = C.p2
         if not c then return end                    -- it is leaving
-        local b, lx, ly, rx, ry = 0, 0, 0, 0, 0
+        local b, lx, ly, rx, ry, tx, ty = 0, 0, 0, 0, 0, 0, 0
         if C.pad and not C.menu and not C.off2 then
             b = C.pad:call("get_Button") or 0
             local l, r = C.pad:call("get_AxisL"), C.pad:call("get_AxisR")
             lx, ly, rx, ry = l.x, l.y, r.x, __session.tilt(r.y)
+            if C.eye and C.eye.ready() then r = C.pad:call("get_RawAxisR") tx, ty = r.x, __session.tilt(r.y) end      -- what the game's own camera reads
             if C.down then b, lx, ly = 0, 0, 0 end
         end
         local down = b & ~prev
@@ -814,8 +821,12 @@ function __playable(C, H)
         C.order = C.jog and 8 or 1
         rx, ry = abs(rx) < 0.18 and 0 or rx, abs(ry) < 0.18 and 0 or ry
         if C.yaw then
-            local k = __session.turn(C.hold and 1.3 or 2.6, C.hold)
-            local up, side = C.jump_step(rx ~= 0 or ry ~= 0)
+            -- As fast as the same stick turns player 1's (camera.lua); without the game's numbers, at a speed of the mod's own.
+            local left, rise, moved
+            if C.eye then left, rise, moved = C.eye.turn(tx, ty, C.hold, dt) end
+            local k = __session.turn(left and 1 or C.hold and 1.3 or 2.6, C.hold)
+            if left then left, rise = left * k, rise * k else left, rise, moved = -rx * k * dt, ry * k * 0.7 * dt, rx ~= 0 or ry ~= 0 end
+            local up, side = C.jump_step(moved)
             local w = R.twirl                       -- its animation asks for the quick turn: where it has to end and in how long
             if w then
                 w.from = w.from or C.yaw
@@ -824,9 +835,9 @@ function __playable(C, H)
                 local p = min(1, w.t / w.n)
                 C.yaw = w.from + (w.to - w.from) * p * p * (3 - 2 * p)
                 if p == 1 or abs(rx) > 0.5 and w.t > 6 then R.twirl = nil end
-            else C.yaw = C.yaw - rx * k * dt end
+            else C.yaw = C.yaw + left end
             C.yaw = (C.yaw + side) % (2 * pi)
-            C.pitch = max(-1.0, min(0.9, C.pitch + ry * k * 0.7 * dt + up))
+            C.pitch = C.eye and C.eye.pitch(C.pitch, rise + up, dt) or max(-1.0, min(0.9, C.pitch + rise + up))
         end
         lx, ly = C.stick(lx, ly)
         local m, yaw = min(1, sqrt(lx * lx + ly * ly)), C.yaw or 0

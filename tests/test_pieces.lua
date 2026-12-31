@@ -19,6 +19,7 @@ local function thing(ty, name)
         if f == "get_Name" then return o.name elseif f == "get_Parent" then return o.up elseif f == "get_Position" then return o.p elseif f == "set_Position" then o.p = a
         elseif f == "getPlayStateNamesCount" then return #(o.states or {}) elseif f == "getPlayStateNames(System.UInt64)" then return o.states[a + 1]
         elseif f == "get_PlayState" then return o.now elseif f == "set_PlayState" then o.now, o.count = a, (o.count or 0) + 1
+        elseif f == "set_Play" then o.play = a elseif f == "set_PlayFrame" then o.frame, o.frames = a, (o.frames or 0) + 1 elseif f == "set_Visible" then o.visible = a
         elseif f == "set_UVPatternNo" then o.uv = a elseif f == "set_ForceInvisible" then o.gone = a elseif f == "set_Message" then o.text = a
         elseif f == "get_Size" or f == "get_FontSize" then return { get_field = function() return 10 end } elseif f == "get_FontSlot" then return 0
         else error("unexpected method " .. f) end
@@ -49,6 +50,8 @@ local function arrow(name) return { name, "Panel", CROSS, { { "c_slot", "Panel",
 local function item(name) return { name, "Panel", { "DEFAULT", "FOCUS", "SELECT", "UNFOCUS" }, { { "icon_command", "Texture" }, { "m_command", "Text" }, { "c_selector", "Panel", nil, { { "m_num", "Text" }, { "arrow_l", "Texture" }, { "arrow_r", "Texture" } } } } } end
 local grid = {} for i = 0, 19 do grid[i + 1] = slot(string.format("c_slot_item%02d", i)) grid[i + 1][4][5][3] = SLOT end
 grid[21] = { "c_dup_slot_move", "Panel", { "DEFAULT" }, { slot("c_dup_slot") } } grid[21][4][1][3] = { "DEFAULT", "FADE_IN", "DEFAULT_W", "FADE_IN_W" }
+local TINTS, KINDS = { "DEFAULT", "RED", "BLUE", "GREEN" }, { "TYPE0", "TYPE1", "TYPE2", "TYPE3", "TYPE4", "TYPE5", "TYPE6", "TYPE7", "TYPE8", "TYPE9", "TYPE0_S", "TYPE2_S" }
+local function kinds() local t = {} for i, k in ipairs(KINDS) do t[i] = { "c_" .. k:lower(), "Panel", { "DEFAULT", "TO_CONCENTRATE" } } end return t end
 local TREE = {
     EsInventorySlotBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_position_move", "Panel", nil, { { "mode", "Panel", { "DEFAULT", "LINE3" }, { { "c_pointer_move", "Panel", { "FADE_IN" } }, { "c_command", "Panel", { "DEFAULT", "FADE_IN" }, { { "list_command", "Panel", nil, { { "c_command_bg", "Panel", { "size_1", "size_2", "size_3" } }, item("si_command00"), item("si_command01"), item("si_command02") } } } }, { "c_list", "Panel", { "DEFAULT", "LINE3" }, grid } } } } } } } },
     EsRemainingBulletBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_type", "Panel", { "TYPE0", "TYPE1", "TYPE2", "TYPE4" }, { { "c_type0", "Panel", { "DEFAULT", "FULL", "EMPTY" }, { { "m_num0", "Text" }, { "m_num1", "Text" } } },
@@ -56,6 +59,8 @@ local TREE = {
     EsShortcutBehavior = { { "c_shortcut", "Panel", { "DEFAULT", "FADE_IN", "FADE_OUT" }, { arrow("c_slot_top"), arrow("c_slot_right"), arrow("c_slot_bottom"), arrow("c_slot_left"), { "c_key", "Panel", { "DEFAULT", "REGISTER" } },
         { "c_assist_move", "Panel", nil, { { "c_assist_position", "Panel", { "TOP", "TOP_W", "LEFT", "LEFT_W" }, { { "c_assist_comp", "Panel", nil, { { "m_text", "Text" } } } } } } } } } },
     GeneralGuideBehavior = { { "main", "Panel", nil, { { "c_header", "Panel" }, { "c_guide", "Panel", { "DEFAULT", "FADE_IN", "FADE_OUT" }, { { "m_guide", "Text" }, { "m_btn", "Text" }, { "sheet1", "Panel" } } }, { "c_blur", "Panel" } } } },
+    EsReticleBehavior = { { "main", "Panel", { "FADE_IN", "FADE_OUT" }, { { "c_color", "Panel", TINTS, { { "c_reticle_type", "Panel", KINDS, kinds() } } },
+        { "c_color_sight", "Panel", TINTS, { { "c_sight_type", "Panel", { "TYPE0_S", "TYPE2_S" } } } } } } },
     EsInventoryVitalBehavior = { { "main", "Panel", { "FADE_IN" }, { { "otra", "Panel" } } } },
 }
 local lines, made, live = {}, {}, true
@@ -158,6 +163,29 @@ do                                                      -- what never runs out, 
     check(icon.pic == "setWeaponIconTexture11" and icon.parts == 257, "with its parts, the picture that shows them")
     local n = #pics P.step(true) P.slots(view) check(#pics == n, "asked for only once") view.list[0].parts = 256 P.step(true) P.slots(view) check(icon.parts == 256, "and again if they change")
     view.list[0] = one P.step(true) P.slots(view) check(num.kids.c_num_cr.kids.m_num.text == "30" and icon.parts == 0, "and back")
+end
+do                                                      -- the reticle
+    local g = made.re3coop_ps5_reticle.g
+    local M = g.view.kids.main local Cc, dot = M.kids.c_color, M.kids.c_color_sight
+    local Ty = Cc.kids.c_reticle_type local pistol, sub, shot = Ty.kids.c_type0, Ty.kids.c_type2, Ty.kids.c_type1
+    check(made.re3coop_ps5_reticle.drawn == false, "the reticle waits hidden")
+    P.step(true) check(P.reticle({ cat = 0, ty = 3, bye = true }) == true and made.re3coop_ps5_reticle.drawn == false, "nothing goes away if there was nothing")
+    P.step(true) check(P.reticle({ cat = 9, ty = 46, rate = 0 }) == true and made.re3coop_ps5_reticle.drawn == false, "a knife has none")
+    P.step(true) check(P.reticle({ cat = 0, ty = 3, rate = 0, tint = 3, laser = 0 }) == true and made.re3coop_ps5_reticle.drawn == true and M.now == "FADE_IN" and Ty.now == "TYPE0" and pistol.now == "DEFAULT" and pistol.play == false and pistol.frame == 0 and Cc.now == "DEFAULT", "a pistol: its own, open")
+    x, y = where(g, 960, 540, 4) check(math.abs(x - 480) < 0.1 and math.abs(y - 540) < 0.1, "in the middle of their half")
+    check(dot.gone == true, "without a laser")
+    P.step(true) P.reticle({ cat = 0, ty = 3, rate = 42.5, tint = 3 }) check(pistol.frame == 42.5 and pistol.play == false, "it closes as the aim settles") local n = pistol.frames
+    P.step(true) P.reticle({ cat = 0, ty = 3, rate = 42.5, tint = 3 }) check(pistol.frames == n, "without repeating it")
+    P.step(true) P.reticle({ cat = 0, ty = 3, rate = 100, tint = 3 }) check(pistol.now == "TO_CONCENTRATE" and pistol.play == true and pistol.frame == 42.5, "settled: it lights up, and that animation does play")
+    P.step(true) P.reticle({ cat = 0, ty = 3, rate = 20, tint = 1 }) check(pistol.now == "DEFAULT" and pistol.play == false and pistol.frame == 20 and Cc.now == "BLUE", "moving opens it again, in the colour chosen")
+    P.step(true) P.reticle({ cat = 2, ty = 21, rate = 20, tint = 3, sight = true, laser = 2 })
+    check(Ty.now == "TYPE2_S" and Ty.kids.c_type2_s.frame == 20 and dot.gone == false and dot.visible == true and dot.now == "GREEN" and dot.kids.c_sight_type.now == "TYPE2_S", "a rifle with its laser")
+    P.step(true) P.reticle({ cat = 2, ty = 21, rate = 20, tint = 3 }) check(Ty.now == "TYPE2" and sub.frame == 20 and sub.now == "DEFAULT" and dot.gone == true, "and without it")
+    P.step(true) P.reticle({ cat = 1, ty = 11, rate = 5, tint = 3 }) check(Ty.now == "TYPE1" and shot.frame == 5, "the shotgun has its own")
+    P.step(true) P.reticle({ cat = 7, ty = 49, rate = 5, tint = 3 }) check(Ty.now == "TYPE8", "and the rocket launcher that never runs out")
+    P.step(true) P.reticle({ cat = 18, ty = 50, rate = 5, tint = 3 }) check(Ty.now == "TYPE9", "and the biggest one")
+    P.step(true) P.reticle({ bye = true }) check(M.now == "FADE_OUT", "lowering the weapon it fades out") P.step(true) P.step(true) check(made.re3coop_ps5_reticle.drawn == false, "and hides")
+    P.step(true) P.reticle({ cat = 0, ty = 3, rate = 0, tint = 3 }) check(M.now == "FADE_IN" and pistol.now == "DEFAULT" and pistol.frame == 0, "and starts over the next time")
 end
 P.on = false P.step(true) check(P.slots(view) == nil and P.ammo(1, 1) == nil, "turned off, the other file draws") P.on = true
 P.step(false) P.step(false) check(made.re3coop_ps5_slots.drawn == false, "they hide during the pause")
