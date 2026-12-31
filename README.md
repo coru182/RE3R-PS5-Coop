@@ -109,7 +109,8 @@ Player 1 plays with the game's normal controls.
 | Break free from a grab | Player 2 | Tap **Cross** |
 | Open a door | Player 2 | Walk into it |
 | Cross a half-open shutter or a narrow gap | Player 2 | **Cross** next to it |
-| Dodge / quick turn | Player 2 | **R1** / **left stick back + Circle**, the same as player 1 |
+| Dodge / quick turn | Player 2 | **R1** / **left stick back + Circle**, the same as player 1. As in the campaign, Jill steps aside, while Carlos charges and, timed right, punches |
+| Put the camera behind | Player 2 | **R3** |
 | Help player 2 up | Player 1 | Stand next to them for a few seconds |
 
 Games never receive the Create button, which is why joining uses the touchpad.
@@ -166,10 +167,11 @@ Tested on a PS5 Pro, mostly on the opening section of the game.
 | Split screen, cameras, lighting | Works on console |
 | Player 2 moving, aiming, firing, switching weapons | Works on console |
 | Player 2 reloading | Works on console |
-| Carlos with Jill's shotgun and magnum | Works on console. That the reload of the shotgun takes him no longer than it takes her, and that R2 cuts it short to fire, are not yet confirmed on console |
+| Carlos with Jill's shotgun and magnum | Works on console |
 | Carlos's weapon pointing at the reticle | Works on console |
-| Carlos's knife and grenades: using them, picking them up and sharing them | New in build 42, not yet confirmed on console |
-| Player 2's camera and reticle, the same as player 1's: distances, zoom, turning speed | New in build 43, not yet confirmed on console. Until then the camera works with distances of its own |
+| Carlos's knife and grenades: using them, picking them up and sharing them | Works on console |
+| Player 2's camera and reticle, the same as player 1's: distances, zoom, turning speed | Works on console |
+| The turns that player 2's camera makes by itself: R3, quick turn, grabs, after a perfect dodge | New in build 44, not yet confirmed on console |
 | Doors, picking up ammo and healing items | Works on console. Key items and weapons, other than grenades, are left for player 1 |
 | Inventory, D-pad shortcuts, combining ammo with weapons | Works on console |
 | Enemies chasing and grabbing player 2, breaking free, being helped up | Works on console. Bosses and Nemesis stay with player 1 |

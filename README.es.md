@@ -56,7 +56,8 @@ El jugador 1 usa los controles de siempre.
 | Soltarse de un agarre | Jugador 2 | Tocar **X** varias veces |
 | Abrir una puerta | Jugador 2 | Caminar contra ella |
 | Pasar por una persiana a medio abrir o un hueco angosto | Jugador 2 | **X** al lado |
-| Esquivar / media vuelta | Jugador 2 | **R1** / **stick izquierdo atrás + Círculo**, igual que el jugador 1 |
+| Esquivar / media vuelta | Jugador 2 | **R1** / **stick izquierdo atrás + Círculo**, igual que el jugador 1. Como en la campaña, Jill se corre y Carlos embiste y, si es justo a tiempo, pega una piña |
+| Centrar la cámara | Jugador 2 | **R3** |
 | Levantar al jugador 2 | Jugador 1 | Quedarse al lado unos segundos |
 
 **Quién es el jugador 2.** Carlos mientras el jugador 1 es Jill, y Jill mientras el jugador 1 es Carlos. Si en ese momento la historia tiene su propio acompañante, sigue por su cuenta, así que puede haber dos iguales por un rato.

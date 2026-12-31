@@ -70,6 +70,25 @@ re.on_frame(function()
         say("damage to what took the place of an old record: " .. broken)
         C.pick(1)
         R.lend(C.p1:call("get_GameObject")) R.lend()
+        -- the turn after a perfect dodge, asked for each player; and one of the moves that choose the camera's setting
+        local cs, point, move = s("offline.camera.CameraSystem"), sdk.create_instance("offline.NoticePoint"):add_ref(), sdk.create_instance("offline.escape.player.action.EsPlayerAction_ForceCamKind"):add_ref()
+        cs:call("StartDodgeForceTwirler", point, 0.5, true, true)
+        local one = R.lock ~= nil
+        R.as(function() cs:call("StartDodgeForceTwirler", point, 0.5, true, true) end)
+        local two = R.lock ~= nil and string.format("%.2f %s", R.lock.n, tostring(R.lock.up))
+        cs:call("EndDodgeForceTwirler")
+        local still = R.lock ~= nil
+        R.as(function() move:call("start(via.behaviortree.ActionArg)", nil) move:call("end(via.behaviortree.ActionArg)", nil) cs:call("EndDodgeForceTwirler") end)
+        say(string.format("perfect dodge: player 1's holds camera 2 %s, player 2's %s, player 1's end lets go %s, and player 2's %s", tostring(one), tostring(two), tostring(not still), tostring(R.lock == nil)))
+        -- a turn that the camera makes by itself, asked for each player
+        local cam, turn = sdk.create_instance("offline.camera.PlayerCameraController"):add_ref(), sdk.create_instance("offline.camera.ForceTwirlerParam"):add_ref()
+        turn:write_float(0x10, 0.4) turn:write_float(0x14, 1.5) turn:write_float(0x18, 0.25) turn:write_byte(0x24, 1)
+        cam:call("setForceTwirler", turn)
+        local first = R.twirl ~= nil
+        R.as(function() cam:call("setForceTwirler", turn) end)
+        local w = R.twirl or {}
+        say(string.format("a turn of the camera: player 1's in camera 2 %s, player 2's %.2f s %s %s %s", tostring(first), w.n or 0, tostring(w.free), tostring(w.over), w.yaw and string.format("%.2f %.2f", w.yaw - ((C.sign or -1) < 0 and math.pi or 0), w.pitch) or "nothing"))
+        R.twirl = nil
     elseif stage == 2 and n == 240 then
         say("pad reads " .. tostring((R.read or 0) > 100) .. ", by hand " .. tostring(R.by_hand))
         C.toggle()

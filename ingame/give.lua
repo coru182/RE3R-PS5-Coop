@@ -234,8 +234,13 @@ function __give(C, H)
         return yes
     end
     local function recall()
-        local who, back = C.p1:call("get_SurvivorType"), {}
-        for ty, had in pairs(bag.gone) do if had == who and manager():call("hasWeapon", ty) ~= true and not boxed(ty) then back[#back + 1] = ty end end
+        local who, back, stay = C.p1:call("get_SurvivorType"), {}, {}
+        for ty, had in pairs(bag.gone) do
+            local on = had == who and manager():call("hasWeapon", ty) == true
+            if had ~= who then stay[#stay + 1] = ty .. " (the other character)" elseif on or boxed(ty) then stay[#stay + 1] = ty .. (on and " (on them)" or " (item box)") else back[#back + 1] = ty end
+        end
+        table.sort(stay)
+        if #stay > 0 then told("weapons of player 2 that player 1 has: " .. table.concat(stay, ", ")) end
         for _, ty in ipairs(back) do bag.gone[ty] = nil end
         if #back > 0 then bag.rearm() told("player 1 no longer has them, they go back to player 2: " .. table.concat(back, " ")) end
     end

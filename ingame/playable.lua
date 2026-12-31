@@ -239,9 +239,9 @@ function __playable(C, H)
         { "survivor.player.PlayerLookAt", "onMainUpdateLookAtPosition onSubUpdateLookAtPosition", 3 } }      -- what the weapon and the head point at: it was player 1's reticle
     -- What moves player 1's camera, screen or controller does not get through when player 2 asks for it.
     local QUIET = {
-        { "camera.CameraSystem", "switchPlayerCamera switchPlayerSightCamera syncPlayerAngle StartDodgeForceTwirler EndDodgeForceTwirler setOverwriteParam clearOverwriteParam clearOverwriteGimmickParam switchGimmickTwirlerCamera endGimmickTwirlerCamera"
+        { "camera.CameraSystem", "switchPlayerCamera switchPlayerSightCamera syncPlayerAngle setOverwriteParam clearOverwriteParam clearOverwriteGimmickParam switchGimmickTwirlerCamera endGimmickTwirlerCamera"
             .. " requestStopGimmickCamera requestStopGimmickSyncPlayerCamera setGimmickTwirlerLimmit exitAllCameraShake applyCameraShakeOffset applyLooseShakeParam playActionCamera stopActionCamera" },
-        { "camera.PlayerCameraController", "StartDodgeForceTwirler EndDodgeForceTwirler syncPlayerAngle changeOverwriteParam" },
+        { "camera.PlayerCameraController", "syncPlayerAngle changeOverwriteParam" },
         { "camera.MainCameraController", "exitCameraShake" },
         { "camera.TwirlerCameraControllerRoot", "setPitch setYaw setPitchRange setYawRange resetPitchRange resetYawRange" },
         { "VibrationManager", "requestAdd requestUpdate requestStop requestTriggerHDVibration" },
@@ -262,6 +262,116 @@ function __playable(C, H)
         for n, left in pairs(want) do if left then told("does not exist " .. class .. "." .. n) end end
     end
     local function unit_mine(args) return R.unit ~= nil and sdk.to_int64(args[2]) == R.unit end
+
+    ------------------------------------------------ where the game makes them look
+    -- After a perfect dodge or a counter, whoever goes on aiming is turned to that enemy: the camera goes there by itself, and does not listen to
+    -- the stick until it is over (EsPlayerMoveSystem.UpdateCameraTwirler). The game asks player 1's camera for it, and turns the body to where
+    -- that one looks. For player 2 it is their own camera that goes, with the same sums, and their body follows it.
+    local BODY, MOST_LOCKED = 0x164, 4              -- EsPlayerMoveSystem: whether the body turns too; and the seconds after which the stick is given back anyway
+    local function turn(d) return (d + pi) % (2 * pi) - pi end
+    local function face(o, n, up)                   -- the game asks for it: the point of the enemy, in how many seconds, and whether it also looks up and down. True if it was player 2's
+        local mine = X.inside()
+        R.faces = (R.faces or 0) + 1
+        if R.faces <= 12 then told(string.format("player %d: after a perfect dodge the camera goes to that enemy in %.2f s%s", mine and 2 or 1, n, up and "" or ", only sideways")) end
+        if not mine then return false end
+        local move = R.cond and comp(R.cond:call("get_GameObject"), N .. "escape.EsPlayerMoveSystem")
+        if not o or not move then return true end
+        R.lock = { o = o:add_ref(), t = 0, n = max(0.05, min(3, n)), up = up, body = move:read_byte(BODY) ~= 0 }
+        move:write_byte(BODY, 0)                    -- it would turn them to where player 1 looks
+        return true
+    end
+    local function look(dt)                         -- while it lasts: how much the camera turns in this frame, to the left and up
+        local l = R.lock
+        if not l then return end
+        l.t = l.t + dt
+        if C.down or l.t > l.n + MOST_LOCKED then R.lock = nil return end
+        if l.o and l.o:call("isEnableKeep") == true then
+            local yaw, pitch = C.eye.towards(l.o:call("getPosition"))
+            if yaw then
+                if not l.yaw and (R.faces or 0) <= 12 then told(string.format("it is %.0f degrees to the side and %.0f up from where they were looking", turn(yaw - C.yaw) * 180 / pi, (pitch - C.pitch) * 180 / pi)) end
+                l.yaw, l.pitch = yaw, pitch
+            end
+        else l.o = nil end                          -- that enemy no longer counts: it stays where it was going
+        if not l.yaw then return end
+        local k = min(1, l.t / l.n)
+        local side = turn(l.yaw - C.yaw) * k
+        if l.body and l.t <= l.n / 0.8 then         -- the body, a fifth of the way on every frame of the game
+            local now = C.tr2:call("get_AxisZ")
+            local a = math.atan(now.x, now.z)
+            a = (a + turn(C.yaw + side - a) * (1 - 0.8 ^ (dt * 60))) / 2
+            C.tr2:call("set_Rotation", Quaternion.new(cos(a), 0, sin(a), 0))
+        end
+        return side, l.up and (l.pitch - C.pitch) * k or 0
+    end
+    -- Turns that the camera makes by itself (camera.ForceTwirlerParam): the quick turn, the button that puts it behind them, and the ones their
+    -- character has written for when something grabs them and the like (camera.lua). With the sums of TwirlerCameraControllerRoot.update: on
+    -- every frame it goes, of what is left, as much as the time gone by is of the whole; and with a curve, what the curve says from the start.
+    local WATCH, RESET = 2, 1024                    -- InputDefine.Kind
+    local presses = {}
+    local function pressed(name, kind)              -- as player 2
+        presses[name] = presses[name] or def("InputSystem"):get_method(name .. "(offline.InputDefine.Kind)")
+        return presses[name]:call(nil, kind) == true
+    end
+    function R.swing(w)                             -- n seconds, to that yaw and pitch (without one it stays as it is); free: the stick stops it; over: another may take its place
+        if R.twirl and not R.twirl.over then return false end
+        w.t, w.yaw0, w.pitch0 = 0, C.yaw or 0, C.pitch or 0
+        w.yaw, w.pitch = w.yaw or w.yaw0, w.pitch or w.pitch0
+        R.twirl = w
+        return true
+    end
+    local function asked(cam, p)                    -- one of their moves wants one, such as the quick turn. What must stay as it is comes with what player 1's camera has
+        if p == 0 then return end
+        local yaw, pitch, curve = X.get(p + 0x14, "f"), X.get(p + 0x18, "f"), q(p + 0x28)
+        if abs(turn(yaw - X.get(cam + 0x11C, "f"))) < 0.001 then yaw = nil else yaw = yaw + ((C.sign or -1) < 0 and pi or 0) end
+        if abs(pitch - X.get(cam + 0x118, "f")) < 0.001 then pitch = nil end
+        local w = { n = max(0, min(3, X.get(p + 0x10, "f"))), yaw = yaw, pitch = pitch, curve = curve ~= 0 and obj(sdk.to_managed_object(curve)) or nil,
+            rate = X.get(p + 0x30, "b") ~= 0 and X.get(p + 0x34, "f") or nil, free = X.get(p + 0x24, "b") ~= 0, over = X.get(p + 0x25, "b") ~= 0 }
+        if w.curve then w.curve:add_ref() end
+        local ok = R.swing(w)
+        R.twirls = (R.twirls or 0) + 1
+        if R.twirls <= 6 then told(string.format("quick turn: %.0f degrees to the side and %.0f up in %.2f s%s", turn(w.yaw - (C.yaw or 0)) * 180 / pi, (w.pitch - (C.pitch or 0)) * 180 / pi, w.n, ok and "" or ", but there was another one")) end
+    end
+    local function behind()                         -- the button for it: PlayerCameraController.onCameraUpdate
+        if R.lock or R.twirl and not R.twirl.free or not X.run(pressed, "isDown", RESET) then return end
+        local z = C.tr2:call("get_AxisZ")
+        local w = { n = 0.5, yaw = math.atan(z.x, z.z), pitch = C.eye and C.eye.level() or -pi / 18, free = true, over = true }
+        R.swing(w)
+        R.resets = (R.resets or 0) + 1
+        if R.resets <= 6 then told(string.format("the camera goes behind player 2: %.0f degrees to the side and %.0f up", turn(w.yaw - C.yaw) * 180 / pi, (w.pitch - C.pitch) * 180 / pi)) end
+    end
+    local function spin(dt)                         -- how much the one in course turns it on this frame, to the left and up
+        local w = R.twirl
+        if not w then return end
+        w.t = min(w.n, w.t + dt)
+        local p = w.n > 0 and w.t / w.n or 1
+        local k = w.curve and w.curve:call("evaluate(System.Single)", p) or w.rate or p
+        local side, rise = turn(w.yaw - C.yaw) * k, (w.pitch - C.pitch) * k
+        if w.curve then side, rise = turn(w.yaw0 + turn(w.yaw - w.yaw0) * k - C.yaw), w.pitch0 + (w.pitch - w.pitch0) * k - C.pitch end
+        if p >= 1 or w.free and X.run(pressed, "isOn", WATCH) then R.twirl = nil end
+        return side, rise
+    end
+    -- Some of their moves put the camera in a setting of their choosing (EsPlayerAction_ForceCamKind), and write it straight into player 1's.
+    -- While one of player 2's does it, that camera has what player 2's was told before, and afterwards it gets its own back.
+    local KIND, NONE = 0x1F4, 13                    -- PlayerCameraController: the setting, which of its kinds, and whether the kind counts
+    local function lend_camera()                    -- before; gives what has to be put back
+        if not X.inside() then return end
+        local c = obj(single("camera.CameraSystem"):call("getCameraController(offline.camera.CameraControlType)", 0))
+        if not c or not c:get_type_definition():is_a(N .. "camera.PlayerCameraController") then return end
+        local at, f = addr(c) + KIND, R.force or {}
+        local was = { at = at, kind = X.get(at, "i"), type = X.get(at + 4, "i"), on = X.get(at + 8, "b") }
+        X.set(at, "i", f.kind or NONE, f.type or 0)
+        X.set(at + 8, "b", f.type and 1 or 0)
+        return was
+    end
+    local function return_camera(was)               -- after
+        local kind, type, on = X.get(was.at, "i"), X.get(was.at + 4, "i"), X.get(was.at + 8, "b") ~= 0
+        X.set(was.at, "i", was.kind, was.type)
+        X.set(was.at + 8, "b", was.on)
+        R.force = (kind ~= NONE or on) and { kind = kind ~= NONE and kind or nil, type = on and type or nil } or nil
+        R.forces = (R.forces or 0) + 1
+        if R.forces <= 16 then told(string.format("one of their moves sets their camera: %s, %s; player 1's stays in %d", R.force and tostring(R.force.kind) or "as usual", R.force and tostring(R.force.type) or "as usual", was.kind)) end
+    end
+
     -- On controller 2, whatever opens the inventory, the pause menu or the map, and the shortcuts, belongs to the mod's inventory.
     local BITS, WALK = ~(1 << 17 | 1 << 18 | 1 << 19 | 1 << 20 | 0xF << 34), 0x1F      -- WALK: the sticks, walking and jogging
     local function install()
@@ -286,15 +396,23 @@ function __playable(C, H)
                 return SKIP
             end, nil)
         end)
+        for _, class in ipairs({ "camera.CameraSystem", "camera.PlayerCameraController" }) do
+            methods(class, "StartDodgeForceTwirler", function(m)
+                sdk.hook(m, function(args) if try("perfect dodge", face, obj(sdk.to_managed_object(args[3])), sdk.to_float(args[4]), sdk.to_int64(args[5]) & 0xFF ~= 0) or X.inside() then return SKIP end end, nil)
+            end)
+            methods(class, "EndDodgeForceTwirler", function(m) sdk.hook(m, function() if X.inside() then R.lock = nil return SKIP end end, nil) end)
+        end
+        methods("escape.player.action.EsPlayerAction_ForceCamKind", "start end", function(m)
+            sdk.hook(m, function() thread.get_hook_storage().camera = try("setting of the camera", lend_camera) end, function(ret)
+                local was = thread.get_hook_storage().camera
+                if was then try("setting of the camera", return_camera, was) end
+                return ret
+            end)
+        end)
         methods("camera.TwirlerCameraControllerRoot", "setForceTwirler", function(m)
-            sdk.hook(m, function(args)              -- the quick turn: it turns their camera and not player 1's
+            sdk.hook(m, function(args)              -- it is their camera that turns, and not player 1's
                 if not X.inside() then return end
-                local p = sdk.to_int64(args[3])
-                if p ~= 0 then
-                    R.twirl = { t = 0, n = max(1, floor(max(0.05, min(1.5, X.get(p + 0x10, "f"))) * 60)), yaw = X.get(p + 0x14, "f") }
-                    R.twirls = (R.twirls or 0) + 1
-                    if R.twirls <= 6 then told(string.format("quick turn: camera at %.2f in %d frames, it was at %.2f", R.twirl.yaw, R.twirl.n, C.yaw or 0)) end
-                end
+                try("turn", asked, sdk.to_int64(args[2]), sdk.to_int64(args[3]))
                 return SKIP
             end, nil)
         end)
@@ -615,7 +733,7 @@ function __playable(C, H)
             if was then R.param:call("set_Inhibit", was) end
             R.param = nil
         end)
-        for _, k in ipairs({ "stage", "cond", "go", "bag", "head", "centre", "set", "lent", "unit", "twirl", "asked", "empty", "hidden", "deaf", "by_hand", "first", "twin", "far" }) do R[k] = nil end
+        for _, k in ipairs({ "stage", "cond", "go", "bag", "head", "centre", "set", "lent", "unit", "twirl", "lock", "force", "asked", "empty", "hidden", "deaf", "by_hand", "first", "twin", "far" }) do R[k] = nil end
         Z, C.real = {}, nil
     end
     local function leave(why, failed)
@@ -797,7 +915,6 @@ function __playable(C, H)
 
     ------------------------------------------------ driving it
     local prev = 0
-    local function turn(d) return (d + pi) % (2 * pi) - pi end
     function R.control()                            -- every frame
         local c = C.p2
         if not c then return end                    -- it is leaving
@@ -826,17 +943,12 @@ function __playable(C, H)
             if C.eye then left, rise, moved = C.eye.turn(tx, ty, C.hold, dt) end
             local k = __session.turn(left and 1 or C.hold and 1.3 or 2.6, C.hold)
             if left then left, rise = left * k, rise * k else left, rise, moved = -rx * k * dt, ry * k * 0.7 * dt, rx ~= 0 or ry ~= 0 end
+            try("camera behind", behind)
+            local a, b = try("perfect dodge", look, dt)      -- the game has them looking at an enemy
+            if a then R.twirl = nil else a, b = try("turn", spin, dt) end
+            if a then left, rise, moved = a, b, false end
             local up, side = C.jump_step(moved)
-            local w = R.twirl                       -- its animation asks for the quick turn: where it has to end and in how long
-            if w then
-                w.from = w.from or C.yaw
-                w.to = w.to or C.yaw + turn(w.yaw + ((C.sign or -1) < 0 and pi or 0) - C.yaw)
-                w.t = w.t + 1
-                local p = min(1, w.t / w.n)
-                C.yaw = w.from + (w.to - w.from) * p * p * (3 - 2 * p)
-                if p == 1 or abs(rx) > 0.5 and w.t > 6 then R.twirl = nil end
-            else C.yaw = C.yaw + left end
-            C.yaw = (C.yaw + side) % (2 * pi)
+            C.yaw = (C.yaw + left + side) % (2 * pi)
             C.pitch = C.eye and C.eye.pitch(C.pitch, rise + up, dt) or max(-1.0, min(0.9, C.pitch + rise + up))
         end
         lx, ly = C.stick(lx, ly)

@@ -76,7 +76,8 @@ Vector3f = { new = function(x, y, z) return { x = x, y = y, z = z } end }
 ------------------------------------------------ the mod
 local kept
 json = { load_file = function() return kept end, dump_file = function(_, o) kept = o return true end, dump_string = function(o) local s = {} local function w(v) if type(v) == "table" then for k, e in pairs(v) do s[#s + 1] = tostring(k) w(e) end else s[#s + 1] = tostring(v) end end w(o) table.sort(s) return table.concat(s, " ") end }
-log = { info = function(s) if s:find("ERROR") then print(s) bad = bad + 1 end end }
+local said = nil
+log = { info = function(s) said = s if s:find("ERROR") then print(s) bad = bad + 1 end end }
 floor, max, min, abs, sqrt, sin, cos, pi = math.floor, math.max, math.min, math.abs, math.sqrt, math.sin, math.cos, math.pi
 draw, imgui, __draw, native, free_part, cam = {}, {}, { off = true }, function() end, function() return 1 end, {}
 N, B, RELOAD = "offline.", { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, TRIANGLE = 16, SQUARE = 64, L2 = 512, R2 = 2048 }, 8
@@ -209,6 +210,7 @@ kept = nil TABLE[0], TABLE[2] = PLAIN[1], PLAIN[2] b = start() b.gone[11], b.gon
 
 ------------------------------------------------ nothing gets lost
 box = { 11 } C.p2 = player(0) C.share.step() check("weapons that player 1 still has, or keeps in the item box, stay given", b.gone[11] == 2 and b.gone[21] == 2)
+check("and the log says where each one is", said:find("weapons of player 2 that player 1 has: 11 (item box), 21 (on them)", 1, true) ~= nil)
 box = {} C.p2 = player(0) C.share.step() check("one that is nowhere goes back to player 2", b.gone[11] == nil and b.gone[21] == 2 and #gun.list == 2)
 bag1.clear(0) C.p1 = player(0) C.p2 = player(2) C.share.step() check("in the part of the other character nothing moves", b.gone[21] == 2)
 C.p1, C.p2 = player(2), player(0) C.share.step() check("and later it does", b.gone[21] == nil and #gun.list == 3)

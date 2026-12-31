@@ -46,10 +46,10 @@ function __camera(C, H)
         known[a] = e
         return e
     end
-    local function now_at(set)                      -- what that character is doing, for the camera; for player 2, as player 2
-        local k = set:call("getKind")
+    local function now_at(set, forced)              -- what that character is doing, for the camera; for player 2, as player 2. One of their moves may have chosen it
+        local k = forced and forced.kind or set:call("getKind")
         if k == nil or k == NOTHING then return nil end
-        local t = set:call("getKindType(offline.camera.Kind)", k)
+        local t = forced and forced.type or set:call("getKindType(offline.camera.Kind)", k)
         return k, t, obj(set:call("getParam(offline.camera.Kind, System.UInt32)", k, t))
     end
     local function fighting(set) return set:call("IsBattleMode") == true end
@@ -92,13 +92,72 @@ function __camera(C, H)
     end
     local function settings(go)                     -- the character's own component
         if M.who == addr(go) and M.set then return M.set end
-        if M.who ~= addr(go) then M.who, M.set, M.tries, S = addr(go), nil, 0, nil end
+        if M.who ~= addr(go) then M.who, M.set, M.tries, M.was, S = addr(go), nil, 0, nil, nil end
         if M.tries > 40 or C.n < (M.wait or 0) then return nil end
         M.wait, M.tries = C.n + 15, M.tries + 1
         local c = comp(go, N .. "camera.PlayerCameraPositionSetting")
         if c and obj(c:get_field("UserData")) then M.set = c:add_ref()
         elseif M.tries == 41 then told("player 2 does not bring the settings of their camera") end
         return M.set
+    end
+    -- The camera also turns by itself when one of those situations begins, ends or has lasted for a while, as it is written for that character
+    -- (userdata.PlyaerCameraForceTwirlerUserData): when something grabs them, for example. PlayerCameraController.updateForceTwirlerTrigger.
+    local WHEN, TURNS = { [0] = "begins", "ends", "lasts" }, "getForceTwirlerParam(offline.camera.Kind, System.UInt32, offline.camera.userdata.PlyaerCameraForceTwirlerUserData.TriggerType)"
+    local function all_turns(set)                   -- for the log: what there is
+        local u, s = obj(set:get_field("ForceTwirlerUserData")), {}
+        H.each(u and obj(u:get_field("SettingList")), function(o)
+            local a, w = obj(o:get_field("Trigger")), obj(o:get_field("Twirler"))
+            if #s > 40 or not a or not w then return end
+            s[#s + 1] = string.format("%s %s %s%s: %s %.0f %.0f in %.2f s %s%s%s%s%s", KIND[a:read_dword(0x10)] or "?", tostring(a:get_field("KindDetailType")), WHEN[a:read_dword(0x20)] or "?", a:read_dword(0x20) == 2 and string.format(" %.2f s", a:read_float(0x24)) or "",
+                w:read_dword(0x10) == 0 and "from who grabs" or "from the body", w:read_float(0x20), w:read_float(0x24), w:read_float(0x30), w:read_byte(0x34) ~= 0 and "s" or "", w:read_byte(0x35) ~= 0 and "u" or "", w:read_byte(0x36) ~= 0 and "f" or "", w:read_byte(0x37) ~= 0 and "o" or "", w:read_byte(0x38) ~= 0 and "c" or "")
+        end)
+        told(string.format("turns that their camera makes by itself, %d: %s", #s, table.concat(s, "; ")))
+    end
+    local function by_itself(set, k, t, dt)
+        local was, o, when, it, its = M.was, nil, 2, k, t
+        if not was then M.was = { k = k, t = t, left = 0 } all_turns(set) return end
+        local function ask(k, t, when) return obj(set:call(TURNS, k, t, when)) end
+        if was.k == k and was.t == t then
+            if was.left <= 0 then return end
+            was.left = was.left - dt
+            if was.left > 0 then return end
+            was.left, o = 0, ask(k, t, 2)
+        else
+            when, o = 0, ask(k, t, 0)
+            if not o then when, o, it, its = 1, ask(was.k, was.t, 1), was.k, was.t end
+            local late = ask(k, t, 2)
+            late = late and obj(late:get_field("Trigger"))
+            if late then was.left = late:read_float(0x24) end
+            was.k, was.t = k, t
+        end
+        local w = o and obj(o:get_field("Twirler"))
+        if not w then return end
+        local from, tr = w:read_dword(0x10), nil
+        if from == 1 then tr = C.tr2
+        elseif from == 0 then
+            local d = obj(C.p2:call("get_JackDominator"))
+            local who = d and obj(d:call("get_JackOwner"))
+            local g = who and obj(who:call("get_Object"))
+            tr = g and g:call("get_Transform")
+            if not tr then return end               -- nobody has them any more
+        end
+        local a, e = w:call("get_Angle"), tr and tr:call("get_EulerAngle") or { x = 0, y = 0 }
+        -- the game writes where its camera's Z points, which is the other way from where it looks; the body's already comes turned around
+        local yaw, pitch, n = a.y + e.y + (from == 1 and 0 or pi), a.x + e.x, w:read_float(0x30)
+        if not (sane(yaw, -20, 20) and sane(pitch, -2, 2) and sane(n, 0, 10)) then
+            if not M.odd then M.odd = true told(string.format("%s (%d, %s) %s: a turn to %s %s in %s s, which is left out", KIND[it] or "?", it, tostring(its), WHEN[when], tostring(yaw), tostring(pitch), tostring(n))) end
+            return
+        end
+        local curve = w:read_byte(0x38) ~= 0 and obj(single("camera.CameraSystem"):call("getRegulerCurve(offline.camera.CameraInterpolateCurve)", 0)) or nil
+        local ok = C.R.swing({ n = n, yaw = w:read_byte(0x34) ~= 0 and yaw or nil, pitch = w:read_byte(0x35) ~= 0 and pitch or nil, curve = curve and curve:add_ref(),
+            free = w:read_byte(0x36) ~= 0, over = w:read_byte(0x37) ~= 0 })
+        M.turns = (M.turns or 0) + 1
+        if M.turns <= 12 then told(string.format("%s (%d, %s) %s: their camera turns %.0f degrees to the side and %.0f up in %.2f s%s", KIND[it] or "?", it, tostring(its), WHEN[when],
+            w:read_byte(0x34) ~= 0 and wrap(yaw - (C.yaw or 0)) * 180 / pi or 0, w:read_byte(0x35) ~= 0 and (pitch - (C.pitch or 0)) * 180 / pi or 0, n, ok and "" or ", but there was another turn")) end
+    end
+    function M.level()                              -- how high it looks when a button puts it behind them, as their character has it written; without it, what the game uses
+        local a = M.set and M.set:call("getDefultPitch")
+        return sane(a, -1.2, 1.2) and a or -pi / 18
     end
     local function step(q, yaw, fx, fy, fz, p)
         local go = C.p2:call("get_GameObject")
@@ -107,10 +166,13 @@ function __camera(C, H)
         local now, at = os.clock(), { p.x, p.y, p.z, yaw = yaw }
         local dt = min(0.05, max(0.005, now - (M.t or now)))
         M.t, M.dt = now, dt
-        local k, t, tp = C.R.as(now_at, set)
+        local k, t, tp = C.R.as(now_at, set, C.R.force)
         local e = tp and read(go, tp) or S and S.e  -- with nothing of its own, the game stays in the one before
         if not e then return nil end
-        if k then M.kind = k end
+        if k then M.kind = k if C.R.swing and not M.alone then
+            local fine, why = pcall(by_itself, set, k, t, dt)
+            if not fine then M.alone = true told("ERROR the turns it makes by itself: " .. tostring(why)) end
+        end end
         if tp then describe(C.name2 or "player 2", k, t, e) end
         if C.n >= (M.look or 0) then M.look, M.fight = C.n + 15, C.R.as(fighting, set) end
         if not S then S = { e = e, k = 1, angle = 0 }
@@ -163,7 +225,7 @@ function __camera(C, H)
         if M.fails >= 3 then M.off, M.kind = true, nil told("the camera of player 2 is the mod's own") end
         return nil
     end
-    function M.reset() S, known, M.who, M.set, M.kind, M.first = nil, {}, nil, nil, nil, nil end      -- player 2 left, or is another one
+    function M.reset() S, known, M.who, M.set, M.kind, M.first, M.was = nil, {}, nil, nil, nil, nil, nil end      -- player 2 left, or is another one
     -- When what was in the way is gone, how much of what is missing it goes back in this frame: like player 1's.
     function M.away() return M.back and pace(M.back[1], M.back[2], M.dt or 1 / 60) or 0.12 end
 
@@ -254,6 +316,13 @@ function __camera(C, H)
         if to > hi then return max(hi, min(to, now - 2.5 * dt)) end
         if to < lo then return min(lo, max(to, now + 2.5 * dt)) end
         return to
+    end
+    function M.towards(t)                           -- where it has to look, sideways and up, to leave that point under the reticle: it turns around the point it follows
+        if not S or not S.x or not t then return nil end
+        local x, y, z = t.x - S.x, t.y - S.y, t.z - S.z
+        local d = sqrt(x * x + z * z)
+        if not sane(d, 0.2, 200) or t.x == 0 and t.y == 0 and t.z == 0 then return nil end      -- right on top of it there is nowhere to look; the game does the same
+        return atan(x, z), atan(y, d)
     end
 
     ------------------------------------------------ the reticle

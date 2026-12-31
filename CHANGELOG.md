@@ -2,9 +2,18 @@
 
 Numbers are the builds of `re3coop.elf`, written in the first line of the log.
 
+## 44: 0.1.0-alpha
+
+Not yet confirmed on console.
+
+- The turns that the camera of the game makes by itself are there for player 2 too: R3 puts it behind them, the quick turn takes it around in the time it takes player 1's, and it turns when something grabs them and in the other moments each character has written. R3 did nothing for player 2.
+- After a perfect dodge, or Carlos's counter, going on aiming takes player 2's camera to that enemy and their body with it, as with player 1. The game was asking player 1's camera for it.
+- Some moves show the character in their own way, with the camera closer or to one side. Player 2's do it on their half and no longer reach player 1's.
+- The log tells what R1 does with each weapon for each player and which motions each character has for getting out of the way, who has the weapons that were handed over, and which turns the camera of each character makes.
+
 ## 43: 0.1.0-alpha
 
-Not yet confirmed on console. It includes everything in build 42.
+On console the camera of player 2 matches player 1's, 0.00 m apart and with the same zoom, and aiming with a pistol, the shotgun and the rifle feels the same for both. The slowing down over an enemy could not be judged: it was off in the game's options. Build 42 was tested with this one.
 
 - Carlos is seen with the camera of the game. Each character brings the settings of theirs: from how far, how high and with how much zoom they are seen standing, jogging, hurt or aiming each kind of weapon, and how softly it goes from one to the other. The game only uses player 1's, so his had one distance to walk and one to aim, made up for the mod.
 - The right stick turns that camera as it turns player 1's, with the speeds chosen in the game's own options and the same limits up and down. *Camera speed* and *Aiming speed* of the mod's menu are a percentage of that: with 100 both players turn alike.
@@ -16,9 +25,9 @@ Not yet confirmed on console. It includes everything in build 42.
 
 ## 42: 0.1.0-alpha
 
-Not yet confirmed on console.
+On console the knife, the grenades and handing them over work, and Carlos holds the RAI-DEN well.
 
-- Carlos has his knife, hand grenades and flash grenades, as in his own chapters. He starts with two grenades of each kind. They are equipped from the inventory or the D-pad and used like player 1's: a slash with R2 alone, L2 to aim and R2 to throw or to strike. There is no reticle with them, as for player 1.
+- Carlos has his knife, hand grenades and flash grenades, as in his own chapters. He starts with two grenades of each kind. They are equipped from the inventory or the D-pad and used like player 1's: L2 to aim, and R2 to throw or to strike. R2 alone does nothing with a knife, for either of them. There is no reticle with them, as for player 1.
 - Grenades run out. The counter is the game's own one for them, a picture and how many are left, and after the last one the hand stays empty until another weapon is chosen, as with player 1.
 - Player 2 picks up the grenades that are lying around, and *Give to Carlos* and *Give to Jill* hand them over, any amount. Each of them has their own knife, and it stays with them.
 - The weapons of the shop that are not guns, the rocket launchers and the Hot Dogger, can be given to Carlos, and he can give them back. He does not start with them.
@@ -29,7 +38,7 @@ Not yet confirmed on console.
 
 ## 41: 0.1.0-alpha
 
-Not yet confirmed on console.
+On console R2 cuts the reload of the shotgun short every time, and rifles and pistols fire and reload at the same pace with both players.
 
 - Carlos gets out of reloading the shotgun as fast as Jill, when it is full and when R2 cuts it short. His motion for that loads the whole weapon a second time before he can fire again: it took him 287 frames to fill it up and her 172. He now goes straight to the end of it, and the weapon's own motion goes with him.
 - The shotgun waits 74 frames between two shots and the magnum 58, as measured on console with Jill. They were 62 and 50.

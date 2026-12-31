@@ -78,6 +78,80 @@ do
     R.cond = nil distance(v) check("without a character it does not fail", select(2, now()) == 50 and not R.far.aim)
 end
 
+------------------------------------------------ where the game makes them look
+do
+    local LOOK = "local C, R, X, N, comp, single, obj, addr, told, Quaternion, max, min, sin, cos, pi, abs, q, def, sdk = ...\n" .. cut("    ------------------------------------------------ where the game makes them look", "    -- On controller 2, whatever opens")
+        .. "\nreturn face, look, lend_camera, return_camera, asked, behind, spin"
+    local pi, inside, said = math.pi, false, {}
+    local mem, me, yaw1 = {}, 0, 2.5                -- the game's memory, where player 2's body looks and where player 1's would be turned to
+    local function mover() local o = { [0x164] = 1 } o.read_byte = function(_, a) return assert(o[a]) end o.write_byte = function(_, a, v) o[a] = v end return o end
+    local moves = { mover(), mover() }
+    local function person(i) return { call = function(_, m) assert(m == "get_GameObject") return i end } end
+    local C = { yaw = 0, pitch = 0, p1 = person(1), eye = { towards = function(t) local d = math.sqrt(t.x * t.x + t.z * t.z) if d >= 0.2 then return math.atan(t.x, t.z), math.atan(t.y - 1.5, d) end end },
+        tr2 = { call = function(_, m, v) if m == "get_AxisZ" then return { x = math.sin(me), y = 0, z = math.cos(me) } end assert(m == "set_Rotation" and v.x == 0 and v.z == 0) me = 2 * math.atan(v.y, v.w) end } }
+    local R = { cond = person(2) }
+    local camera = { is_a = function(_, t) return t == "offline.camera.PlayerCameraController" end }
+    camera.call = function() return nil end camera.get_type_definition = function() return camera end
+    local there, keys = true, {}
+    local face, look, lend, back, asked, behind, spin = assert(load(LOOK))(C, R, { inside = function() return inside end, run = function(f, ...) inside = true local a = f(...) inside = false return a end, get = function(a) return mem[a] end, set = function(a, t, ...) for i, v in ipairs({ ... }) do mem[a + (i - 1) * (t == "b" and 1 or 4)] = v end end }, "offline.",
+        function(i, t) assert(t == "offline.escape.EsPlayerMoveSystem") return moves[i] end, function() return { call = function(_, m, k) assert(m:find("^getCameraController") and k == 0) return there and camera or nil end } end, function(o) return o end,
+        function() return 0x1000 end, function(s) said[#said + 1] = s end, { new = function(w, x, y, z) return { w = w, x = x, y = y, z = z } end }, math.max, math.min, math.sin, math.cos, pi, math.abs, function(a) return mem[a] or 0 end,
+        function(n) assert(n == "InputSystem") return { get_method = function(_, m) return { call = function(_, _, k) assert(inside, "asked as player 1") return keys[m:match("^%a+")] == k end } end } end, { to_managed_object = function(a) return mem[-a] end })
+    local foe = { x = 3, y = 1.5 + 1, z = 4, alive = true }
+    foe.add_ref = function() return foe end
+    foe.call = function(_, m) if m == "isEnableKeep" then return foe.alive end assert(m == "getPosition") return foe end
+    local function run(n) local a, b for _ = 1, n do a, b = look(1 / 60) if a then C.yaw, C.pitch = C.yaw + a, C.pitch + b end end return a end
+    local function near(a, b) return math.abs(a - b) < 1e-9 end
+    local function deg(a) return math.abs((a + pi) % (2 * pi) - pi) * 180 / pi end
+    check("player 1's perfect dodge is the game's business", face(foe, 0.4, true) == false and not R.lock and moves[1][0x164] == 1 and look(1 / 60) == nil)
+    inside = true
+    check("player 2's does not get to player 1's camera, nor turns them to where that one looks", face(foe, 0.4, true) == true and moves[2][0x164] == 0 and moves[1][0x164] == 1 and R.lock.body == true)
+    run(8) check("their camera goes there little by little", C.yaw > 0.02 and C.yaw < math.atan(3, 4) - 0.1 and C.pitch > 0)
+    run(16) check("and in the time the game says it is on the enemy, up and down too", near(C.yaw, math.atan(3, 4)) and near(C.pitch, math.atan(1, 5)))
+    run(6) check("their body goes along", deg(me - C.yaw) < 2) me = 0 run(30) check("only until it is over", me == 0)
+    foe.x, foe.z = -4, 3 run(1) check("it goes after the enemy", near(C.yaw, math.atan(-4, 3)) or near(C.yaw, math.atan(-4, 3) + 2 * pi))
+    foe.alive = false foe.x = 9 local was = C.yaw run(5) check("once that one no longer counts, it stays where it was", near(C.yaw, was)) foe.alive = true
+    check("it does not last for ever", run(300) == nil and R.lock == nil)
+    C.yaw, C.pitch, foe.x, foe.z = 0, 0.1, 3, 4 moves[2] = mover() face(foe, 0.4, false) run(30) check("with a knife, only sideways", near(C.yaw, math.atan(3, 4)) and C.pitch == 0.1)
+    C.down = true check("on the ground it ends", look(1 / 60) == nil and R.lock == nil) C.down = nil
+    C.yaw = 3 foe.x, foe.z = -0.5, -4 moves[2] = mover() moves[2][0x164] = 0 me = 1 face(foe, 0.4, true) run(30) check("it takes the short way round", C.yaw > 3 and deg(C.yaw - math.atan(-0.5, -4)) < 1e-6) check("and the body stays if the game does not want it turned", me == 1)
+    foe.x, foe.z = 0.05, 0.05 moves[2] = mover() C.yaw = 1 face(foe, 0.4, true) check("right on top of it, the stick is still theirs", look(1 / 60) == nil and C.yaw == 1) R.lock = nil
+    check("without an enemy there is nothing to look at, and player 1's camera does not move either", face(nil, 0.4, true) == true and not R.lock)
+    check("the log says so", said[1]:find("player 1: after a perfect dodge the camera goes to that enemy in 0.40 s", 1, true) ~= nil and said[2]:find("player 2:", 1, true) ~= nil and said[3]:find("37 degrees to the side and 11 up", 1, true) ~= nil)
+    -- the turns that the camera makes by itself
+    inside = false
+    local function turns(n) local a, b for _ = 1, n do a, b = spin(1 / 60) if a then C.yaw, C.pitch = C.yaw + a, C.pitch + b end end return a end
+    local function game(from, to, n, of) for i = 1, n do from = from + (to - from) * math.min(1, i / of) end return from end      -- what the game does on every frame
+    C.yaw, C.pitch, me, C.eye.level = 0, 0.3, 1.2, function() return -0.1 end
+    behind() check("without pressing it, the camera does not go behind them", not R.twirl and turns(1) == nil)
+    keys.isDown = 1024 behind() keys.isDown = nil turns(10)
+    check("the button takes it behind them step by step, like player 1's", near(C.yaw, game(0, 1.2, 10, 30)) and near(C.pitch, game(0.3, -0.1, 10, 30)) and C.yaw > 0.5 and C.yaw < 1.19)
+    turns(21) check("in half a second, at the height their character has written", near(C.yaw, 1.2) and near(C.pitch, -0.1) and not R.twirl)
+    C.yaw, me = 3, -3 keys.isDown = 1024 behind() keys.isDown = nil turns(30) check("by the short way round", C.yaw > 3 and deg(C.yaw + 3) < 1e-6)
+    C.yaw, me = 0, 2 keys.isDown = 1024 behind() keys.isDown = nil turns(5) keys.isOn = 2 turns(1) keys.isOn = nil check("the stick stops it", not R.twirl and C.yaw > 0 and C.yaw < 1.9 and turns(1) == nil)
+    keys.isDown = 1024 R.lock = {} behind() check("not while the game has them looking at an enemy", not R.twirl) R.lock = nil
+    C.eye.level = nil local eye = C.eye C.eye, C.pitch = nil, 0.3 behind() turns(30) check("and without the game's numbers, ten degrees down", near(C.pitch, -pi / 18)) C.eye, keys.isDown = eye, nil
+    -- one that one of their moves asks for. The game writes where its camera's Z points, which is the other way
+    local function want(at, time, yaw, pitch, free, over, curve, rate) mem[at + 0x10], mem[at + 0x14], mem[at + 0x18], mem[at + 0x24], mem[at + 0x25], mem[at + 0x28], mem[at + 0x30], mem[at + 0x34] = time, yaw, pitch, free, over, curve or 0, rate and 1 or 0, rate or 0 return at end
+    mem[0x2118], mem[0x211C] = -0.4, 1.9            -- player 1's camera
+    C.yaw, C.pitch = 0.5, 0.2 asked(0x2000, want(0x3000, 0.3, 0.6, 0.2, 1, 1)) turns(6)
+    check("the quick turn goes as the game says", near(math.abs(C.yaw - 0.5), math.abs(game(0, pi - 0.1, 6, 18))) and C.pitch == 0.2) turns(12) check("until it looks the other way", deg(C.yaw - 0.6 - pi) < 1e-6 and not R.twirl)
+    C.yaw, C.pitch = 0.5, 0.2 asked(0x2000, want(0x3000, 0.3, 0.6, -0.4, 0, 1)) keys.isOn = 2 turns(18) check("what comes with what player 1's camera has stays as theirs is, and the stick only stops the ones it can", C.pitch == 0.2 and deg(C.yaw - 0.6 - pi) < 1e-6) keys.isOn = nil
+    C.yaw = 0.5 asked(0x2000, want(0x3000, 0.3, 1.9, 0.6, 1, 0)) turns(2) asked(0x2000, want(0x3100, 0.3, 1, 0, 1, 1)) turns(16) check("one that lets no other in is seen to the end", C.yaw == 0.5 and near(C.pitch, 0.6) and not R.twirl)
+    mem[-0x77] = { call = function(_, m, x) assert(m == "evaluate(System.Single)") return x end } mem[-0x77].add_ref = function(o) return o end
+    C.yaw, C.pitch = 0, 0 asked(0x2000, want(0x3000, 0.5, 1 - pi, -0.5, 1, 1, 0x77)) turns(15) check("with a curve, what it says from where it was", near(C.yaw, 0.5) and near(C.pitch, -0.25)) turns(16) check("and it gets there", near(C.yaw, 1) and near(C.pitch, -0.5) and not R.twirl)
+    C.yaw = 0 asked(0x2000, want(0x3000, 0, 1 - pi, -0.4, 1, 1)) turns(1) check("without time, all at once", near(C.yaw, 1) and not R.twirl) asked(0x2000, 0) check("and with nothing written, none", not R.twirl)
+    -- the setting that one of their moves chooses
+    local at = 0x1000 + 0x1F4
+    local function now(...) local v = { ... } if #v > 0 then mem[at], mem[at + 4], mem[at + 8] = v[1], v[2], v[3] end return mem[at] .. " " .. mem[at + 4] .. " " .. mem[at + 8] end
+    now(13, 0, 0) inside = false check("player 1's own moves choose player 1's", lend() == nil and now() == "13 0 0" and not R.force)
+    inside = true now(3, 7, 1) local w = lend() check("while player 2's move is on, that camera has none chosen", now() == "13 0 0") mem[at] = 10 back(w)
+    check("what it chose is for their own camera, and player 1's gets its own back", R.force.kind == 10 and R.force.type == nil and now() == "3 7 1")
+    w = lend() check("the next one finds what player 2's had", now() == "10 0 0") mem[at + 4], mem[at + 8] = 4, 1 back(w) check("which kind, too", R.force.kind == 10 and R.force.type == 4 and now() == "3 7 1")
+    w = lend() now(13, 0, 0) back(w) check("and at the end, none", R.force == nil and now() == "3 7 1")
+    there = false check("without that camera nothing is written", lend() == nil and now() == "3 7 1")
+end
+
 ------------------------------------------------ their weapons
 local GUNS = "local C, H, R, X, N, sdk, told, note, floor, max, min, def, obj, addr, WT = ...\n" .. cut("local GUN = ", "------------------------------------------------ bringing it in"):gsub("local function balance%(%)", "function R.balance()")
     :gsub("local function reloading%(", "function R.reloading("):gsub("local function hands%(%)", "function R.hands()") .. "\nreturn stock"

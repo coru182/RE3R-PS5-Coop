@@ -45,9 +45,12 @@ end
 local function character(kinds)                     -- a character with the settings of their camera
     local c = { x = 0, y = 0, z = 0, kind = 0, type = 0, fight = false }
     c.set = thing("offline.camera.PlayerCameraPositionSetting", { getKind = function() return c.kind end, ["getKindType(offline.camera.Kind)"] = function() c.asked = MINE return c.type end,
-        ["getParam(offline.camera.Kind, System.UInt32)"] = function(_, k, t) return kinds[k] and (kinds[k][t] or kinds[k][0]) end, IsBattleMode = function() return c.fight end }, { UserData = thing("PlayerCameraSettingUserData", {}) })
+        ["getParam(offline.camera.Kind, System.UInt32)"] = function(_, k, t) return kinds[k] and (kinds[k][t] or kinds[k][0]) end, IsBattleMode = function() return c.fight end, getDefultPitch = -0.12,
+        ["getForceTwirlerParam(offline.camera.Kind, System.UInt32, offline.camera.userdata.PlyaerCameraForceTwirlerUserData.TriggerType)"] = function(_, k, t, w)
+            for _, o in ipairs(c.turns or {}) do local a = o.fields.Trigger if a.mem[0x10] == k and a.mem[0x20] == w and tonumber(a.fields.KindDetailType) == t then return o end end
+        end }, { UserData = thing("PlayerCameraSettingUserData", {}) })
     c.go = thing("via.GameObject", {}) c.go.who = c
-    c.cond = thing("PlayerCondition", { get_GameObject = c.go, get_Equipment = thing("Equipment", { get_IsReticleFit = function() return c.fit == true end, get_ReticleFitPoint = function() return c.point or 0 end }) })
+    c.cond = thing("PlayerCondition", { get_GameObject = c.go, get_JackDominator = function() return thing("JackDominator", { get_JackOwner = c.grabbed and thing("JackOwnerInformation", { get_Object = c.grabbed }) or false }) end, get_Equipment = thing("Equipment", { get_IsReticleFit = function() return c.fit == true end, get_ReticleFitPoint = function() return c.point or 0 end }) })
     return c
 end
 local broken = false                                -- the game gives a distance that is not a number
@@ -81,7 +84,7 @@ local carlos = character({ [0] = { [0] = setting(NORMAL) }, [1] = { [0] = settin
 local jill = character({ [0] = { [0] = setting({ side = 0.3, high = 1.4, far = 1.8, fov = 72, follow = { 0.9, 0.2 }, into = { 0.9, 0.3 } }) } })
 local C = { n = 0, real = true, name1 = "JILL", name2 = "CARLOS", p1 = jill.cond, p2 = carlos.cond, bag = { parts = {} }, yaw = 0, pitch = 0 }
 C.R = { as = function(f, ...) MINE = true local a, b, c = f(...) MINE = false return a, b, c end }
-local M = __camera(C, { try = function(_, f, ...) return f(...) end, comp = comp, addr = addr, single = single, obj = obj, main = function() return nil, { call = function() return 79.2 end } end })
+local M = __camera(C, { try = function(_, f, ...) return f(...) end, comp = comp, addr = addr, single = single, obj = obj, main = function() return nil, { call = function() return 79.2 end } end, each = function(l, f) for _, v in ipairs(l or {}) do f(v) end end })
 local function step(yaw, pitch, dt)                 -- one frame
     C.n, clock = C.n + 1, clock + (dt or 1 / 60)
     local q, fx, fy, fz = facing(yaw or 0, pitch or 0)
@@ -152,6 +155,55 @@ carlos.kind = 3 for _ = 1, 3 do step() end
 check(near(M.pitch(0.4, 0.5, 1 / 60), 30 * pi / 180) and near(M.pitch(-0.6, -0.5, 1 / 60), -40 * pi / 180), "aiming, what that setting says") local p = 0.85 p = M.pitch(p, 0, 1 / 60) check(p < 0.85 and p > 0.8, "and if it was further it goes back little by little")
 for _ = 1, 60 do p = M.pitch(p, 0, 1 / 60) end check(near(p, 30 * pi / 180), "until it fits") carlos.kind = 0 for _ = 1, 100 do step() end
 check(said("turning: 150 degrees per second") ~= nil, "what the game has is written in the log")
+
+------------------------------------------------ what the game decides
+carlos.kind = 0 for _ = 1, 200 do o = step() end C.R.force = { kind = 3, type = 7 } for _ = 1, 120 do o = step() end
+check(where(o, -0.5, 1.4, -0.6, 0.02) and M.kind == 3, "one of their moves can choose the setting") C.R.force = { kind = 3 } for _ = 1, 120 do o = step() end check(where(o, -0.45, 1.45, -0.8, 0.02), "and leave which one of them to the game")
+C.R.force = nil for _ = 1, 200 do o = step() end check(where(o, -0.35, 1.5, -2.0, 0.02), "and then it is as usual")
+do  -- how far a point is from the middle of the screen, looking where it says
+    local function miss(t)
+        local yaw, pitch = M.towards(t)
+        local o for _ = 1, 200 do o = step(yaw, pitch) yaw, pitch = M.towards(t) end
+        local _, fx, fy, fz = facing(yaw, pitch)
+        local x, y, z = t.x - o.x, t.y - o.y, t.z - o.z
+        local k = x * fx + y * fy + z * fz
+        return sqrt((x - k * fx) ^ 2 + (y - k * fy) ^ 2 + (z - k * fz) ^ 2), k
+    end
+    local worst = 0
+    for _, t in ipairs({ { x = 3, y = 1.6, z = 4 }, { x = -5, y = 0.4, z = 1 }, { x = 0.5, y = 2.5, z = -6 }, { x = -1, y = 1.2, z = -1 } }) do local d, k = miss(t) worst = math.max(worst, d) if k < 0 then worst = 99 end end
+    check(worst < 0.01, string.format("looking at an enemy leaves it under the reticle, at most %.4f m away", worst))
+    check(M.towards({ x = o.x, y = 1, z = o.z }) ~= nil and M.towards({ x = 0, y = 0, z = 0 }) == nil and M.towards(nil) == nil, "and with no place there is nowhere to look")
+    for _ = 1, 200 do o = step() end
+end
+
+------------------------------------------------ the turns it makes by itself
+do
+    local function on(flags, c) return flags:find(c, 1, true) and 1 or 0 end
+    -- when: 0 begins, 1 ends, 2 has lasted; from: 0 whoever grabs them, 1 their body; up and to the side in degrees; s and u, to the side and up; f, the stick stops it; o, another may come in; c, with the game's curve
+    local function written(kind, type, when, late, from, up, side, time, flags)
+        return thing("ParamSetting", {}, { Trigger = thing("TriggerSetting", {}, { KindDetailType = tostring(type) }, { [0x10] = kind, [0x20] = when, [0x24] = late }),
+            Twirler = thing("TwirlerSetting", { get_Angle = { x = up * pi / 180, y = side * pi / 180 } }, {}, { [0x10] = from, [0x20] = up, [0x24] = side, [0x30] = time, [0x34] = on(flags, "s"), [0x35] = on(flags, "u"), [0x36] = on(flags, "f"), [0x37] = on(flags, "o"), [0x38] = on(flags, "c") }) })
+    end
+    local function body(yaw, pitch) return thing("via.Transform", { get_EulerAngle = function() return { x = pitch or 0, y = yaw } end }) end
+    local asked, curves = nil, 0
+    carlos.turns = { written(3, 7, 0, 0, 0, -10, 20, 0.3, "suo"), written(3, 7, 1, 0, 1, -5, 0, 0.5, "sufc"), written(1, 0, 2, 0.5, 1, 0, 90, 0.4, "so"), written(3, 0, 0, 0, 0, 0, 0, 0.2, "s") }
+    carlos.set.fields.ForceTwirlerUserData = thing("PlyaerCameraForceTwirlerUserData", {}, { SettingList = thing("List", {}) })
+    for i, o in ipairs(carlos.turns) do carlos.set.fields.ForceTwirlerUserData.fields.SettingList[i] = o end
+    system.call = (function(call) return function(o, m, k) if m == "getRegulerCurve(offline.camera.CameraInterpolateCurve)" then curves = curves + 1 return line(0, 1) end return call(o, m, k) end end)(system.call)
+    C.R.swing = function(w) asked = w return true end
+    C.tr2, carlos.grabbed = body(0.3), thing("via.GameObject", { get_Transform = body(1, 0.1) })
+    local function as(kind, type, n) asked = nil carlos.kind, carlos.type = kind, type for _ = 1, n or 1 do step() end return asked end
+    M.reset() check(as(3, 7) == nil and said("turns that their camera makes by itself, 4: aiming 7 begins: from who grabs -10 20 in 0.30 s suo;") ~= nil, "the situation they come in with turns nothing, and what is written goes to the log") as(0, 0, 2)
+    local w = as(3, 7) check(w and near(w.yaw, 1 + 20 * pi / 180 + pi) and near(w.pitch, 0.1 - 10 * pi / 180) and w.n == 0.3 and not w.free and w.over and not w.curve, "when one begins, towards whoever has them, as much as it says") check(as(3, 7, 5) == nil, "only once")
+    w = as(0, 0) check(w and near(w.yaw, 0.3) and near(w.pitch, -5 * pi / 180) and w.free and not w.over and w.curve and curves > 0, "when it ends, behind their body, with the game's curve")
+    check(as(1, 0, 29) == nil, "one that has to last turns nothing yet") w = as(1, 0, 4) check(w and near(w.yaw, 0.3 + pi / 2) and w.pitch == nil, "after that long it does; and only to the side, if nothing else is written") check(as(1, 0, 60) == nil, "and not again")
+    as(0, 0, 10) as(1, 0, 10) as(0, 0, 60) check(asked == nil, "one that did not last turns nothing") carlos.grabbed = nil check(as(3, 7) == nil and as(0, 0) ~= nil, "if nobody has them any more it does not turn")
+    check(said("aiming (3, 7) begins: their camera turns") ~= nil and said("aiming (3, 7) ends: their camera turns") ~= nil and said("jogging (1, 0) lasts: their camera turns") ~= nil, "the log says which")
+    check(near(M.level(), -0.12), "how high it looks from behind them is their own") carlos.turns[1].fields.Twirler.mem[0x30] = 0 / 0 carlos.grabbed = thing("via.GameObject", { get_Transform = body(1) })
+    check(as(3, 7) == nil and step() ~= nil and said("which is left out") ~= nil and as(0, 0) ~= nil, "one whose numbers make no sense is left out, and the next one counts")
+    carlos.turns[2].fields.Twirler = thing("TwirlerSetting", {}) as(3, 7) check(as(0, 0) == nil and step() ~= nil and said("ERROR the turns it makes by itself") ~= nil and M.alone == true, "if something is missing it stops turning by itself, and the camera goes on") M.alone, carlos.turns, C.R.swing = nil, nil, nil
+    M.reset() for _ = 1, 100 do o = step() end
+end
 
 ------------------------------------------------ player 1's, to compare
 local q, fx, fy, fz = facing(0.7, -0.2) local ax, ay, az = axisX(q) local bx, by, bz = axisZ(q)

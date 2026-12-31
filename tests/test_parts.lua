@@ -1038,12 +1038,13 @@ do  -- Carlos with Jill's weapons
         weapon(11, pose(0, 0, 0, spin(0, 1, 0, 10)), pose(0.3, 0, 0, spin(1, 0, 0, 20)))
         w.weapons[4], w.weapons[32] = setmetatable({ id = 904, ty = 4 }, { __index = w.weapons[7] }), setmetatable({ id = 932, ty = 32 }, { __index = w.weapons[31] })
         local C, gun = { n = 0, real = true, layers = function() return "" end, R = {} }, {}
-        C.R.as = function(f) w.as = true local r = f() w.as = nil return r end
+        C.R.as = function(f, ...) w.as = true local r = f(...) w.as = nil return r end
         C.pad = { call = function() return w.button end }
         w.C, w.gun = C, gun
         local sdk = { hook = function(m, a, b) w.hooks[m] = { a, b } end, to_int64 = function(v) return v end, to_ptr = function(v) return v end, to_managed_object = function(v) return v end,
             get_managed_singleton = function() return { call = function(_, m) return m == "get_ViewShieldPoint" and w.point[w.as and 2 or 1] or w.sight end } end,
-            find_type_definition = function() return { get_method = function(_, m) return m:find("^isOn") and { call = function(_, _, k) return k == 256 and w.trigger == true end } or m end } end }
+            find_type_definition = function() return { get_method = function(_, m) return m:find("^isOn") and { call = function(_, _, k) return k == 256 and w.trigger == true or k == 1 << 51 and w.dodge == (w.as and 2 or 1) or k == 1 and w.stick == true end } or m end } end,
+            create_instance = function(ty) assert(ty == "via.motion.MotionInfo") local o = { add_ref = function(s) return s end } o.call = function(_, m) return m == "get_MotionName" and o.name or o.long end return o end }
         w.straight = 0.95
         -- what each joint turns while aiming, for each weapon (LookAtBase.Work)
         w.work = { add_ref = function(s) return s end, get_field = function() return { get_field = function() return { call = function(_, _, ty) return w.turns[ty] end } end } end,
@@ -1073,7 +1074,16 @@ do  -- Carlos with Jill's weapons
                 if m == "get_SurvivorType" then return c.kind elseif m == "get_EquipWeaponType" then return c.ty elseif m == "get_IsHold" then return c.hold == true elseif m == "get_IsReload" then return c.reload == true
                 elseif m == "get_Inventory" then return { call = function() return { call = function() return c.rounds or 0 end } end } elseif m == "get_EnableAttack" then return c.free ~= false
                 elseif m == "get_IsJack" then return c.jack == true elseif m == "get_Equipment" then return c.eq elseif m == "get_TargetBankController" then return c.bank
-                elseif m == "get_Motion" then return { call = function(_, k, n) return k == "getLayerCount" and 6 or w.layers[n] end }
+                elseif m == "get_Motion" then
+                    return { call = function(_, k, n, i, o)
+                        local b = w.banks
+                        if k == "getActiveMotionBankCount" then return b and #b + 1 elseif k == "getActiveMotionBank" then return { call = function() return b[n][1] end } end
+                        for _, e in pairs(b or {}) do
+                            if e[1] == n and k == "getMotionCount(System.UInt32)" then return #e - 1 end
+                            if e[1] == n and k:find("getMotionInfoByIndex") then o.name, o.long = e[i + 2], n + 40 + i return true end
+                        end
+                        return k == "getLayerCount" and 6 or w.layers[n]
+                    end }
                 elseif m == "get_GameObject" then return { call = function() return thing(function() return w.hand end, function(_, n) return thing(function() return w.hand end) end) end } end
             end
             c.bits = { call = function(_, m, v) if m == "set_Inhibit" then c.no = v end return m == "get_Acceptable" and (c.keeps or 0) or c.no end, waits = 0, read_dword = function(b, a) assert(a == 0x1C) return b.waits end, write_dword = function(b, a, v) assert(a == 0x1C) b.waits = v end }
@@ -1138,6 +1148,26 @@ do  -- Carlos with Jill's weapons
     local lone = w.weapons[31].call p31.call = function(s, m, v) local r = lone(s, m, v) if m ~= "get_GameObject" then return r end return { call = function() local t = r:call() return setmetatable({ call = function(_, k, x) if k == "getJointByName" and x == "_101" then return nil end return t:call(k, x) end }, { __index = t }) end } end
     w.equip(carlos, 31) w.run(40) check(w.off(carlos, on(on(w.hand, p31.at), p31.hundred)) < 1e-9, "and with nothing to go by, what the game says")
     w = world() w.setup() C = w.C carlos = w.person(2, 0) w.weapons[7].hundred = pose(5, 5, 5, spin(1, 0, 0, 0)) carlos.hold = true w.equip(carlos, 7) w.run(40) check(w.said("could not be measured") and not w.said("left hand from"), "a place out of reach is not believed")
+    -- for the log: what R1 does with each weapon in the hand
+    w = world() w.setup() C = w.C jill, carlos = w.person(1, 2), w.person(2, 0) w.equip(jill, 47) w.equip(carlos, 46) w.run(5) jill.keeps, carlos.bits.waits = 2048, 16384
+    local function each_frame() for _, c in ipairs({ jill, carlos }) do w.hooks.updatePrecedeOrder[1]({ 0, c.ord }) end end
+    local function dodge(i, x, z)                   -- looking to the right of the map, they end up there
+        w.hand, w.dodge = pose(0, 0, 0, spin(0, 1, 0, 90)), i w.run(3, each_frame) w.dodge = nil w.run(12, each_frame) w.hand = pose(x, 0, z, spin(0, 1, 0, 200)) w.run(60, each_frame)
+    end
+    dodge(1, -1.5, 0) check(w.said("player 1 presses R1 with weapon 47, not aiming, stick still: possible in 45 of 45 frames and asked for in 0, -1.5 m forwards and -0.0 to the left") or w.said("player 1 presses R1 with weapon 47, not aiming, stick still: possible in 45 of 45 frames and asked for in 0, -1.5 m forwards and 0.0 to the left"), "what R1 does with a knife in the hand: Jill steps back")
+    w.stick, carlos.hold, w.layers[0].name, w.layers[2].name = true, true, "pl0000_es_0600_Tackle_F", "pl0000_02_FIN_KF01" dodge(2, 1.8, -0.4)
+    check(w.said("player 2 presses R1 with weapon 46, aiming, stick pushed: possible in 0 of 45 frames and asked for in 45, 1.8 m forwards and 0.4 to the left; before, 0:pl0000_es_0600_Tackle_F 2:pl0000_02_FIN_KF01; after, 0:pl0000_es_0600_Tackle_F 2:pl0000_02_FIN_KF01"), "and Carlos charges, each with their own button and stick")
+    local function presses() local n = 0 for _, l in ipairs(w.lines) do if l:find("presses R1", 1, true) then n = n + 1 end end return n end
+    for _ = 1, 5 do dodge(2, 1, 0) end check(presses() == 3, "twice for each way of doing it and no more: " .. presses()) w.equip(carlos, 7) w.run(3) dodge(2, 1, 0) check(presses() == 4, "another weapon is another thing")
+    carlos.jack, w.stick = true, nil dodge(2, 1, 0) check(presses() == 4, "R1 is for something else when a zombie has him") carlos.jack = nil C.real = false dodge(2, 1, 0) check(presses() == 4, "and a companion has no R1")
+    -- and the motions each of them has for it
+    w = world() w.setup() C = w.C carlos, jill = w.person(2, 0), nil w.equip(carlos, 46) w.banks = { [0] = { 5, "pl0000_0160_KFF_Gazing_Idle_F_Loop", "pl0000_es_0421_KFF_Escape_Step_01" }, { 9 }, { 12, "pl0000_es_0421_KFF_Escape_Step_01", "pl0000_es_0600_Tackle_F" } }
+    w.run(590) check(not w.said("getting out of the way"), "not right away") w.run(30)
+    check(w.said("player 2 has 2 motions for getting out of the way, in 3 banks") and w.said("pl0000_es_0421_KFF_Escape_Step_01 46, pl0000_es_0600_Tackle_F 53"), "the names of the motions for dodging, once each, with how long they are")
+    local many = #w.lines w.run(700) check(#w.lines == many, "and only once")
+    -- and how fast a weapon fires is only measured between two shots of the same one
+    w = world() w.setup() C = w.C carlos = w.person(2, 0) carlos.hold = true w.equip(carlos, 7) w.run(5) C.paced(w.weapons[7].id) w.run(8) w.equip(carlos, 4) w.run(4) C.paced(w.weapons[4].id) w.run(60) w.equip(carlos, 7) w.run(5)
+    check(not w.said("at the fastest"), "one shot with each of two weapons says nothing about how fast they are") C.paced(w.weapons[7].id) w.run(40) C.paced(w.weapons[7].id) w.run(5) w.equip(carlos, 4) w.run(5) check(w.said("every 40 frames at the fastest"), "and two shots of the same one do")
     -- the bullets
     w = world() w.setup() C = w.C carlos = w.person(2, 0) w.equip(carlos, 31) w.run(5)
     local function load_it(to, mark)

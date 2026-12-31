@@ -3721,14 +3721,86 @@ C.carlos_setup = function()
     end
     function C.waits() return C.n < (men[2].till or 0) end          -- for player 2's controller, which does not even show R2 as held
     local WAITS = 0x1C                              -- the orders that are kept until they can be carried out (PrecedeActionOrderBits.Accept)
+    -- For the log: what R1 does with each player and each weapon in the hand. The game has an order for dodging and another for charging, and
+    -- which of the two is carried out, and towards where, is up to the motions of each character: Jill steps back and Carlos charges.
+    local DODGE, STICK, AWAY = 1 << 51, 1, 2048 | 16384       -- the button and the stick, as the game names them, and the two orders
+    local function uses(kind) return is_on:call(nil, kind) == true end
+    local function spot_of(c) return c:call("get_GameObject"):call("get_Transform") end
+    local function names(c)                         -- the motion on each layer; a line of the log has room for 600 letters
+        local b, o = obj(c:call("get_Motion")), {}
+        for i = 0, min(6, b and b:call("getLayerCount") or 0) - 1 do
+            local l = obj(b:call("getLayer", i))
+            local n = l and obj(l:call("get_HighestWeightMotionNode"))
+            if n then o[#o + 1] = i .. ":" .. tostring(n:call("get_MotionName")) end
+        end
+        return table.concat(o, " ")
+    end
+    local function duck(m, c, hold)
+        if m.i == 2 and not m.real then return end  -- a companion has no R1
+        local j, push = m.duck, as(m, uses, DODGE)
+        if j then
+            if C.n - j.t == 10 then j.to = names(c) end
+            if C.n - j.t >= 45 then
+                m.duck = nil
+                local p = spot_of(c):call("get_Position")
+                local x, z = p.x - j.x, p.z - j.z
+                told(string.format("player %d presses R1 with weapon %s: possible in %d of 45 frames and asked for in %d, %.1f m forwards and %.1f to the left; before, %s; after, %s",
+                    m.i, j.key, j.may, j.asked, x * j.ax + z * j.az, x * j.az - z * j.ax, j.from, j.to or "none"))
+            end
+        elseif push and not m.push and (m.ducks or 0) < 24 and c:call("get_IsJack") ~= true then
+            local key = string.format("%s, %s, stick %s", named(m), hold and "aiming" or "not aiming", as(m, uses, STICK) and "pushed" or "still")
+            m.did = m.did or {}
+            if (m.did[key] or 0) < 2 then
+                local t = spot_of(c)
+                local p, a = t:call("get_Position"), t:call("get_AxisZ")
+                m.did[key], m.ducks = (m.did[key] or 0) + 1, (m.ducks or 0) + 1
+                m.duck, watch = { t = C.n, key = key, may = 0, asked = 0, x = p.x, z = p.z, ax = a.x, az = a.z, from = names(c) }, max(watch, C.n + 46)
+            end
+        end
+        m.push = push
+    end
+    -- And which motions each character has for getting out of the way: one bank per frame, once for each, some seconds after they appear.
+    local NAMES = { "Escape", "Dodge", "Tackle", "Punch", "Avoid", "BackStep" }
+    local function moves(m, c)
+        local r = m.moves
+        if r == false or m.i == 2 and not m.real then return end
+        if not r then r = { t = C.n + 600, bank = 0, seen = {} } m.moves = r end
+        if C.n < r.t then return end
+        local b = obj(c:call("get_Motion"))
+        if b and r.bank < min(400, b:call("getActiveMotionBankCount") or 0) then
+            local k = obj(b:call("getActiveMotionBank", r.bank))
+            local id = k and k:call("get_BankID")
+            r.bank = r.bank + 1
+            if not id then return end
+            r.info = r.info or sdk.create_instance("via.motion.MotionInfo"):add_ref()
+            for i = 0, min(600, b:call("getMotionCount(System.UInt32)", id) or 0) - 1 do
+                local s = b:call("getMotionInfoByIndex(System.UInt32, System.UInt32, via.motion.MotionInfo)", id, i, r.info) == true and tostring(r.info:call("get_MotionName"))
+                for _, w in ipairs(s and not r.seen[s] and NAMES or {}) do
+                    if s:find(w, 1, true) then
+                        r.seen[s] = true
+                        r[#r + 1] = string.format("%s %.0f", s, r.info:call("get_MotionEndFrame") or 0)
+                        break
+                    end
+                end
+            end
+            return
+        end
+        m.moves = false
+        told(string.format("player %d has %d motions for getting out of the way, in %d banks", m.i, #r, r.bank))
+        for i = 1, min(#r, 100), 10 do told(table.concat(r, ", ", i, min(i + 9, #r))) end
+    end
     sdk.hook(sdk.find_type_definition(N .. "survivor.SurvivorActionOrderer"):get_method("updatePrecedeOrder"), function(args)
         if C.n > watch then return end
         local o = sdk.to_managed_object(args[2])
         local c = o and obj(o:call("get_Condition"))
         local id = c and addr(c)
         local m = id and (men[1].id == id and men[1] or men[2].id == id and men[2])
-        local b = m and (C.n < (m.till or 0) or m.fire or m.ban) and obj(o:call("get_PrecedeBits"))
+        local b = m and (C.n < (m.till or 0) or m.fire or m.ban or m.duck) and obj(o:call("get_PrecedeBits"))
         if not b then return end
+        if m.duck then
+            m.duck.may = m.duck.may + (b:call("get_Acceptable") & AWAY ~= 0 and 1 or 0)
+            m.duck.asked = m.duck.asked + (b:read_dword(WAITS) & AWAY ~= 0 and 1 or 0)
+        end
         if m.ban then bans(m, b) end
         if m.fire and C.n > m.fire then             -- it was fired, or it is too late: the order does not stay behind
             if m.given then b:write_dword(WAITS, b:read_dword(WAITS) & ~ATTACK) end
@@ -3870,7 +3942,7 @@ C.carlos_setup = function()
             g = a and obj(a:call("get_GameObject"))
             local t = g and obj(g:call("get_Transform"))
             m.ty, m.arm, m.aim, m.gun, m.root = ty, a and addr(a), 0, a and a:add_ref() or nil, t and t:add_ref() or nil
-            m.till, m.fire, m.ban, m.parts = nil, m.fire and C.n - 1, nil, nil
+            m.till, m.fire, m.ban, m.parts, m.fired = nil, m.fire and C.n - 1, nil, nil, nil
         end
         if a and (not m.parts or C.n % 60 == i) then m.parts = (a:call("get_WeaponParts") or 0) & 7 end
         m.aim = hold and m.aim + 1 or 0
@@ -3879,6 +3951,8 @@ C.carlos_setup = function()
             if hold then gaze(m, c) end
         else m.till, m.fire = nil, m.fire and C.n - 1 end
         reload(m, c)
+        duck(m, c, hold)
+        moves(m, c)
         if m.on then
             soften(m, c, hold)
             if m.aim == 45 and C.n - (m.shot or -999) > 90 then report(m, c) end
